@@ -1,0 +1,263 @@
+package ink.tooru.bicobico.content
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.*
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.layout.zOffset
+import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.Playback
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import okhttp3.Request
+import org.json.JSONObject
+import kotlin.math.abs
+
+internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
+    var convert by mutableStateOf(prefs.getBoolean("stereo",false))
+    var pauseOnInput by mutableStateOf(prefs.getBoolean("pauseOnInput",true))
+    var normalSpeed by mutableFloatStateOf(prefs.getFloat("normalSpeed",1f))
+    val dan = mutableStateOf(prefs.getBoolean("dan",true))
+    val alpha = mutableFloatStateOf(prefs.getFloat("alpha",.85f))
+    val font = mutableFloatStateOf(prefs.getFloat("size",23f))
+    val lines = mutableIntStateOf(prefs.getInt("rows",4))
+    val volume = mutableFloatStateOf(prefs.getFloat("volume",1f))
+    val muted = mutableStateOf(prefs.getBoolean("muted",false))
+    var brightness by mutableFloatStateOf(prefs.getFloat("brightness",1f))
+    var holdSpeed by mutableFloatStateOf(prefs.getFloat("holdSpeed",2f))
+    var amount by mutableFloatStateOf(prefs.getFloat("depthAmount",.25f))
+    var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
+    var soft by mutableStateOf(prefs.getBoolean("soft",true))
+    var danDuration by mutableIntStateOf(prefs.getInt("danDuration",7500))
+    var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
+    var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
+    val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
+    var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
+    fun save() {
+        prefs.edit().putBoolean("stereo",convert).putBoolean("pauseOnInput",pauseOnInput)
+            .putFloat("normalSpeed",normalSpeed).putBoolean("dan",dan.value).putFloat("alpha",alpha.floatValue)
+            .putFloat("size",font.floatValue).putInt("rows",lines.intValue)
+            .putFloat("volume",volume.floatValue).putBoolean("muted",muted.value)
+            .putFloat("brightness",brightness).putFloat("holdSpeed",holdSpeed)
+            .putFloat("depthAmount",amount).putBoolean("flipEyes",flip).putBoolean("soft",soft)
+            .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
+            .putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
+    }
+}
+
+// One pointer sequence owns exactly one action through release or cancellation.
+internal enum class VideoGesture {
+    PENDING, ACCELERATE, SEEK, LEVEL;
+
+    fun hold() = if (this == PENDING) ACCELERATE else this
+    fun move(dx: Float, dy: Float, slop: Float): VideoGesture = when {
+        this != PENDING || dx*dx + dy*dy <= slop*slop -> this
+        abs(dx) >= abs(dy) -> SEEK
+        else -> LEVEL
+    }
+}
+
+internal fun seekTarget(start: Long, fraction: Float, duration: Long): Long =
+    (start + fraction.coerceIn(-1f,1f).times(minOf(duration,180000L)).toLong()).coerceIn(0,duration.coerceAtLeast(0))
+
+internal fun isDoubleTap(elapsedMs: Long, distance: Float, slop: Float) =
+    elapsedMs in 30L..380L && distance < slop * 6
+
+internal fun previewIndex(points: org.json.JSONArray, ms: Long): Int {
+    val first = if (points.length() > 1 && points.optLong(1) == 0L) 1 else 0
+    var lo = first
+    var hi = points.length()
+    while (lo + 1 < hi) {
+        val mid = (lo + hi) / 2
+        if (points.optLong(mid) * 1000L <= ms) lo = mid else hi = mid
+    }
+    return lo - first
+}
+
+private class Shots(private val info: JSONObject) {
+    private val times = info.optJSONArray("index")
+    private val urls = info.optJSONArray("image")
+    private val columns = info.optInt("img_x_len",10).coerceIn(1,100)
+    private val rows = info.optInt("img_y_len",10).coerceIn(1,100)
+    private var cached = -1
+    private var page: Bitmap? = null
+    @Synchronized fun frame(ms: Long): Bitmap? {
+        val points = times ?: return null
+        if (points.length() == 0) return null
+        val idx = previewIndex(points,ms)
+        val sheet = idx/(columns*rows)
+        if (sheet != cached) {
+            val url = urls?.optString(sheet)?.secureUrl()?.takeIf { it.startsWith("https://") } ?: return null
+            val request = Request.Builder().url(url).header("Referer","https://www.bilibili.com/").build()
+            page = Bili.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                BitmapFactory.decodeStream(response.body?.byteStream()) ?: return null
+            }
+            cached = sheet
+        }
+        val img = page ?: return null
+        val width = img.width / columns
+        val height = img.height / rows
+        return Bitmap.createBitmap(img,(idx%columns)*width,(idx/columns%rows)*height,width,height)
+    }
+}
+
+@Composable
+internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,content: @Composable () -> Unit) {
+    val account = LocalAccount.current
+    var feedback by remember { mutableStateOf("") }
+    var target by remember { mutableStateOf<Long?>(null) }
+    var holding by remember { mutableStateOf(false) }
+    var shots by remember(clip.cid) { mutableStateOf<Shots?>(null) }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(preview != null) { if (preview != null) android.util.Log.i("BiCoBiCo","Seek preview frame ready") }
+    LaunchedEffect(clip.cid) {
+        if (clip.live || clip.cid <= 0 || clip.bvid.isBlank()) return@LaunchedEffect
+        try {
+            val data = account.read("/x/player/videoshot?bvid=${clip.bvid}&cid=${clip.cid}&index=1")
+            if ((data.optJSONArray("image")?.length() ?: 0) > 0) shots = Shots(data)
+        } catch (e: Exception) { e.readable() }
+    }
+    LaunchedEffect(shots) {
+        preview = null
+        val source = shots ?: return@LaunchedEffect
+        snapshotFlow { target?.div(500L) }.distinctUntilChanged().conflate().collect { tick ->
+            try {
+                val frame = if (tick == null) null else withContext(Dispatchers.IO) { source.frame(tick*500) }
+                preview = frame.takeIf { target != null }
+            } catch (e: Exception) { e.readable(); preview = null }
+        }
+    }
+    LaunchedEffect(feedback,holding,target != null) {
+        if (feedback.isNotEmpty() && !holding && target == null) { delay(950); feedback = "" }
+    }
+    fun adjust(left: Boolean, value: Float) {
+        if (left) {
+            options.brightness = value.coerceIn(.12f,1f)
+            feedback = "亮度  ${(options.brightness*100).toInt()}%"
+        } else {
+            p.adjustVolume(value)
+            feedback = "音量  ${(p.volume*100).toInt()}%"
+        }
+    }
+    // Listen on the common parent of the video and captions, including hits on the SpatialView.
+    // An accessibility click is independent of physical down/move/up recognition.
+    Box(Modifier.fillMaxSize()
+        .semantics {
+            contentDescription = "视频画面"
+            role = Role.Button
+            if (!locked) onClick("播放或暂停") { p.toggle(); true }
+        }
+        .pointerInput(p,locked) {
+            if (locked) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Scroll) event.changes.forEach { change ->
+                        val left = change.position.x < size.width/2
+                        adjust(left,(if (left) options.brightness else p.volume)-change.scrollDelta.y.coerceIn(-1f,1f)*.05f)
+                        change.consume()
+                    }
+                }
+            }
+        }
+        .pointerInput(p,locked) {
+            if (locked) return@pointerInput
+            var lastTap = -1000L
+            var lastPoint = androidx.compose.ui.geometry.Offset.Zero
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false,pass = PointerEventPass.Initial)
+                down.consume()
+                val slop = maxOf(viewConfiguration.touchSlop,10.dp.toPx())
+                android.util.Log.d("BiCoBiCo","Video press input=${down.type}")
+                val old = p.speed
+                val initial = p.position
+                val left = down.position.x < size.width/2
+                val base = if (left) options.brightness else p.volume
+                var gesture = VideoGesture.PENDING
+                val press = scope.launch {
+                    delay(460)
+                    if (gesture == VideoGesture.PENDING && p.live) {
+                        feedback = "直播暂不支持快进"
+                    } else if (p.playing && gesture == VideoGesture.PENDING) {
+                        gesture = gesture.hold()
+                        lastTap = -1000L
+                        holding = true
+                        p.changeSpeed(maxOf(old,options.holdSpeed))
+                        feedback = "快进  ${p.speed}×"
+                        android.util.Log.i("BiCoBiCo","Gesture hold ${p.speed}")
+                    }
+                }
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val step = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (event.changes.any { it.id != down.id && it.pressed }) break
+                        val delta = step.position - down.position
+                        if (!step.pressed) {
+                            if (gesture == VideoGesture.SEEK && target != null) {
+                                p.seek(requireNotNull(target))
+                                android.util.Log.i("BiCoBiCo","Gesture seek committed")
+                            } else if (gesture == VideoGesture.LEVEL) {
+                                android.util.Log.i("BiCoBiCo",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")
+                            } else if (gesture == VideoGesture.PENDING && step.uptimeMillis - down.uptimeMillis < 460) {
+                                if (isDoubleTap(step.uptimeMillis-lastTap,
+                                        (step.position-lastPoint).getDistance(),slop)) {
+                                    feedback = if (p.playing) "暂停" else "播放"
+                                    p.toggle()
+                                    lastTap = -1000L
+                                    android.util.Log.i("BiCoBiCo","Gesture double tap")
+                                } else { lastTap = step.uptimeMillis; lastPoint = step.position }
+                            }
+                            step.consume()
+                            break
+                        }
+                        val moved = gesture.move(delta.x,delta.y,slop)
+                        if (moved != gesture) {
+                            lastTap = -1000L
+                            press.cancel()
+                            gesture = moved
+                        }
+                        if (gesture == VideoGesture.SEEK && p.live) feedback = "直播暂不支持拖动进度"
+                        else if (gesture == VideoGesture.SEEK && p.duration > 0) {
+                            target = seekTarget(initial,delta.x/size.width,p.duration)
+                            feedback = timeLabel((target ?: 0)/1000)+" / "+timeLabel(p.duration/1000)
+                        } else if (gesture == VideoGesture.LEVEL) adjust(left,base-delta.y/size.height*1.5f)
+                        step.consume()
+                    }
+                } finally {
+                    press.cancel()
+                    if (holding) {
+                        p.restoreHoldSpeed(old)
+                        android.util.Log.i("BiCoBiCo","Gesture hold released speed=${p.speed}")
+                        holding = false
+                        feedback = ""
+                    }
+                    target = null
+                }
+            }
+        },contentAlignment = Alignment.Center) {
+        content()
+        Box(Modifier.matchParentSize().zOffset { 18.dp.toPx() }
+            .background(if (p.stereo) Color.Transparent else Color.Black.copy((1f-options.brightness).coerceAtLeast(0f))),
+            contentAlignment = Alignment.Center) {
+            if (feedback.isNotEmpty()) Column(Modifier.background(Color.Black.copy(.75f),RoundedCornerShape(17.dp))
+                .padding(14.dp,9.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                if (target != null) preview?.let { Image(it.asImageBitmap(),"进度预览",Modifier.size(170.dp,96.dp)) }
+                Text(feedback,color = Color.White,fontSize = 17.sp)
+            }
+        }
+    }
+}

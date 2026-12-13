@@ -1,0 +1,68 @@
+package ink.tooru.bicobico.ui
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import coil.compose.AsyncImage
+import com.pico.spatial.ui.design.SearchField
+import com.pico.spatial.ui.design.Text
+import ink.tooru.bicobico.R
+import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.domain.model.*
+import ink.tooru.bicobico.content.*
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+
+@Composable
+internal fun SearchScreen(account: Account,query: String,kind: SearchKind,order: String,open: (Clip) -> Unit) {
+    val visit = LocalCreator.current
+    val vm: SearchViewModel = viewModel(factory = SearchViewModel.factory(account))
+    val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(query,kind,order) { vm.handle(SearchEvent.Submit(query,kind,order)) }
+    DisposableEffect(vm) { onDispose { vm.handle(SearchEvent.Close) } }
+    val (entries,more,loading,error) = state
+    val visible = entries.filterNot { it.key in account.hidden || "mid:${it.clip?.mid ?: it.mid}" in account.hidden }
+    PullRefresh(enabled = !loading,refreshing = loading && entries.isNotEmpty(),refresh = { vm.handle(SearchEvent.Refresh) }) {
+        LazyVerticalGrid(GridCells.Adaptive(when(kind) {
+            SearchKind.USER -> 310.dp
+            SearchKind.FILM,SearchKind.SERIES -> 152.dp
+            else -> 230.dp
+        }),state = refreshGrid(),horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),contentPadding = PaddingValues(bottom = 30.dp)) {
+            items(visible,key = { it.key }) { hit ->
+                if (hit.clip != null) CoverCard(hit.clip) {
+                    open(hit.clip)
+                } else Row(Modifier.fillMaxWidth().background(primary.copy(.05f),RoundedCornerShape(18.dp))
+                    .target { visit(hit.mid) }.padding(15.dp),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    AsyncImage(hit.face,null,Modifier.size(62.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(hit.name,color = primary,fontSize = 18.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        Text(hit.label,color = secondary,fontSize = 14.sp)
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.Center) {
+                    when {
+                        loading -> Notice("正在查找…")
+                        error.isNotBlank() -> Notice(error) { vm.handle(SearchEvent.Retry) }
+                        visible.isEmpty() -> Notice("没有找到相关内容")
+                        more -> Action("加载更多") { vm.handle(SearchEvent.More) }
+                    }
+                }
+            }
+        }
+    }
+}

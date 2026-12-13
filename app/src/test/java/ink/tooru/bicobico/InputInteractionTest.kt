@@ -1,0 +1,111 @@
+package ink.tooru.bicobico
+
+import ink.tooru.bicobico.content.Replies
+import ink.tooru.bicobico.content.VideoGesture
+import ink.tooru.bicobico.data.likeFields
+import ink.tooru.bicobico.data.ServiceError
+import ink.tooru.bicobico.content.CommentRating
+import kotlinx.coroutines.runBlocking
+import ink.tooru.bicobico.data.Comment
+import ink.tooru.bicobico.data.commentPage
+import ink.tooru.bicobico.player.InputPause
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class InputInteractionTest {
+    @Test fun accelerationCannotTurnIntoADragBeforeFingerUp() {
+        val held = VideoGesture.PENDING.hold()
+        assertEquals(VideoGesture.ACCELERATE,held)
+        assertEquals(held,held.move(900f,0f,10f))
+        assertEquals(held,held.move(-900f,1000f,10f))
+        val next = VideoGesture.PENDING.move(15f,2f,10f)
+        assertEquals(VideoGesture.SEEK,next)
+        assertEquals(next,next.hold())
+        assertEquals(VideoGesture.LEVEL,VideoGesture.PENDING.move(2f,15f,10f).hold())
+        assertEquals(VideoGesture.PENDING,VideoGesture.PENDING.move(5f,5f,10f))
+    }
+
+    @Test fun resumesOnlyWhenInputActuallyInterruptedPlayback() {
+        val hold = InputPause()
+        val comment = Any()
+        assertFalse(hold.acquire(comment,false))
+        assertFalse(hold.release(comment))
+        assertTrue(hold.acquire(comment,true))
+        assertFalse(hold.acquire(comment,false))
+        assertTrue(hold.release(comment))
+        assertFalse(hold.release(comment))
+    }
+
+    @Test fun staleBlurCannotResumeAfterTransferOrManualPause() {
+        val hold = InputPause()
+        val comment = Any()
+        val danmaku = Any()
+        hold.acquire(comment,true)
+        assertFalse(hold.acquire(danmaku,false))
+        assertFalse(hold.release(comment))
+        assertTrue(hold.active)
+        assertTrue(hold.release(danmaku))
+        hold.acquire(comment,true)
+        hold.cancel()
+        assertFalse(hold.release(comment))
+    }
+
+    @Test fun blankDraftDropsQuoteAndNonblankDraftRetainsTarget() {
+        val state = Replies()
+        val reply = Comment("作者","原评论",id = 17)
+        for (blank in listOf("","  ","　\n")) {
+            state.target = reply
+            state.draft = blank
+            state.finishEditing()
+            assertNull(state.target)
+        }
+        state.target = reply
+        state.draft = " 一条回复 "
+        state.finishEditing()
+        assertSame(reply,state.target)
+        assertEquals(" 一条回复 ",state.draft)
+    }
+
+    @Test fun nestedPreviewLinksSenderAndQuotedNamesAlongsideEmotes() {
+        val data = JSONObject("""{"replies":[{"member":{"mid":"61","uname":"甲"},"content":{"message":"主楼"},
+          "replies":[{"mid":0,"member":{"mid":"62","uname":"乙"},
+          "content":{"message":"回复 @甲 : @丙 @丁 [笑]","members":[{"mid":"63","uname":"丙"}],
+          "at_name_to_mid":{"丁":64},"emote":{"[笑]":{"url":"//i.example.org/smile"}}}}]}]}""")
+        val preview = commentPage(data,1).items.single().preview.single()
+        assertEquals(62L,preview.mid)
+        assertEquals(mapOf("@甲" to 61L,"@丙" to 63L,"@丁" to 64L),preview.mentions)
+        assertEquals("https://i.example.org/smile",preview.emotes["[笑]"])
+    }
+
+    @Test fun replyActionUsesContentTypeAndLoggedInState() {
+        val root = commentPage(JSONObject("""{"replies":[{"rpid":71,"like":11,"action":1,
+            "content":{"message":"主楼"},"replies":[{"rpid":72,"action":2,"content":{"message":"子楼"}}]}]}"""),1)
+            .items.single()
+        assertTrue(root.liked)
+        assertFalse(root.preview.single().liked)
+        assertEquals(mapOf("oid" to "17","rpid" to "72","type" to "11","action" to "1"),
+            likeFields(17,11,72,true))
+        assertEquals("0",likeFields(17,1,71,false)["action"])
+    }
+
+    @Test fun likesShareStateIgnoreDuplicateTapsAndKeepCountOnFailure() = runBlocking {
+        val parent = Comment("甲","内容",id = 71,likes = 8)
+        val list = Replies()
+        val thread = list.repliesFor(parent)
+        thread.likes.toggle(parent) { like ->
+            assertTrue(like)
+            assertTrue(list.likes.busy(71))
+            list.likes.toggle(parent) { fail("duplicate request") }
+        }
+        assertEquals(CommentRating(true,9),list.likes.rating(parent))
+        list.likes.toggle(parent) { throw ServiceError("请求失败") }
+        assertFalse(thread.likes.busy(71))
+        assertEquals("请求失败",thread.likes.error)
+        assertEquals(CommentRating(true,9),thread.likes.rating(parent))
+        list.likes.toggle(parent) { assertFalse(it) }
+        assertEquals(CommentRating(false,8),thread.likes.rating(parent))
+        assertNull(thread.likes.error)
+        assertEquals(CommentRating(false,0),CommentRating(true,0).toggled())
+    }
+}

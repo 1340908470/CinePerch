@@ -1,0 +1,41 @@
+package ink.tooru.bicobico.player
+
+import com.pico.spatial.core.ecs.resource.MeshModel
+import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.math.Vector2
+import com.pico.spatial.core.math.Vector3
+
+internal enum class PictureFit(val label: String) { FIT("平铺"), STRETCH("拉伸"), CROP("裁切") }
+
+internal data class VideoRect(val width: Float = 1f,val height: Float = 1f,
+                              val u: Float = 1f,val v: Float = 1f)
+
+internal fun videoRect(source: Float,frame: Float,fit: PictureFit): VideoRect {
+    if (source <= 0 || frame <= 0 || !source.isFinite() || !frame.isFinite()) return VideoRect()
+    val x = (source/frame).coerceAtMost(1f)
+    val y = (frame/source).coerceAtMost(1f)
+    return when (fit) {
+        PictureFit.FIT -> VideoRect(width = x,height = y)
+        PictureFit.STRETCH -> VideoRect()
+        PictureFit.CROP -> VideoRect(u = y,v = x)
+    }
+}
+
+// Change geometry and texture coordinates only. The decoder and its playback clock stay attached.
+internal fun videoMesh(w: Float,h: Float,source: Float,fit: PictureFit): MeshResource {
+    val rect = videoRect(source,w/h,fit)
+    val panel = MeshResource.createVideoPanel(w*rect.width,h*rect.height,0.012f)
+    if (rect.u > .999f && rect.v > .999f) return panel
+    try {
+        val pos = panel.getPositions()
+        val uv = requireNotNull(panel.getUv0())
+        val indices = panel.getTriangleIndices()
+        check(indices.isNotEmpty() && pos.size/3 == uv.size/2)
+        val points = List(pos.size/3) { i -> Vector3(pos[i*3],pos[i*3+1],pos[i*3+2]) }
+        val mapped = List(points.size) { i ->
+            Vector2(.5f+(uv[i*2]-.5f)*rect.u,.5f+(uv[i*2+1]-.5f)*rect.v)
+        }
+        val model = MeshModel(points,indices.toList(),uv0 = mapped)
+        return MeshResource.createWithMeshModel(model,name = "CroppedVideo")
+    } finally { panel.close() }
+}

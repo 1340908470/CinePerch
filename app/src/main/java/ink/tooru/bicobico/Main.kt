@@ -1,0 +1,31 @@
+package ink.tooru.bicobico
+
+import androidx.compose.ui.unit.dp
+import com.pico.spatial.ui.foundation.dsl.*
+import com.pico.spatial.ui.platform.resize.ContainerResizeType
+import com.pico.spatial.ui.platform.resize.ContainerResizeRestriction
+import ink.tooru.bicobico.platform.CreatorActivity
+import ink.tooru.bicobico.platform.PlayerActivity
+import ink.tooru.bicobico.content.AppWindows
+import ink.tooru.bicobico.content.CREATOR_WINDOW
+import ink.tooru.bicobico.content.PLAYER_WINDOW
+
+fun mainApp(scope: SpatialAppScope) = with(scope) {
+    val windows = AppWindows()
+    DefaultWindowContainer {
+        with(windows) { Home() }
+    }
+    WindowContainer(id = CREATOR_WINDOW, form = Form.Planar,
+        targetActivity = CreatorActivity::class.java,
+        defaultSize = WindowContainerSize(width = 960.dp, height = 740.dp)) {
+        with(windows) { Creator() }
+    }
+    WindowContainer(id = PLAYER_WINDOW, form = Form.Planar,
+        targetActivity = PlayerActivity::class.java,
+        resizeType = ContainerResizeType.ContentSize,
+        defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
+        defaultSize = WindowContainerSize(width = 896.dp, height = 568.dp),
+        enableMaterialBackground = false) {
+        with(windows) { Player() }
+    }
+}

@@ -1,0 +1,461 @@
+package ink.tooru.bicobico.player
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14.*
+import android.opengl.EGLConfig
+import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
+import android.opengl.GLES30.*
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.util.Log
+import android.view.Surface
+import java.util.concurrent.Executors
+
+// Keep the stored R7 strength values. The result is the maximum left/right separation
+// in fractions of one eye's width, before border attenuation.
+internal fun stereoDisparity(strength: Float, reverse: Boolean): Float {
+    val magnitude = when {
+        strength <= 0f -> 0f
+        strength < .35f -> .004f
+        strength < .6f -> .007f
+        else -> .010f
+    }
+    return if (reverse) -magnitude else magnitude
+}
+
+// Limit the physical distance between corresponding features as the window grows.
+// Cropping enlarges source pixels, so apply the same correction to the visible UV span.
+internal fun projectionScale(widthMeters: Float, rect: VideoRect): Float {
+    val projectedWidth = widthMeters * rect.width / rect.u
+    return if (projectedWidth.isFinite() && projectedWidth > 0f) minOf(1f,.75f/projectedWidth) else 0f
+}
+
+internal data class StereoOptions(val strength: Float = .45f, val reverse: Boolean = false,
+                                  val feather: Boolean = true, val brightness: Float = 1f, val scale: Float = 1f)
+
+/** Decoder -> external OES texture -> two depth-warped views in one PICO video texture.
+ * Only a downsampled frame crosses to the CPU. No queued inference when the model is busy.
+ */
+internal class StereoRenderer(private val context: Context, private val output: Surface,
+    private val ready: (Surface) -> Unit, private val firstDepth: () -> Unit,
+    private val error: () -> Unit) {
+    private val stats = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) StereoStats() else null
+    private val clock = StereoClock()
+    private val thread = HandlerThread("StereoGL").apply { start() }
+    private val gl = Handler(thread.looper)
+    private val worker = Executors.newSingleThreadExecutor()
+    private var estimator: DepthEstimator? = null
+    private val preview = direct(SIDE * SIDE * 4)
+    private val depth = direct(SIDE * SIDE)
+    private val readback = DepthReadback()
+    private val framebuffer = IntArray(1)
+    private var history = 1
+    private var filterLoc = -1
+    private var mixLoc = -1
+    private var newestResult = 0L
+    private var renderEpoch = -1
+    private var options = StereoOptions()
+    fun configure(next: StereoOptions) {
+        gl.post {
+            if (!closed && options != next) {
+                options = next
+                if (converted) try { draw() } catch (e: Throwable) { failed(e) }
+            }
+        }
+    }
+    @Volatile private var epoch = 0
+    private var uploadedEpoch = -1
+    private var lastFrameAt = 0L
+    private var strengthLoc = -1
+    private var softLoc = -1
+    private var eyeSizeLoc = -1
+    private var brightnessLoc = -1
+    private var testLoc = -1
+    private var checked = false
+    @Volatile var paused = false
+    fun invalidateDepth() { epoch++ }
+    private var display = EGL_NO_DISPLAY
+    private var eglContext = EGL_NO_CONTEXT
+    private var window = EGL_NO_SURFACE
+    private var decoder: Surface? = null
+    private var source: SurfaceTexture? = null
+    private val textures = IntArray(5)
+    private val transform = FloatArray(16)
+    private val quad = direct(32).asFloatBuffer().apply { put(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)); rewind() }
+    private var program = 0
+    private var width = 0
+    private var height = 0
+    private var previewMode = -1
+    private var matrix = -1
+    private var busy = false
+    private var converted = false
+    private var lastSample = -1000L
+    @Volatile private var closed = false
+
+    fun start() { gl.post {
+        try {
+            initGl()
+            val texture = SurfaceTexture(textures[0])
+            source = texture
+            texture.setOnFrameAvailableListener({ update(it) },gl)
+            val input = Surface(texture)
+            decoder = input
+            if (!closed) ready(input)
+        } catch (e: Throwable) { failed(e) }
+    } }
+
+    private fun failed(e: Throwable) {
+        Log.w("BiCoBiCo","Stereo failed: ${e.javaClass.simpleName} ${e.message?.take(100)}")
+        if (!closed) error()
+    }
+
+    private fun initGl() {
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY)
+        check(eglInitialize(display,null,0,null,0))
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val attributes = intArrayOf(EGL_RENDERABLE_TYPE,android.opengl.EGLExt.EGL_OPENGL_ES3_BIT_KHR,EGL_SURFACE_TYPE,EGL_WINDOW_BIT,
+            EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE)
+        check(eglChooseConfig(display,attributes,0,configs,0,1,IntArray(1),0) && configs[0] != null)
+        eglContext = eglCreateContext(display,configs[0],EGL_NO_CONTEXT,intArrayOf(EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE),0)
+        window = eglCreateWindowSurface(display,configs[0],output,intArrayOf(EGL_NONE),0)
+        check(eglMakeCurrent(display,window,window,eglContext)) { "EGL ${eglGetError()}" }
+        val size = IntArray(1)
+        check(eglQuerySurface(display,window,EGL_WIDTH,size,0)); width = size[0]
+        check(eglQuerySurface(display,window,EGL_HEIGHT,size,0)); height = size[0]
+        check(width >= SIDE && height >= SIDE)
+        program = glCreateProgram()
+        val status = IntArray(1)
+        for ((type, code) in listOf(GL_VERTEX_SHADER to VERTEX, GL_FRAGMENT_SHADER to FRAGMENT)) {
+            val shader = glCreateShader(type)
+            glShaderSource(shader,code)
+            glCompileShader(shader)
+            glGetShaderiv(shader,GL_COMPILE_STATUS,status,0)
+            check(status[0] != 0) { glGetShaderInfoLog(shader) }
+            glAttachShader(program,shader)
+            glDeleteShader(shader)
+        }
+        glLinkProgram(program)
+        glGetProgramiv(program,GL_LINK_STATUS,status,0)
+        check(status[0] != 0) { glGetProgramInfoLog(program) }
+        glUseProgram(program)
+        val position = glGetAttribLocation(program,"position")
+        glEnableVertexAttribArray(position)
+        glVertexAttribPointer(position,2,GL_FLOAT,false,0,quad)
+        glUniform1i(glGetUniformLocation(program,"video"),0)
+        glUniform1i(glGetUniformLocation(program,"depthMap"),1)
+        previewMode = glGetUniformLocation(program,"preview")
+        matrix = glGetUniformLocation(program,"matrix")
+        strengthLoc = glGetUniformLocation(program,"strength")
+        glUniform1i(glGetUniformLocation(program,"incoming"),2)
+        filterLoc = glGetUniformLocation(program,"filterPass")
+        mixLoc = glGetUniformLocation(program,"response")
+        softLoc = glGetUniformLocation(program,"softEdge")
+        eyeSizeLoc = glGetUniformLocation(program,"eyeSize")
+        brightnessLoc = glGetUniformLocation(program,"brightness")
+        testLoc = glGetUniformLocation(program,"testMode")
+        // 0 decoder, 1/2 displayed depth ping-pong, 3 latest estimate, 4 isolated preview.
+        glGenFramebuffers(1,framebuffer,0)
+        glGenTextures(textures.size,textures,0)
+        for (i in textures.indices) {
+            val target = if (i == 0) GL_TEXTURE_EXTERNAL_OES else GL_TEXTURE_2D
+            glActiveTexture(if (i == 0) GL_TEXTURE0 else GL_TEXTURE1)
+            glBindTexture(target,textures[i])
+            glTexParameteri(target,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
+            glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
+            glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
+            glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
+            if (i == 3) glTexImage2D(target,0,GL_R8,SIDE,SIDE,0,GL_RED,GL_UNSIGNED_BYTE,null)
+            else if (i != 0) glTexImage2D(target,0,GL_RGBA8,SIDE,SIDE,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
+        }
+        glActiveTexture(GL_TEXTURE2)
+        glBindTexture(GL_TEXTURE_2D,textures[3])
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D,textures[history])
+        neutralDepth()
+        check(glGetError() == GL_NO_ERROR)
+    }
+
+    private fun offscreen(index: Int) {
+        glBindFramebuffer(GL_FRAMEBUFFER,framebuffer[0])
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,textures[index],0)
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+        glViewport(0,0,SIDE,SIDE)
+    }
+
+    private fun neutralDepth() {
+        offscreen(history)
+        glClearColor(.5f,0f,0f,1f)
+        glClear(GL_COLOR_BUFFER_BIT)
+        glBindFramebuffer(GL_FRAMEBUFFER,0)
+    }
+
+    private fun advanceDepth(response: Float, maxStep: Float) {
+        val next = 3-history
+        offscreen(next)
+        glUniform1i(filterLoc,1)
+        glUniform1i(previewMode,0)
+        glUniform2f(mixLoc,response,maxStep)
+        glDisable(GL_DITHER)
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        glEnable(GL_DITHER)
+        glUniform1i(filterLoc,0)
+        glBindFramebuffer(GL_FRAMEBUFFER,0)
+        history = next
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D,textures[history])
+    }
+
+    private fun update(texture: SurfaceTexture) {
+        if (closed) return
+        try {
+            glActiveTexture(GL_TEXTURE0)
+            texture.updateTexImage()
+            texture.getTransformMatrix(transform)
+            glUniformMatrix4fv(matrix,1,false,transform,0)
+            val now = SystemClock.uptimeMillis()
+            val frameEpoch = epoch
+            if (renderEpoch != frameEpoch) {
+                if (renderEpoch >= 0) neutralDepth()
+                renderEpoch = frameEpoch
+                clock.reset()
+                lastSample = -1000L
+            }
+            lastFrameAt = now
+            if (!checked) {
+                if (stats != null) checkEyeMapping()
+                glUniform2f(eyeSizeLoc,width*.5f,height.toFloat())
+                checked = true
+            }
+            if (!busy && now-lastSample >= 66) {
+                busy = true
+                lastSample = now
+                val sampleStart = SystemClock.uptimeMillis()
+                offscreen(4)
+                glUniform1i(previewMode,1)
+                glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+                readback.start()
+                glBindFramebuffer(GL_FRAMEBUFFER,0)
+                stats?.sampled(SystemClock.uptimeMillis()-sampleStart)
+                gl.postDelayed({ collectPreview(now,frameEpoch) },5L)
+            }
+            clock.advance(texture.timestamp,now)
+            if (uploadedEpoch == frameEpoch) advanceDepth(clock.mix,clock.maxStep)
+            draw()
+            stats?.frame(now,clock.gain)
+        } catch (e: Throwable) { failed(e) }
+    }
+
+    private fun collectPreview(start: Long, sampleEpoch: Int) {
+        if (closed) return
+        try {
+            if (!readback.poll(preview)) {
+                check(SystemClock.uptimeMillis()-start < 2000) { "Depth preview timed out" }
+                gl.postDelayed({ collectPreview(start,sampleEpoch) },5L)
+                return
+            }
+            if (sampleEpoch != epoch) { busy = false; return }
+            worker.execute {
+                try {
+                    val model = estimator ?: DepthEstimator(context).also { estimator = it }
+                    model.estimate(preview,depth,sampleEpoch)
+                    gl.post { upload(start,sampleEpoch) }
+                } catch (e: Throwable) { failed(e) }
+            }
+        } catch (e: Throwable) { failed(e) }
+    }
+
+    private fun upload(start: Long, sampleEpoch: Int) {
+        if (closed) return
+        busy = false
+        if (sampleEpoch != epoch) return
+        val now = SystemClock.uptimeMillis()
+        uploadedEpoch = sampleEpoch
+        newestResult = now
+        stats?.uploaded(now-start)
+        try {
+            glActiveTexture(GL_TEXTURE2)
+            glBindTexture(GL_TEXTURE_2D,textures[3])
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,SIDE,SIDE,GL_RED,GL_UNSIGNED_BYTE,depth)
+            check(glGetError() == GL_NO_ERROR)
+            clock.received(now)
+            // A paused decoder may have no next frame. Only settle its own last sample.
+            if (lastFrameAt == start) gl.postDelayed({
+                if (!closed && paused && lastFrameAt == start && newestResult == now && uploadedEpoch == epoch) {
+                    try {
+                        advanceDepth(1f,1f)
+                        clock.settle()
+                        draw()
+                    } catch (e: Throwable) { failed(e) }
+                }
+            },220L)
+            if (!converted) {
+                Log.i("BiCoBiCo","Stereo depth ready ${width}x$height first=${now-start}ms")
+                firstDepth()
+                converted = true
+            }
+        } catch (e: Throwable) { failed(e) }
+    }
+
+    // Synthetic near/far planes pass through the exact same projection as decoded frames.
+    // Read before swap, so the calibration pattern is never presented or captured.
+    private fun checkEyeMapping() {
+        glViewport(0,0,256,64)
+        glUniform1i(previewMode,0)
+        glUniform1i(testLoc,1)
+        glUniform2f(eyeSizeLoc,128f,64f)
+        glUniform1i(softLoc,1)
+        val pixels = direct(256*64*4)
+        fun value(x: Int,y: Int,c: Int) = pixels.get((y*256+x)*4+c).toInt() and 255
+        val levels = listOf(.25f,.45f,.75f).map { setting ->
+            val separation = stereoDisparity(setting,false)
+            glUniform1f(strengthLoc,separation)
+            glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+            pixels.rewind()
+            glReadPixels(0,0,256,64,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+            for (y in listOf(16,48)) {
+                val delta = value(64,y,2)-value(192,y,2)
+                val expected = if (y < 32) -separation else separation*.65f
+                check(kotlin.math.abs(delta-expected*255*16) <= 1.1f)
+                check(kotlin.math.abs(value(64,y,1)-value(192,y,1)) <= 1)
+            }
+            for (x in 1..126) {
+                check(kotlin.math.abs(value(x,32,2)-value(x+128,32,2)) <= 1) { "Screen plane drift" }
+            }
+            for (x in 1..126) for (y in listOf(16,48)) {
+                val sum = value(x,y,0)+value(x+128,y,0)
+                check(kotlin.math.abs(sum-(2*x+1)*255f/128f) <= 1.1f) { "Stereo midpoint drift" }
+            }
+            value(192,16,2)-value(64,16,2)
+        }
+        check(levels[0] > 0 && levels[0] < levels[1] && levels[1] < levels[2])
+        Log.i("BiCoBiCo","Stereo level disparity samples /4080: $levels")
+        // The internal SBS seam must feather exactly like the outside edges.
+        for (x in listOf(0,127,128,255)) check(value(x,32,3) < 12)
+        for (x in listOf(64,192)) {
+            check(value(x,0,3) < 12 && value(x,63,3) < 12)
+            check(value(x,2,3) in 75..175 && value(x,32,3) == 255)
+        }
+        Log.i("BiCoBiCo","SBS alpha edge/mid/center=${value(64,0,3)}/${value(64,2,3)}/${value(64,32,3)}")
+        glUniform1i(softLoc,0)
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        glReadPixels(127,0,2,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+        check(value(0,0,3) == 255 && value(1,0,3) == 255)
+        glUniform2f(eyeSizeLoc,width*.5f,height.toFloat())
+        glUniform1i(testLoc,0)
+        Log.i("BiCoBiCo","SBS projection verified: left first, near crossed, far uncrossed, vertical aligned, midpoint stable")
+    }
+
+    private fun draw() {
+        val confidence = if (uploadedEpoch == epoch) clock.gain else 0f
+        glUniform1f(strengthLoc, stereoDisparity(options.strength,options.reverse) * confidence * options.scale)
+        glUniform1i(softLoc,if (options.feather) 1 else 0)
+        glUniform1f(brightnessLoc,options.brightness.coerceIn(.12f,1f))
+        glViewport(0,0,width,height)
+        glUniform1i(previewMode,0)
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
+    }
+
+    fun close(onClosed: () -> Unit) {
+        closed = true
+        gl.post {
+            decoder?.release()
+            source?.release()
+            if (display != EGL_NO_DISPLAY) {
+                readback.release()
+                eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT)
+                if (window != EGL_NO_SURFACE) eglDestroySurface(display,window)
+                if (eglContext != EGL_NO_CONTEXT) eglDestroyContext(display,eglContext)
+                eglReleaseThread()
+                eglTerminate(display)
+            }
+            worker.execute { estimator?.close() }
+            worker.shutdown()
+            onClosed()
+            thread.quitSafely()
+        }
+    }
+
+    private companion object {
+        const val VERTEX = """
+            attribute vec2 position;
+            varying vec2 uv;
+            void main() { gl_Position=vec4(position,0.,1.); uv=position*.5+.5; }
+        """
+        const val FRAGMENT = """
+            #extension GL_OES_EGL_image_external : require
+            precision highp float;
+            uniform samplerExternalOES video;
+            uniform highp sampler2D depthMap;
+            uniform mat4 matrix;
+            uniform bool preview;
+            uniform bool softEdge;
+            uniform vec2 eyeSize;
+            uniform bool testMode;
+            uniform float strength;
+            uniform bool filterPass;
+            uniform highp sampler2D incoming;
+            uniform vec2 response;
+            float depthAt(vec2 t) {
+                vec2 z=texture2D(depthMap,t).rg;
+                return z.x+z.y/255.;
+            }
+            uniform float brightness;
+            varying vec2 uv;
+            vec3 sampleVideo(vec2 q) {
+                return texture2D(video,(matrix*vec4(clamp(q,0.,1.),0.,1.)).xy).rgb;
+            }
+            void main() {
+                if (filterPass) {
+                    // Store fractional precision in green, so slow convergence cannot stall at an 8-bit step.
+                    float displayed=depthAt(uv);
+                    float delta=(texture2D(incoming,uv).r-displayed)*response.x;
+                    float z=displayed+clamp(delta,-response.y,response.y);
+                    float scaled=clamp(z,0.,1.)*255.;
+                    gl_FragColor=vec4(floor(scaled)/255.,fract(scaled),0.,1.);
+                    return;
+                }
+                // glReadPixels starts at the bottom. Flip only the model pass and depth lookup.
+                if (preview) {
+                    gl_FragColor=vec4(sampleVideo(vec2(uv.x,1.-uv.y)),1.);
+                    return;
+                }
+                vec2 p=vec2(fract(uv.x*2.),uv.y);
+                vec2 t=vec2(p.x,1.-p.y);
+                // Sample once at the same cyclopean coordinate for both eyes.
+                // Independent refinement at the projected positions slides the midpoint
+                // when a depth edge moves, which looks like a zoom even in a static shot.
+                float nearZ=testMode ? (p.y < .45 ? 1. : (p.y > .55 ? 0. : .5)) : depthAt(t);
+                vec2 border=min(p,1.-p);
+                float edge=min(border.x,border.y);
+                // Inverse sampling: a foreground feature moves right on the left eye.
+                float eye=uv.x<.5 ? -1. : 1.;
+                float shift=eye*strength*smoothstep(.01,.09,edge);
+                // Keep the screen plane fixed. Compress distant disparities and ease
+                // small fluctuations around zero, where captions and faces often sit.
+                float z=nearZ-.5;
+                z*=smoothstep(0.,.11,abs(z))*(z<0. ? .65 : 1.);
+                vec2 q=p+vec2(z*shift,0.);
+                // Screen-space coverage is independent of depth, eye order and decoder crop.
+                float alpha=1.;
+                if (softEdge) {
+                    float band=.078*min(eyeSize.x,eyeSize.y);
+                    vec2 fade=smoothstep(vec2(.5),vec2(band),border*eyeSize);
+                    alpha=fade.x*fade.y;
+                }
+                if (testMode) { gl_FragColor=vec4(q,.5+16.*(q.x-p.x),alpha); return; }
+                vec3 rgb=sampleVideo(q);
+                if (alpha<1.) {
+                    vec2 d=(1.-alpha)*.009*min(eyeSize.x,eyeSize.y)/eyeSize;
+                    vec3 blur=(sampleVideo(q+d)+sampleVideo(q-d)+
+                        sampleVideo(q+vec2(d.x,-d.y))+sampleVideo(q+vec2(-d.x,d.y)))*.25;
+                    rgb=mix(rgb,blur,1.-alpha);
+                }
+                // Dim the video only. The space behind transparent pixels retains its own brightness.
+                gl_FragColor=vec4(rgb*brightness,alpha);
+            }
+        """
+    }
+}

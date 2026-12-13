@@ -1,0 +1,379 @@
+package ink.tooru.bicobico.player
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Surface
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import android.net.Uri
+import java.io.IOException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.SortAsUIElementComponent
+import com.pico.spatial.core.ecs.VideoComponent
+import com.pico.spatial.core.ecs.VideoPlayerComponent
+import com.pico.spatial.core.ecs.resource.VideoMaterial
+import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.SurfaceRenderTexture
+import com.pico.spatial.core.ecs.resource.MaterialCullingMode
+import com.pico.spatial.core.ecs.video.CypressMediaPlayer
+import com.pico.spatial.core.ecs.video.CypressMediaPlayerErrorCode
+import com.pico.spatial.core.ecs.video.CypressMediaPlayerCallback
+import com.pico.spatial.core.ecs.video.VideoDimensionMode
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.layout.depth
+import com.pico.spatial.ui.platform.LengthUnit
+import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
+import ink.tooru.bicobico.data.Bili
+import ink.tooru.bicobico.data.Stream
+import kotlinx.coroutines.delay
+
+/** Retry only CDN alternatives supplied for this exact track. Preserve byte offsets on seeks. */
+private class TrackSource(private val http: HttpDataSource, private val alternatives: List<String>) : DataSource by http {
+    private var preferred = 0
+    override fun open(dataSpec: DataSpec): Long {
+        val locations = listOf(dataSpec.uri) + alternatives.map(Uri::parse)
+        for (i in locations.indices) {
+            val index = (preferred + i) % locations.size
+            try {
+                val request = dataSpec.withUri(locations[index])
+                val size = http.open(if (request.position == 0L && request.length < 0)
+                    request.withAdditionalHeaders(mapOf("Range" to "bytes=0-")) else request)
+                preferred = index
+                return size
+            } catch (e: IOException) {
+                http.close()
+                Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
+                    ((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: e.javaClass.simpleName))
+                if (Thread.currentThread().isInterrupted || i == locations.lastIndex) throw e
+            }
+        }
+        throw IOException("Missing media URL")
+    }
+}
+
+/** One session owns one video entity. Layout changes only resize the mesh. */
+internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
+                        val stereo: Boolean = false, private var autoplay: Boolean = true) {
+    private var renderer: StereoRenderer? = null
+    var depthReady by mutableStateOf(false)
+    private val handler = Handler(Looper.getMainLooper())
+    private var closed = false
+    private var native: CypressMediaPlayer? = null
+    private var source: RangeSource? = null
+    private var exo: ExoPlayer? = null
+    private var target: SurfaceRenderTexture? = null
+    private var surface: Surface? = null
+    private var entity: Entity? = null
+    private var mesh: MeshResource? = null
+    private var material: VideoMaterial? = null
+    private var foreground = true
+    private var resumeOnStart = false
+    private val inputPause = InputPause()
+    var locked = false
+    var pauseOnInput by mutableStateOf(true)
+    val continuePlaying get() = playing || inputPause.active || resumeOnStart
+    var ready by mutableStateOf(false)
+    var playing by mutableStateOf(false)
+    var ended by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var duration by mutableLongStateOf(0)
+    var position by mutableLongStateOf(0)
+    var aspect by mutableFloatStateOf(16f / 9f)
+    var speed by mutableFloatStateOf(1f)
+    var muted by mutableStateOf(false)
+    var volume by mutableFloatStateOf(1f)
+    private var stereoPrefs = StereoOptions()
+    fun stereoOptions(amount: Float, reverse: Boolean, soft: Boolean, brightness: Float) {
+        stereoPrefs = StereoOptions(amount,reverse,soft,brightness,stereoPrefs.scale)
+        renderer?.configure(stereoPrefs)
+    }
+    val engine get() = if (stereo) { if (depthReady) "实时 3D · MiDaS" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
+
+    fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
+        val url = stream.url
+        val obj = Entity()
+        entity = obj
+        val panel = MeshResource.createVideoPanel(w, h, 0.012f)
+        mesh = panel
+        if (stereo) stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,VideoRect()))
+        val mat = if (stereo) VideoMaterial(BlendingMode.TRANSPARENT, VideoDimensionMode.SIDE_BY_SIDE,
+            MaterialCullingMode.BACK, Color4.TRANSPARENT)
+        else VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.MONO, MaterialCullingMode.BACK)
+        material = mat
+        obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
+        Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} options=${stream.options} dash=${stream.audio != null}")
+        if (fallback) {
+            val texture = if (stereo) {
+                val ratio = aspect.coerceIn(.3f,3f)
+                val height = minOf(1280, (1440 / ratio).toInt())
+                SurfaceRenderTexture(2 * (height * ratio).toInt(),height)
+            } else if (stream.width > 0 && stream.height > 0)
+                SurfaceRenderTexture(stream.width,stream.height) else SurfaceRenderTexture()
+            target = texture
+            texture.toGlobal()
+            mat.bindSurfaceRenderTexture(texture)
+            surface = checkNotNull(texture.acquireSurface())
+            obj.components.set(VideoComponent(panel, mat))
+            if (stereo) {
+                renderer = StereoRenderer(context, requireNotNull(surface),
+                    ready = { input -> handler.post { if (!closed) openCompatibility(stream,start,input) } },
+                    firstDepth = { handler.post { if (!closed) depthReady = true } },
+                    error = { handler.post { if (!closed) fail("实时 3D 初始化失败") } }).also {
+                        it.configure(stereoPrefs)
+                        it.start()
+                    }
+            } else openCompatibility(stream, start,requireNotNull(surface))
+        } else {
+            val p = CypressMediaPlayer()
+            native = p
+            obj.components.set(VideoPlayerComponent(p, panel, mat))
+            p.registerCypressMediaPlayerCallback(object : CypressMediaPlayerCallback {
+                fun dispatch(block: () -> Unit) { handler.post { if (!closed) block() } }
+                override fun onPrepared() = dispatch {
+                    ready = true
+                    duration = p.getDuration().coerceAtLeast(0)
+                    if (!live && start in 1 until duration) p.seekTo(start)
+                    p.setVolume(if (muted) 0f else volume)
+                    if (speed != 1f && !p.setPlaybackSpeed(speed)) speed = 1f
+                    if (autoplay && !inputPause.active) { if (foreground) p.play() else resumeOnStart = true }
+                }
+                override fun onStarted() = dispatch {
+                    Log.i("BiCoBiCo","Cypress started")
+                    playing = true; ended = false; error = null
+                }
+                override fun onPaused() = dispatch { playing = false }
+                override fun onStopped() = dispatch { playing = false }
+                override fun onCompleted() = dispatch {
+                    // Cypress may signal completion on a truncated CDN read. Preserve the last
+                    // sampled position before getCurrentPosition() jumps to the end.
+                    if (!live && duration - position > 2500) {
+                        fail("视频流提前中断")
+                        return@dispatch
+                    }
+                    ended = true
+                    playing = false
+                }
+                override fun onVideoSizeChanged(width: Int, height: Int) = dispatch { videoSize(width, height) }
+                override fun onSeekToCompleted() = dispatch { tick() }
+                override fun onError(error: CypressMediaPlayerErrorCode) = dispatch {
+                    fail("PICO 播放失败 · ${error.code}")
+                }
+            })
+            val accepted = if (!live && stream.length > 0) {
+                val ranges = RangeSource(url, stream.length)
+                source = ranges
+                p.setDataSource(ranges.open(context), 0L, stream.length)
+            } else p.setDataSource(url)
+            if (!accepted || !p.prepareAsync()) fail("PICO 无法打开此片源")
+        }
+        return obj
+    }
+
+    private fun openCompatibility(stream: Stream, start: Long, input: Surface) {
+        val http = DefaultHttpDataSource.Factory().setUserAgent(if (stream.audio == null) Bili.UA else Bili.WEB_UA)
+            .setConnectTimeoutMs(3500)
+            .setDefaultRequestProperties(if (live) mapOf("Referer" to "https://live.bilibili.com/") else
+                mapOf("Referer" to "https://www.bilibili.com/", "Origin" to "https://www.bilibili.com"))
+        val p = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+        exo = p
+        p.setVideoSurface(input)
+        p.volume = if (muted) 0f else volume
+        p.setPlaybackSpeed(speed)
+        p.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    Log.i("BiCoBiCo","Decoded video ${videoSize.width}x${videoSize.height}")
+                }
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) {
+                    if (!ready) Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                    ready = true; tick()
+                }
+                ended = state == Player.STATE_ENDED
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                renderer?.paused = !playWhenReady
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlayerError(error: PlaybackException) { fail("兼容播放失败 · ${error.errorCode}") }
+        })
+        val audio = stream.audio
+        if (audio != null) {
+            fun track(url: String, alternatives: List<String>) = ProgressiveMediaSource.Factory {
+                TrackSource(http.createDataSource(),alternatives)
+            }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(0))
+                .createMediaSource(MediaItem.fromUri(url))
+            p.setMediaSource(MergingMediaSource(true,track(stream.url,stream.videoBackup),
+                track(audio,stream.audioBackup)))
+        } else p.setMediaItem(MediaItem.fromUri(stream.url))
+        if (!live && start > 0) p.seekTo(start)
+        p.prepare()
+        p.playWhenReady = foreground && autoplay && !inputPause.active
+        renderer?.paused = !p.playWhenReady
+    }
+
+    private fun videoSize(w: Int, h: Int) {
+        if (w > 0 && h > 0) aspect = w.toFloat() / h
+    }
+
+    fun resize(w: Float, h: Float, fit: PictureFit) {
+        val obj = entity ?: return
+        val next = try { videoMesh(w,h,aspect,fit) } catch (e: Exception) {
+            Log.w("BiCoBiCo","Video mesh unavailable: ${e.javaClass.simpleName}")
+            return
+        }
+        if (stereo) {
+            stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,videoRect(aspect,w/h,fit)))
+            renderer?.configure(stereoPrefs)
+        }
+        Log.i("BiCoBiCo","Video fit=$fit source=$aspect screen=${w/h}")
+        obj.components[VideoPlayerComponent::class.java]?.setMesh(next)
+        obj.components[VideoComponent::class.java]?.setMesh(next)
+        mesh?.close()
+        mesh = next
+    }
+
+    fun tick() {
+        if (closed || !ready || error != null) return
+        position = (native?.getCurrentPosition() ?: exo?.currentPosition ?: 0).coerceAtLeast(0)
+        duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
+    }
+
+    fun fail(message: String) { Log.w("BiCoBiCo",message); error = message; playing = false }
+    var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    fun seek(ms: Long) {
+        if (locked || live || duration <= 0) return
+        val t = ms.coerceIn(0, duration)
+        renderer?.invalidateDepth()
+        native?.seekTo(t); exo?.seekTo(t); position = t; seekRevision++
+    }
+    fun inputFocused(field: Any) {
+        if (closed || ended || error != null) return
+        val wouldPlay = autoplay && (playing || !ready || resumeOnStart || exo?.playWhenReady == true)
+        if (!inputPause.acquire(field,wouldPlay)) return
+        resumeOnStart = false
+        if (ready) pause() else exo?.playWhenReady = false
+        Log.i("BiCoBiCo","Player paused for text input")
+    }
+    fun inputBlurred(field: Any) {
+        if (!inputPause.active || closed) return
+        // Let a new input, a manual toggle or window disposal take precedence in this frame.
+        handler.post {
+            if (!inputPause.release(field) || closed || !autoplay || ended || error != null) return@post
+            if (!foreground) resumeOnStart = true
+            else if (ready) play() else exo?.playWhenReady = true
+            Log.i("BiCoBiCo","Text input released, foreground=$foreground")
+        }
+    }
+    private fun pause() { native?.pause(); exo?.pause() }
+    private fun play() {
+        autoplay = true
+        if (ended) { seek(0); native?.play() } else native?.resume()
+        exo?.play()
+    }
+    fun toggle() {
+        if (locked) return
+        inputPause.cancel()
+        resumeOnStart = false
+        if (playing) {
+            autoplay = false
+            pause()
+        } else play()
+    }
+    fun changeSpeed(next: Float) { if (!locked) restoreHoldSpeed(next) }
+    fun restoreHoldSpeed(next: Float) {
+        if (native?.setPlaybackSpeed(next) == false) return
+        exo?.setPlaybackSpeed(next); speed = next
+    }
+    fun adjustVolume(next: Float) {
+        if (locked) return
+        volume = next.coerceIn(0f,1f)
+        muted = volume == 0f
+        val gain = if (muted) 0f else volume
+        native?.setVolume(gain)
+        exo?.volume = gain
+    }
+    fun visibility(active: Boolean) {
+        if (closed || active == foreground) return
+        foreground = active
+        if (!active) {
+            resumeOnStart = !inputPause.active && autoplay && (playing || !ready || exo?.playWhenReady == true)
+            if (playing) pause()
+            exo?.playWhenReady = false
+        } else if (resumeOnStart && !inputPause.active) {
+            resumeOnStart = false
+            if (ready) { native?.play(); exo?.play() } else exo?.playWhenReady = true
+        }
+    }
+    fun close() {
+        if (closed) return
+        closed = true
+        handler.removeCallbacksAndMessages(null)
+        native?.unregisterCypressMediaPlayerCallback()
+        source?.close()
+        exo?.clearVideoSurface(); exo?.release()
+        entity?.destroy()
+        native?.close()
+        val release = { surface?.release(); target?.close(); Unit }
+        renderer?.close { handler.post { release() } } ?: release()
+        material?.close(); mesh?.close()
+    }
+}
+
+@Composable
+internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: PictureFit) {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(session, owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) session.visibility(false)
+            if (event == Lifecycle.Event.ON_START) session.visibility(true)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(session) {
+        while (true) { session.tick(); delay(240) }
+    }
+    LaunchedEffect(session, session.ready) {
+        if (!session.ready) {
+            delay(18000)
+            if (!session.ready && session.error == null) session.fail("连接超时")
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val converter = LocalPhysicalLengthConverter.current
+        val w = converter.dpToLength(maxWidth, LengthUnit.Meters)
+        val h = converter.dpToLength(maxHeight, LengthUnit.Meters)
+        SpatialView(modifier = Modifier.fillMaxSize().depth(8.dp), initial = { content, _ ->
+            try {
+                content.addEntity(session.attach(stream, start, w, h))
+            } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}") }
+        })
+        LaunchedEffect(w,h,session.aspect,fit) { session.resize(w,h,fit) }
+    }
+}

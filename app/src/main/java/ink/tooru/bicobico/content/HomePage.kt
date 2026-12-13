@@ -1,0 +1,536 @@
+package ink.tooru.bicobico.content
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.windows.TabBar
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.foundation.tooltip
+import ink.tooru.bicobico.R
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import ink.tooru.bicobico.data.*
+import kotlinx.coroutines.CancellationException
+
+internal val pink @Composable get() = if (primary.red > 0.5f) Color(0xFFFF9EBE) else Color(0xFFAF245C) // design-style: fixed-figma-color BiCoBiCo screenshot tryGesture13.png · app accent
+internal val primary @Composable get() = PicoTheme.colorScheme.labelPrimary
+internal val panelBacking @Composable get() = if (primary.red > .5f) Color.Black.copy(.90f) else Color.White.copy(.92f)
+internal val secondary @Composable get() = PicoTheme.colorScheme.labelSecondary
+
+@Composable
+internal fun RefreshButton(label: String = "刷新", enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick, enabled = enabled, shape = CircleShape,
+        modifier = Modifier.clip(CircleShape).tooltip(text = label),
+        size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 56.dp else 38.dp),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = primary.copy(alpha = .10f), contentColor = primary
+        )
+    ) {
+        Icon(painterResource(R.drawable.ic_refresh), label, Modifier.size(if (LocalPlayerBar.current) 26.dp else 19.dp))
+    }
+}
+
+@Composable
+internal fun Action(label: String, selected: Boolean = false, enabled: Boolean = true,
+                    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = modifier.clip(RoundedCornerShape(30.dp)).semantics { this.selected = selected }, enabled = enabled, shape = RoundedCornerShape(30.dp),
+        size = ButtonDefaults.buttonSize(minWidth = 62.dp, height = 40.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) selectedSurface else primary.copy(alpha = .10f),
+            contentColor = if (selected) pink else primary
+        )) { Text(label, fontSize = 16.sp, maxLines = 1) }
+}
+
+internal val selectedSurface @Composable get() = PicoTheme.colorScheme.lightenHover
+
+// One shape for the persistent selection and the system hover mask. Avoid a second
+// translucent highlight when the pointer moves over an already selected control.
+@Composable
+internal fun Modifier.choiceTarget(active: Boolean, shape: androidx.compose.ui.graphics.Shape,
+                                   click: () -> Unit): Modifier = clip(shape)
+    .background(if (active) selectedSurface else Color.Transparent)
+    .semantics { selected = active }
+    .spatialHoverEffect(enabled = !active)
+    .clickable(role = Role.Button,onClick = click)
+
+internal fun Modifier.target(click: () -> Unit) = target(RoundedCornerShape(12.dp),click)
+
+internal fun Modifier.target(shape: androidx.compose.ui.graphics.Shape, click: () -> Unit) =
+    clip(shape).spatialHoverEffect().clickable(role = Role.Button, onClick = click)
+
+// Leave space inside the hover outline so a text glyph never touches a clipped corner.
+internal fun Modifier.textTarget(click: () -> Unit) =
+    target(RoundedCornerShape(7.dp),click).padding(horizontal = 5.dp)
+
+internal fun Throwable.readable(): String = when (this) {
+    is CancellationException -> throw this
+    is SignedOut -> "请先在「我的」登录"
+    is FeedLimited -> message.orEmpty()
+    is ServiceError -> message.orEmpty()
+    is java.io.IOException -> "网络连接失败，请检查网络"
+    else -> "内容暂时无法加载"
+}
+
+@Composable
+internal fun Notice(text: String, retry: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(text, color = secondary, fontSize = 19.sp)
+        if (retry != null) RefreshButton("重试", onClick = retry)
+    }
+}
+
+private class Feed {
+    var cinema by mutableStateOf(CinemaCategory.ALL)
+    var filters by mutableStateOf<Map<String,String>>(emptyMap())
+    var group by mutableStateOf(LIVE_HOME)
+    var groups by mutableStateOf<Map<String,List<Clip>>>(emptyMap())
+    var following by mutableStateOf<List<Clip>>(emptyList())
+    var recommendationIndex = 0
+    var sort by mutableStateOf(SeriesSort.HOT)
+    var days by mutableStateOf(emptyList<AirDay>())
+    var date by mutableStateOf("")
+    val state = LazyGridState()
+    var cards by mutableStateOf<List<Clip>>(emptyList())
+    var page by mutableIntStateOf(1)
+    var refresh by mutableIntStateOf(0)
+    var error by mutableStateOf<String?>(null)
+    var finished by mutableStateOf(false)
+    var loaded by mutableIntStateOf(0)
+    var loading by mutableStateOf(false)
+}
+
+@Composable
+internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNavigation,
+                      showPlayer: () -> Unit, open: (Clip) -> Unit) {
+    val context = LocalContext.current
+    val storage = viewingPreferences(account.user?.id ?: 0)
+    val prefs = remember(storage) { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
+    val recent = remember(historyVersion, prefs) { prefs.localViewingHistory() }
+    var channel by remember { mutableStateOf(Channel.HOME) }
+    LaunchedEffect(account) { if (account.checking) account.restore() }
+    LaunchedEffect(account.revision, account.showBadge, account.inboxVersion) {
+        if (!account.showBadge || account.user == null) return@LaunchedEffect
+        while (true) {
+            try { account.unreadCount = account.unread() } catch (e: Exception) { e.readable() }
+            kotlinx.coroutines.delay(90000)
+        }
+    }
+    LaunchedEffect(account.revision) {
+        account.reloadPreferences()
+        if (account.user != null) try { account.enrich() } catch (e: Exception) { e.readable() }
+    }
+    val feeds = remember(account.revision) { Channel.entries.associateWith { Feed() } }
+    var recommendationTab by remember { mutableStateOf(Channel.HOME) }
+    val section = if (channel == Channel.HOME) recommendationTab else channel
+    val feed = feeds.getValue(section)
+    val control = key(section,feed) { rememberRefreshControl() }
+    val search = navigation.search
+    val searching = search != null
+    // PICO anchors the whole navigation strip outside the content window.
+    val navColor = selectedSurface
+    // Use the host for placement and focus, and expose the actual selection on each
+    // item. The built-in selected fill is opaque and has no per-item color override.
+    fun Modifier.navSelection(active: Boolean) = semantics { selected = active }
+        .background(if (active) navColor else Color.Transparent,CircleShape)
+    TabBar {
+        item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
+            modifier = Modifier.width(60.dp).navSelection(searching),
+            mainContent = {
+                Box(Modifier.size(46.dp),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_search),"搜索",Modifier.size(25.dp),tint = primary)
+                }
+            })
+        Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT }.forEach { tab ->
+            val selected = !searching && channel == tab
+            item(selected = false, modifier = Modifier.navSelection(selected), onClick = {
+                if (selected) control.reselect() else { navigation.search = null; channel = tab }
+            }, mainContent = { Text(tab.label,fontSize = 20.sp,color = primary) })
+        }
+        item(selected = false,onClick = {
+            if (channel == Channel.MINE && !searching) control.reselect()
+            else { navigation.search = null; channel = Channel.MINE }
+        },modifier = Modifier.width(60.dp).navSelection(!searching && channel == Channel.MINE),mainContent = {
+            Box(Modifier.size(46.dp).background(primary.copy(.09f),CircleShape),contentAlignment = Alignment.Center) {
+                val user = account.user
+                if (user == null) Icon(painterResource(R.drawable.ic_person_fill),"我的",Modifier.size(24.dp),tint = primary)
+                else AsyncImage(user.face,"我的",Modifier.fillMaxSize().clip(CircleShape),contentScale = ContentScale.Crop)
+                if (account.showBadge && account.unreadCount > 0)
+                    Text(if (account.unreadCount>99) "99+" else account.unreadCount.toString(),
+                        color = Color.White,fontSize = 13.sp,modifier = Modifier.align(Alignment.TopEnd)
+                            .background(PicoTheme.colorScheme.error,CircleShape).padding(6.dp,2.dp))
+            }
+        })
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (search != null) key(account.revision,search) {
+            SearchPage(account,prefs,open,search.term) { navigation.search = null }
+        } else HomeSection(section,feed,control,account,recent,open,navigation.playerTitle,showPlayer) { recommendationTab = it }
+    }
+}
+
+@Composable
+private fun NowPlaying(title: String,showPlayer: () -> Unit) {
+    Row(Modifier.widthIn(max = 306.dp).height(40.dp).background(pink.copy(.10f),CircleShape)
+        .target(CircleShape,showPlayer).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(16.dp),tint = pink)
+        Text("正在播放",color = pink,fontSize = 15.sp,fontWeight = FontWeight.Medium,maxLines = 1)
+        key(title) {
+            Text(title,modifier = Modifier.weight(1f,fill = false).basicMarquee(iterations = Int.MAX_VALUE,
+                initialDelayMillis = 1200,repeatDelayMillis = 1500,velocity = 34.dp),
+                fontSize = 15.sp,color = primary,softWrap = false,maxLines = 1,overflow = TextOverflow.Clip)
+        }
+    }
+}
+
+@Composable
+private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,account: Account,
+                        recent: List<Clip>,open: (Clip) -> Unit,playerTitle: String?,showPlayer: () -> Unit,
+                        selectRecommendation: (Channel) -> Unit) {
+    if (channel == Channel.MINE || channel == Channel.FEED) {
+        CompositionLocalProvider(LocalRefresh provides control) {
+            key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, open) }
+        }
+        return
+    }
+    if (channel == Channel.HOME && account.checking) {
+        Notice("正在载入推荐…")
+        return
+    }
+    val timetable = channel == Channel.SERIES && feed.sort == SeriesSort.HOT
+    LaunchedEffect(timetable,feed,feed.refresh) {
+        if (timetable) try {
+            val schedule = Bili.schedule()
+            feed.days = schedule
+            if (schedule.none { it.date == feed.date }) feed.date = schedule.firstOrNull { it.today }?.date.orEmpty()
+        } catch (e: Exception) { e.readable() }
+    }
+    val live = channel == Channel.LIVE
+    val cinema = channel == Channel.CINEMA
+    val followed = live && feed.group == LIVE_FOLLOWED
+    LaunchedEffect(feed,feed.refresh,feed.group) {
+        if (live && feed.group == LIVE_HOME && account.user != null) {
+            try { feed.following = account.followedLive(1) } catch (e: Exception) { e.readable() }
+        }
+    }
+    LaunchedEffect(channel, feed, feed.page, feed.refresh) {
+        if (feed.loaded == feed.page) return@LaunchedEffect
+        feed.loading = true
+        feed.error = null
+        try {
+            val items = when {
+                channel == Channel.HOME -> account.recommendations(feed.recommendationIndex,feed.page > 1)
+                    .also { feed.recommendationIndex++ }
+                cinema -> account.cinemaPage(feed.cinema,feed.filters,feed.page)
+                followed -> account.followedLive(feed.page)
+                live -> {
+                    val groups = try { account.liveDirectory() } catch (e: Exception) {
+                        e.readable()
+                        if (feed.group != LIVE_HOME || e is SignedOut || e is ServiceError) throw e
+                        mapOf(LIVE_HOME to Bili.catalog(Channel.LIVE))
+                    }
+                    feed.groups = groups
+                    if (feed.group !in groups) feed.group = LIVE_HOME
+                    groups[feed.group].orEmpty()
+                }
+                else -> Bili.catalog(channel,feed.page,feed.sort)
+            }
+            val cards = mergePage(channel,feed.page,feed.cards,items)
+            feed.finished = items.isEmpty() || (feed.page > 1 && cards.size == feed.cards.size) ||
+                (live && (!followed || items.size < 30)) || (cinema && items.size < 24)
+            if (feed.page == 1) feed.state.requestScrollToItem(0)
+            feed.cards = cards
+            feed.loaded = feed.page
+        } catch (e: Exception) { feed.error = e.readable() }
+        finally { feed.loading = false }
+    }
+
+    fun refresh() { feed.loaded = 0; feed.page = 1; feed.refresh++ }
+    fun reset() {
+        feed.cards = emptyList()
+        feed.error = null
+        feed.finished = false
+        refresh()
+    }
+    val cards = feed.cards.filterNot {
+        it.key in account.hidden || "mid:${it.mid}" in account.hidden ||
+            it.recommendationTrack != null && (it.key in account.feedback || "mid:${it.mid}" in account.feedback)
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
+        Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (channel == Channel.HOME || channel == Channel.HOT) {
+                val title = when {
+                    channel == Channel.HOT -> "全站热门"
+                    account.user != null -> "为你推荐"
+                    else -> "游客推荐"
+                }
+                Text(title,color = primary,fontWeight = FontWeight.Bold,fontSize = 26.sp)
+                listOf(Channel.HOME,Channel.HOT).forEach { tab ->
+                    PanelTab(tab.label,channel == tab,Modifier.width(92.dp)) {
+                        if (channel == tab) control.reselect() else selectRecommendation(tab)
+                    }
+                }
+            } else Text(when (channel) {
+                Channel.LIVE -> "正在直播"
+                Channel.SERIES -> "番剧"
+                Channel.CINEMA -> "影视"
+                Channel.FEED -> "关注动态"
+                else -> channel.label
+            }, color = primary, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+            if (channel == Channel.SERIES) SeriesSort.entries.forEach { sort ->
+                PanelTab(sort.label,feed.sort == sort,Modifier.width(96.dp)) {
+                    if (feed.sort != sort) { feed.sort = sort; feed.cards = emptyList(); refresh() }
+                }
+            }
+            when {
+                cinema -> CinemaTabs(feed.cinema,Modifier.weight(1f)) {
+                    feed.cinema = it
+                    feed.filters = emptyMap()
+                    reset()
+                }
+                live -> LiveTabs(feed.groups.keys,feed.group,Modifier.weight(1f)) {
+                    feed.group = it
+                    val cached = feed.groups[it]
+                    if (cached == null || feed.loading) reset()
+                    else {
+                        feed.cards = cached
+                        feed.error = null
+                        feed.finished = true
+                        feed.loaded = 1
+                        feed.page = 1
+                        feed.state.requestScrollToItem(0)
+                    }
+                }
+                else -> Spacer(Modifier.weight(1f))
+            }
+            if (playerTitle != null) NowPlaying(playerTitle,showPlayer)
+            RefreshButton(enabled = !feed.loading, onClick = control::refresh)
+        }
+        if (cinema && feed.cinema != CinemaCategory.FOLLOW)
+            CinemaFilters(account,feed.cinema,feed.filters,feed.refresh) { feed.filters = it; reset() }
+        PullRefresh(enabled = !feed.loading,control = control,refreshing = feed.loading && feed.page == 1 && feed.refresh > 0,
+            refresh = ::refresh) {
+            if (cards.isEmpty()) {
+                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                    Notice(feed.error ?: when {
+                            feed.loading -> "正在获取内容…"
+                            followed -> "关注的主播暂未开播"
+                            cinema && feed.cinema == CinemaCategory.FOLLOW -> "还没有追剧，打开影片即可添加"
+                            cinema -> "没有符合条件的影片，试试其他筛选条件"
+                            else -> "暂无内容"
+                        },
+                        if (feed.error != null) control::refresh else null)
+                }
+            } else {
+                RefreshViewport(feed.state)
+                val cardWidth = when (channel) {
+                    Channel.SERIES, Channel.CINEMA -> 147.dp
+                    Channel.HOT -> 430.dp
+                    else -> 230.dp
+                }
+                LazyVerticalGrid(GridCells.Adaptive(cardWidth), state = feed.state,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 36.dp)) {
+                    if (feed.error != null && feed.page == 1) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Notice(feed.error.orEmpty(),control::refresh)
+                    }
+                    if (live && feed.group == LIVE_HOME && feed.following.isNotEmpty())
+                        item(key = "on-air", span = { GridItemSpan(maxLineSpan) }) {
+                            LiveFollowing(feed.following.filterNot { "mid:${it.mid}" in account.hidden || it.key in account.hidden },open)
+                        }
+                    if (timetable && feed.days.isNotEmpty()) item(key = "calendar", span = { GridItemSpan(maxLineSpan) }) {
+                        SeriesCalendar(feed.days, feed.date, { feed.date = it }, open)
+                    }
+                    items(cards, key = { it.key }) { c ->
+                        if (channel == Channel.HOT) PopularCard(c) { open(c) }
+                        else CoverCard(c) { open(c) }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        if (feed.error != null && feed.page > 1) Notice(feed.error.orEmpty()) { feed.refresh++ }
+                        else if (!feed.finished) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Action(if (feed.loading) "正在加载…" else "加载更多", enabled = !feed.loading) { feed.page++ }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PopularCard(c: Clip, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(122.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxHeight().aspectRatio(16f/9).target(open)
+            .background(primary.copy(.06f),RoundedCornerShape(14.dp))) {
+            AsyncImage(c.cover,null,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
+                contentScale = ContentScale.Crop)
+            if (c.duration > 0) Text(timeLabel(c.duration),Modifier.align(Alignment.BottomEnd).padding(7.dp)
+                .background(Color.Black.copy(.68f),RoundedCornerShape(7.dp)).padding(6.dp,2.dp),
+                color = Color.White,fontSize = 14.sp)
+        }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Text(c.title,Modifier.fillMaxWidth().weight(1f).textTarget(open),maxLines = 2,overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp,lineHeight = 21.sp,fontWeight = FontWeight.Medium,color = primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.author,Modifier.fillMaxWidth().author(c.mid),fontSize = 14.sp,color = secondary,
+                        maxLines = 1,overflow = TextOverflow.Ellipsis)
+                    Text(videoCounts(c),Modifier.fillMaxWidth().textTarget(open).padding(bottom = 5.dp),
+                        fontSize = 13.sp,color = secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                }
+                MoreMenu(c)
+            }
+        }
+    }
+}
+
+private fun videoCounts(c: Clip) = listOfNotNull("${countLabel(c.views)} 播放",
+    c.danmaku?.let { "${countLabel(it)} 弹幕" }).joinToString("   ·   ")
+
+@Composable
+internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit) {
+    val history = c.localHistory || c.historyMs != null
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(primary.copy(.045f))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).target(RoundedCornerShape(13.dp),click)
+            .background(primary.copy(alpha = 0.07f))) {
+            AsyncImage(c.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color.Black.copy(0.72f))))
+            if (c.localHistory) {
+                Text("本机",color = Color.White,fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+                        .background(Color.Black.copy(.56f),RoundedCornerShape(9.dp)).padding(8.dp,3.dp))
+            }
+            val progress = c.historyMs
+            if (progress != null && c.duration > 0 && !c.live && progress != 0L) {
+                val fraction = if (progress < 0L) 1f else (progress / (1000f*c.duration)).coerceIn(0f,1f)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White.copy(.32f))) {
+                    Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(pink))
+                }
+            }
+            if (c.season > 0 && c.badge.isNotBlank()) {
+                Text(c.badge, color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+                        .background(Color(0xE6BC3A66), RoundedCornerShape(7.dp)).padding(7.dp,3.dp)) // design-style: fixed-figma-color BiCoBiCo screenshot seriesPadFinal.png · selected filter and cover badge
+            }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp,7.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (c.live && !history) Text(c.audience.takeIf { it.isNotBlank() }?.let { "$it 人看过" } ?: "${countLabel(c.views)} 人气", color = Color.White, fontSize = 14.sp, maxLines = 1)
+                if (progress != null && progress != 0L && !c.live)
+                    Text(if (progress < 0) "已看完" else "看到 ${timeLabel(progress/1000)}",
+                        color = Color.White,fontSize = 14.sp,maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                Text(when {
+                    history && c.live -> "直播间"
+                    history && c.duration > 0 -> timeLabel(c.duration)
+                    history -> ""
+                    c.season > 0 -> c.tag
+                    c.duration == 0L && !c.live && c.episode == 0L -> ""
+                    c.live -> "● 直播中"
+                    c.episode > 0 -> c.author
+                    else -> timeLabel(c.duration)
+                }, color = if (c.live) Color(0xFFFFB3CA) else Color.White, fontSize = 14.sp, maxLines = 1) // design-style: fixed-figma-color BiCoBiCo screenshot livecheck.png · live status
+            }
+        }
+        Column(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 2.dp)) {
+            Text(c.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = primary,
+                maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(44.dp).textTarget(click))
+            if (!c.live && c.season == 0L && (c.views > 0 || c.danmaku != null)) {
+                Text(videoCounts(c), fontSize = 13.sp, color = secondary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().textTarget(click))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).author(c.mid),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (c.live && c.face.isNotBlank()) AsyncImage(c.face,null,Modifier.size(25.dp).clip(CircleShape))
+                    val byline = if (c.cinema && c.author.endsWith("上映")) c.author.removeSuffix("上映")
+                        .replace("年",".").replace("月",".").removeSuffix("日") else c.author
+                    Text(byline,Modifier.weight(1f,fill = false),color = secondary,maxLines = 1,fontSize = 14.sp,overflow = TextOverflow.Ellipsis)
+                    if (c.live && c.tag.isNotBlank()) Text(c.tag,Modifier.widthIn(max = 88.dp),color = secondary,
+                        fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                }
+                MoreMenu(c,remove)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesCalendar(days: List<AirDay>, date: String, select: (String) -> Unit, open: (Clip) -> Unit) {
+    val day = days.firstOrNull { it.date == date } ?: days.first()
+    Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("追番时间表",color = primary,fontWeight = FontWeight.Bold,fontSize = 19.sp)
+            days.forEach { d ->
+                val weekday = if (d.today) "今天" else listOf("周日","周一","周二","周三","周四","周五","周六","周日")
+                    .getOrNull(d.weekday).orEmpty()
+                Action("${d.date} $weekday",day.date == d.date) { select(d.date) }
+            }
+        }
+        if (day.entries.isEmpty()) Text("当天暂无更新",color = secondary,fontSize = 16.sp)
+        else key(day.date) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(day.entries,key = { it.clip.key }) { entry ->
+                    val clip = entry.clip
+                    val surface = Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(.045f))
+                    Column(if (entry.released) surface.target { open(clip) } else surface) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(.76f).clip(RoundedCornerShape(13.dp))) {
+                            AsyncImage(clip.cover,null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
+                            if ("中配" in clip.title || "中文配音" in clip.title || "国语" in clip.title)
+                                Text("中配",Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    .background(Color.Black.copy(.72f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
+                                    color = Color.White,fontSize = 13.sp)
+                            Text(entry.time,Modifier.align(Alignment.BottomStart).padding(8.dp)
+                                .background(Color.Black.copy(.67f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
+                                color = Color.White,fontSize = 14.sp)
+                        }
+                        Text(clip.title,Modifier.padding(6.dp,4.dp),maxLines = 1,overflow = TextOverflow.Ellipsis,
+                            color = primary,fontSize = 15.sp)
+                        Text(if (entry.released) clip.author else "待更新 · ${clip.author}",
+                            Modifier.padding(start = 6.dp,bottom = 7.dp),maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,color = secondary,fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+        Text("人气榜",color = primary,fontWeight = FontWeight.Bold,fontSize = 19.sp)
+    }
+}

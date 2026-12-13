@@ -1,0 +1,199 @@
+package ink.tooru.bicobico.content
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import com.pico.spatial.ui.design.windows.Subwindow
+import com.pico.spatial.ui.design.windows.SubwindowPlacement
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.geometry.Rotation3D
+import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Bundle
+import ink.tooru.bicobico.R
+import ink.tooru.bicobico.platform.LaunchActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.foundation.dsl.*
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.SpatialNavigator
+import com.pico.spatial.ui.platform.resize.ContainerResizeType
+import com.pico.spatial.ui.platform.resize.ContainerResizeRestriction
+import com.pico.spatial.ui.platform.containers.WindowContainerScope
+import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.PictureRatio
+import ink.tooru.bicobico.player.PictureFit
+import ink.tooru.bicobico.player.PlayerSize
+
+internal const val DEFAULT_PANEL_TILT = 10
+internal val panelTiltRange = 1..25
+
+// Each panel turns about the edge next to the video, keeping the gap constant.
+internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {
+    val left = side == SubwindowPlacement.Left
+    return Rotation3D(angle,if (left) RotationAxis3D.Y else -RotationAxis3D.Y,
+        if (left) NormalizedPoint3D.Right else NormalizedPoint3D.Left)
+}
+
+@Composable
+internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, content: @Composable () -> Unit) {
+    val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
+    Subwindow(placement = side,rotation3D = panelRotation(side,angle)) { content() }
+}
+
+internal class VideoFraming {
+    var ratio by mutableStateOf(PictureRatio.AUTO)
+    var fit by mutableStateOf(PictureFit.FIT)
+}
+
+/** These choices belong to the open player window, not to an individual clip. */
+internal class PlayerPanels {
+    var locked by mutableStateOf(false)
+    var focusHeight by mutableStateOf<Int?>(null)
+    val focused get() = focusHeight != null
+    var focusSettings by mutableStateOf(false)
+    fun toggleFocus(height: Int, aspect: Float) {
+        focusSettings = false
+        focusHeight = if (focused) null else PlayerSize.fit(height * 3 / 2,aspect).height
+    }
+
+    var settingsOpen by mutableStateOf(false)
+    var settingsTab by mutableIntStateOf(0)
+    var left by mutableStateOf("简介")
+    var right by mutableIntStateOf(2)
+    var descending by mutableStateOf(false)
+    var newest by mutableStateOf(false)
+
+    fun leftTab(hasParts: Boolean) = if (left == "选集" && !hasParts) "简介" else left
+    fun rightTab(live: Boolean, hasPlaylist: Boolean) = when {
+        live -> 1
+        right == 0 && !hasPlaylist -> 2
+        else -> right
+    }
+}
+
+// Each tag click is a new request, even when the previous search had the same text.
+internal class SearchRequest(val term: String = "")
+
+internal class HomeNavigation {
+    var search by mutableStateOf<SearchRequest?>(null)
+    var playerTitle by mutableStateOf<String?>(null)
+
+    fun searchTag(context: Context, tag: String) {
+        val term = tagKeyword(tag)
+        if (term.isEmpty()) return
+        search = SearchRequest(term)
+        // PICO hosts the launcher and the player in separate tasks. Reuse the home task if present.
+        val home = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
+            it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
+        }
+        if (home != null) home.moveToFront()
+        else context.packageManager.getLaunchIntentForPackage(context.packageName)?.let(context::startActivity)
+    }
+}
+
+internal const val PLAYER_WINDOW = "Player"
+internal const val CREATOR_WINDOW = "Creator"
+private const val CREATOR_MID = "profileMid"
+
+internal fun creatorWindowTag(mid: Long): String {
+    require(mid > 0)
+    return "profile-$mid"
+}
+
+private fun SpatialNavigator.openCreator(mid: Long) {
+    if (mid <= 0) return
+    openWindowContainer(CREATOR_WINDOW,tag = creatorWindowTag(mid),
+        bundle = Bundle().apply { putLong(CREATOR_MID,mid) })
+}
+
+internal class AppWindows {
+    private val navigation = HomeNavigation()
+    private var watching by mutableStateOf<Clip?>(null)
+    private var viewer by mutableLongStateOf(0L)
+    private var historyVersion by mutableIntStateOf(0)
+    private var shared by mutableStateOf<Account?>(null)
+
+    @Composable
+    fun WindowContainerScope.Home() {
+        PicoTheme {
+            WindowName(LocalContext.current.getString(R.string.app_name))
+            val navigator = LocalSpatialNavigator.current
+            Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()) {
+                val context = LocalContext.current
+                val account = remember { shared ?: Account(context).also { shared = it } }
+                CommunityScope(account, navigator::openCreator) {
+                    HomePage(account, historyVersion, navigation,
+                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") }) {
+                        viewer = account.user?.id ?: 0
+                        watching = it
+                        navigator.openWindowContainer(PLAYER_WINDOW, "active")
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun WindowContainerScope.Creator() {
+        PicoTheme {
+            val navigator = LocalSpatialNavigator.current
+            val account = shared
+            val mid = bundle?.getLong(CREATOR_MID) ?: 0L
+            if (mid <= 0L) {
+                LaunchedEffect(Unit) { navigator.closeWindowContainer() }
+                return@PicoTheme
+            }
+            if (account != null) CommunityScope(account, { other ->
+                if (canVisitCreator(other,mid)) navigator.openCreator(other)
+            }) {
+                key(mid,account.revision) {
+                    CreatorPage(account,mid,back = { navigator.closeWindowContainer() }) { clip ->
+                        viewer = account.user?.id ?: 0
+                        watching = clip
+                        navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun WindowContainerScope.Player() {
+        PicoTheme {
+            val context = LocalContext.current
+            val navigator = LocalSpatialNavigator.current
+            val storage = viewingPreferences(viewer)
+            val prefs = remember(storage) { context.getSharedPreferences(storage,0) }
+            val options = remember(prefs) { PlaybackOptions(prefs) }
+            val panels = remember(prefs) {
+                PlayerPanels().apply {
+                    focusHeight = prefs.getInt("focusHeight",0).takeIf { it > 0 }
+                    descending = prefs.getBoolean("descending",false)
+                    newest = prefs.getBoolean("newest",false)
+                }
+            }
+            LaunchedEffect(panels.focusHeight,panels.descending,panels.newest) {
+                prefs.edit().remove("pictureRatio").putInt("focusHeight",panels.focusHeight ?: 0)
+                    .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()
+            }
+            val clip = watching
+            if (clip == null) {
+                LaunchedEffect(Unit) { navigator.closeWindowContainer() }
+            } else key(clip.key,clip.explicitPart,viewer) {
+                val account = requireNotNull(shared)
+                CommunityScope(account, navigator::openCreator) {
+                    WatchPage(clip, storage, panels, options, navigation, open = { watching = it }, record = { item ->
+                        prefs.recordViewing(item)
+                        historyVersion++
+                    })
+                }
+            }
+        }
+    }
+}

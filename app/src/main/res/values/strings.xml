@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">BiCoBiCo</string>
+    <string name="player_window">播放器</string>
+    <string name="creator_window">用户主页</string>
+    <string name="verify_window">登录验证</string>
+    <string name="hello">Hello, Spatial SDK!</string>
+</resources>

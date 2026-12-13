@@ -1,0 +1,118 @@
+package ink.tooru.bicobico
+
+import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.PictureRatio
+import ink.tooru.bicobico.content.PlayerPanels
+import ink.tooru.bicobico.content.panelRotation
+import ink.tooru.bicobico.content.panelTiltRange
+import ink.tooru.bicobico.content.DEFAULT_PANEL_TILT
+import com.pico.spatial.ui.design.windows.SubwindowPlacement
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import org.junit.Assert.*
+import org.junit.Test
+
+class PlayerSizeTest {
+    @Test fun tiltUsesMirroredAxesAndInnerHinges() {
+        for (degrees in listOf(0,panelTiltRange.first,DEFAULT_PANEL_TILT,panelTiltRange.last)) {
+            val left = panelRotation(SubwindowPlacement.Left,degrees.toFloat())
+            val right = panelRotation(SubwindowPlacement.Right,degrees.toFloat())
+            assertEquals(NormalizedPoint3D.Right,left.pivot)
+            assertEquals(NormalizedPoint3D.Left,right.pivot)
+            assertEquals(degrees.toFloat(),left.degree,0f)
+            assertEquals(left.degree,right.degree,0f)
+            assertEquals(1f,left.axis.y,0f)
+            assertEquals(-1f,right.axis.y,0f)
+        }
+    }
+
+    @Test fun fixedHeightForEveryAspect() {
+        val cases = listOf(16f/9 to 896, 9f/16 to 284, 2.39f to 1205, 1f to 504)
+        for ((ratio,width) in cases) {
+            val size = PlayerSize.fit(PlayerSize.DEFAULT,ratio)
+            assertEquals(width,size.width)
+            assertEquals(504,size.height)
+            assertEquals(568,size.windowHeight)
+        }
+    }
+
+    @Test fun scaleBoundsAndFallback() {
+        assertEquals(PlayerSize(360,640),PlayerSize.fit(-1,Float.NaN))
+        assertEquals(PlayerSize(1512,851),PlayerSize.fit(2000,9f/16))
+        assertEquals(PlayerSize(540,960),PlayerSize.fit(540,16f/9))
+    }
+
+    @Test fun systemResizePreservesHeightThroughAspectChanges() {
+        for (height in PlayerSize.MIN..PlayerSize.MAX) {
+            val wide = PlayerSize.fit(height,16f / 9)
+            val vertical = PlayerSize.fit(PlayerSize.pictureHeight(wide.windowHeight),9f / 16)
+            assertEquals(height,vertical.height)
+            assertEquals(wide.windowHeight,vertical.windowHeight)
+        }
+        assertEquals(PlayerSize(900,2700),PlayerSize.fit(1450,3f))
+    }
+
+    @Test fun controlsFitWithoutShrinkingTouchTargets() {
+        for (width in 202..1800) {
+            val bar = PlayerSize(504,width)
+            val buttons = 4 + (if (bar.showSkips) 2 else 0) +
+                (if (bar.showExtras) 3 else 0)
+            assertTrue(bar.timelineWidth >= 0)
+            assertTrue(94 + buttons * 48 + bar.timelineWidth <= bar.windowWidth)
+        }
+    }
+
+    @Test fun narrowWindowsMoveTimelineToSettings() {
+        assertFalse(PlayerSize.fit(504,9f/16).showTimeline)
+        assertTrue(PlayerSize.fit(504,16f/9).showTimeline)
+        assertTrue(PlayerSize.fit(950,9f/16).showTimeline)
+        for (width in 202..1800) {
+            val layout = PlayerSize(504,width)
+            assertEquals(width >= 476,layout.showTimeline)
+            if (layout.showTimeline) assertTrue(layout.timelineWidth >= 190)
+        }
+    }
+
+    @Test fun windowPreservesTabsWhenSomeAreTemporarilyUnavailable() {
+        val panels = PlayerPanels()
+        panels.settingsOpen = true
+        panels.settingsTab = 2
+        panels.left = "选集"
+        assertEquals("简介",panels.leftTab(false))
+        assertEquals(1,panels.rightTab(true,false))
+        assertEquals("选集",panels.leftTab(true))
+        assertEquals(2,panels.rightTab(false,true))
+        panels.right = 0
+        assertEquals(1,panels.rightTab(true,false))
+        assertEquals(2,panels.rightTab(false,false))
+        assertEquals(0,panels.rightTab(false,true))
+        assertTrue(panels.settingsOpen)
+        assertEquals(2,panels.settingsTab)
+        val fresh = PlayerPanels()
+        assertFalse(fresh.settingsOpen)
+        assertEquals("简介",fresh.leftTab(true))
+        assertEquals(2,fresh.rightTab(false,true))
+    }
+
+    @Test fun ratioAndFocusDoNotResetOpenPanels() {
+        val state = PlayerPanels().apply { left = "选集"; right = 1; settingsOpen = true }
+        val framing = ink.tooru.bicobico.content.VideoFraming()
+        assertEquals(PictureRatio.AUTO,framing.ratio)
+        assertEquals(9f/16,framing.ratio.resolve(9f/16),.001f)
+        assertEquals(16f/9,framing.ratio.resolve(Float.NaN),.001f)
+        framing.ratio = PictureRatio.CLASSIC
+        val aspect = framing.ratio.resolve(16f/9)
+        assertEquals(PlayerSize(408,544),PlayerSize.fit(408,aspect))
+        state.toggleFocus(408,aspect)
+        assertEquals(612,state.focusHeight)
+        assertTrue(state.focused)
+        state.focusSettings = true
+        state.toggleFocus(408,aspect)
+        assertNull(state.focusHeight)
+        assertFalse(state.focusSettings)
+        assertTrue(state.settingsOpen)
+        assertEquals("选集",state.left)
+        assertEquals(1,state.right)
+        state.toggleFocus(1400,21f/9)
+        assertTrue(PlayerSize.fit(state.focusHeight!!,21f/9).width <= 2700)
+    }
+}

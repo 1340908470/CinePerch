@@ -1,0 +1,238 @@
+package ink.tooru.bicobico.content
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import com.pico.spatial.ui.design.Slider
+import com.pico.spatial.ui.design.Text
+import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.PictureRatio
+import ink.tooru.bicobico.player.PictureFit
+import com.pico.spatial.ui.design.menu.Menu
+import com.pico.spatial.ui.design.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.rotate
+import ink.tooru.bicobico.R
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import com.pico.spatial.ui.design.Switch
+import com.pico.spatial.ui.design.PicoTheme
+import kotlin.math.roundToInt
+
+@Composable
+private fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (title.isNotEmpty()) Text(title,color = secondary,fontSize = 15.sp)
+        Column(Modifier.fillMaxWidth().background(Color.White.copy(if (primary.red > .5f) .08f else .24f),
+            RoundedCornerShape(19.dp)).padding(horizontal = 12.dp,vertical = 5.dp),content = content)
+    }
+}
+
+@Composable
+private fun Separator() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(primary.copy(.065f)))
+
+@Composable
+internal fun Setting(name: String,enabled: Boolean,available: Boolean = true,change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(49.dp).then(if (available) Modifier.target { change(!enabled) } else Modifier).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(name,Modifier.weight(1f),color = primary,fontSize = 16.sp)
+        Switch(checked = enabled,enabled = available,onCheckedChange = change,modifier = Modifier.size(48.dp,40.dp))
+    }
+}
+
+@Composable
+internal fun OptionGrid(labels: List<String>,current: Int,columns: Int,group: String = "",choose: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(primary.copy(.06f),RoundedCornerShape(16.dp)).padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        labels.indices.chunked(columns).forEach { indices ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                indices.forEach { i ->
+                    val active = i == current
+                    val shape = RoundedCornerShape(13.dp)
+                    Box(Modifier.weight(1f).height(40.dp)
+                        .semantics {
+                            selected = active
+                            if (group.isNotEmpty()) contentDescription = "$group ${labels[i]} 档"
+                        }.choiceTarget(active,shape) { choose(i) },contentAlignment = Alignment.Center) {
+                        Text(labels[i],color = if (active) primary else secondary,fontSize = 15.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+                repeat(columns-indices.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureRatioSetting(framing: VideoFraming) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(50.dp).padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("画面比例",Modifier.weight(1f),fontSize = 16.sp,color = primary)
+        Box {
+            Row(Modifier.height(38.dp).widthIn(min = 94.dp)
+                .background(primary.copy(.065f),RoundedCornerShape(11.dp))
+                .semantics { contentDescription = "选择画面比例" }
+                .target(RoundedCornerShape(11.dp)) { expanded = true }.padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(framing.ratio.label,fontSize = 15.sp,color = primary)
+                Icon(painterResource(R.drawable.ic_arrow_left),null,Modifier.size(14.dp).rotate(-90f),tint = secondary)
+            }
+            if (expanded) Menu(onDismissRequest = { expanded = false }) {
+                Column(Modifier.width(158.dp)) {
+                    PictureRatio.entries.forEach { ratio ->
+                        Choice(ratio.label,framing.ratio == ratio) {
+                            expanded = false
+                            framing.ratio = ratio
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderSetting(name: String,value: Float,range: ClosedFloatingPointRange<Float>,change: (Float) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(50.dp),verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name,Modifier.width(46.dp),fontSize = 16.sp,color = primary)
+        Slider(value = value,valueRange = range,onValueChange = change,modifier = Modifier.weight(1f).height(38.dp))
+        Text("${(value*100).roundToInt()}%",Modifier.width(48.dp),fontSize = 14.sp,color = secondary,textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label: String,change: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment = Alignment.CenterVertically) {
+        Text(name,Modifier.weight(1f),color = primary,fontSize = 16.sp)
+        Row(Modifier.width(151.dp).height(40.dp).background(primary.copy(.065f),RoundedCornerShape(11.dp))
+            .padding(2.dp),verticalAlignment = Alignment.CenterVertically) {
+            @Composable fun adjust(direction: Int) {
+                val next = (value + direction*step).coerceIn(range)
+                val enabled = value != next
+                val shape = RoundedCornerShape(9.dp)
+                Box(Modifier.size(38.dp,36.dp).background(if (enabled) Color.White.copy(.18f) else Color.Transparent,shape)
+                    .semantics { contentDescription = (if (direction < 0) "减小" else "增大")+name }
+                    .then(if (enabled) Modifier.target(shape) { change(next) } else Modifier),
+                    contentAlignment = Alignment.Center) {
+                    Text(if (direction < 0) "−" else "+",color = primary.copy(if (enabled) .86f else .28f),fontSize = 21.sp)
+                }
+            }
+            adjust(-1)
+            Text(label,Modifier.weight(1f),textAlign = TextAlign.Center,fontSize = 15.sp,color = primary,maxLines = 1)
+            adjust(1)
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
+    active: Boolean, changeStereo: (Boolean) -> Unit,dan: Boolean,
+    toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
+    lines: Int,setLines: (Int) -> Unit) {
+    val category = panels.settingsTab
+    when (category) {
+        0 -> {
+            Group("画面与声音") {
+                PictureRatioSetting(framing)
+                Separator()
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("显示方式",Modifier.padding(start = 4.dp),fontSize = 16.sp,color = primary)
+                    OptionGrid(PictureFit.entries.map { it.label },framing.fit.ordinal,3) {
+                        framing.fit = PictureFit.entries[it]
+                    }
+                }
+                Separator()
+                SliderSetting("亮度",opts.brightness,.12f..1f) { opts.brightness = it }
+                if (p != null) {
+                    Separator()
+                    SliderSetting("音量",if (p.muted) 0f else p.volume,0f..1f) { p.adjustVolume(it) }
+                }
+                Separator()
+                Setting("评论和弹幕输入时自动暂停",opts.pauseOnInput) { opts.pauseOnInput = it }
+                if (!live) {
+                    Separator()
+                    Setting("自动播放下一条",opts.autoNext) { opts.autoNext = it }
+                }
+            }
+            if (!live && p != null) {
+                Text("倍速",color = secondary,fontSize = 15.sp)
+                val speeds = listOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f,3f)
+                OptionGrid(speeds.map { it.toString().removeSuffix(".0")+"×" },speeds.indexOf(p.speed),4) {
+                    p.changeSpeed(speeds[it])
+                    opts.normalSpeed = p.speed
+                }
+            }
+        }
+        1 -> Group("") {
+            Setting("显示弹幕",dan,change = toggleDan)
+            Separator()
+            StepSetting("不透明度",(alpha*100).roundToInt(),15..100,5,"${(alpha*100).roundToInt()}%") { setAlpha(it/100f) }
+            Separator()
+            StepSetting("字号",font.roundToInt(),14..34,1,"${font.roundToInt()} sp") { setFont(it.toFloat()) }
+            Separator()
+            StepSetting("显示区域",lines,1..10,1,"$lines 行",setLines)
+            Separator()
+            StepSetting("滚动时长",opts.danDuration,4000..14000,500,"${opts.danDuration/1000f} 秒") { opts.danDuration = it }
+        }
+        2 -> {
+            Group("") {
+                Setting("锁定播放控制",panels.locked) { panels.locked = it }
+            }
+            if (panels.locked) return
+            Group("") {
+                Setting("侧面板倾斜",opts.tiltEnabled) { opts.tiltEnabled = it }
+                if (opts.tiltEnabled) {
+                    Separator()
+                    StepSetting("倾斜角度",opts.tiltDegrees,panelTiltRange,1,"${opts.tiltDegrees}°") {
+                        opts.tiltDegrees = it
+                    }
+                }
+            }
+            if (panels.focused) Text("退出聚焦模式后将显示侧面板",color = secondary,fontSize = 14.sp)
+            if (!live) {
+                Text("长按快进",color = secondary,fontSize = 15.sp)
+                val options = listOf(1.5f,2f,3f)
+                OptionGrid(listOf("1.5×","2×","3×"),options.indexOf(opts.holdSpeed),3) { opts.holdSpeed = options[it] }
+            }
+            Text(if (live) "双击播放或暂停。左侧调亮度，右侧调音量。"
+                else "双击播放或暂停，横向拖动预览进度。左侧上下滑动或滚动调节亮度，右侧调节音量。",
+                color = secondary,fontSize = 15.sp,lineHeight = 23.sp)
+        }
+        3 -> {
+            Group("") {
+                Setting("实时转 3D",stereo,active || stereo,changeStereo)
+            }
+            Text("立体强度",color = secondary,fontSize = 15.sp)
+            DepthSteps(opts)
+            Group("") {
+                Setting("空间柔边",opts.soft) { opts.soft = it }
+                Separator()
+                Setting("交换左右眼",opts.flip) { opts.flip = it }
+            }
+            Text("建议从 1 档开始。如有重影、头晕或眼部不适，请关闭实时 3D。",color = secondary,fontSize = 14.sp)
+            if (stereo && p?.depthReady == false) Text("正在计算深度…",color = secondary,fontSize = 14.sp)
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(48.dp).background(Color.White.copy(.23f),RoundedCornerShape(24.dp))
+        .target(RoundedCornerShape(24.dp)) {
+            when (category) {
+                0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
+                1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
+                2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT }
+                3 -> { opts.amount = .25f; opts.flip = false; opts.soft = true }
+            }
+        },contentAlignment = Alignment.Center) {
+        Text("重置",color = PicoTheme.colorScheme.error,fontWeight = FontWeight.Medium,fontSize = 17.sp)
+    }
+}

@@ -1,0 +1,35 @@
+app:
+  id: "7718622492969074722"
+  name: "BiCoBiCo"
+  slogan: "把视频放在眼前，把简介和评论留在两侧"
+  description: |-
+    BiCoBiCo 是面向 PICO Space Pro 的非官方哔哩哔哩客户端。打开一条视频，独立的播放窗口会出现在眼前。左侧可以读简介、查看标签、切换分 P 或挑选相关视频，右侧可以看评论、跟随进度浏览弹幕。如果 UP 主整理了合集，还能在播放列表里接着看。
+
+    想安静看完一段风景，点一下聚焦模式就能收起两侧面板，放大画面。想重看刚才的一幕，可以拖动进度条预览，或长按画面临时加速。画质、倍速、画面比例和弹幕样式都可以按自己的习惯调整。
+
+    回到首页，可以在推荐与热门之间切换，浏览直播、番剧和影视，也可以直接搜索感兴趣的内容。点开 UP 主头像，个人空间会在新窗口显示，方便边看边找下一条视频。
+
+    游客可以浏览公开内容。登录后可查看关注动态、收藏和稍后再看。可用画质与内容受网络、账号权限及平台服务影响。本应用由独立开发者维护，与哔哩哔哩及 PICO 官方无隶属关系。
+  tags: [ "vibelab_server_vibe_app_tag_media_entertainment" ]
+  category: "application"
+  icon: "assets/icon.jpg"
+  landscape: "assets/landscape.png"
+  detail_images: [ "assets/detail-1.png", "assets/detail-2.png", "assets/detail-3.png", "assets/detail-4.png", "assets/detail-5.png" ]
+  videos: []
+version:
+  name: "1.0"
+  notes: |-
+    • 新增独立播放窗口，支持同时查看视频简介、分 P、评论与弹幕。
+    • 新增聚焦模式，可收起两侧面板并放大视频画面。
+    • 支持拖动进度预览、长按加速和调整弹幕显示样式。
+    • 提供推荐、热门、直播、番剧、影视与搜索入口，登录后可查看动态和收藏。
+  contact_email: ""
+  review_notes: "无需登录即可浏览公开内容。可从首页打开公开视频，体验独立播放窗口、侧面板及聚焦模式。账号相关功能需自行登录。"
+build:
+  repo_url: "https://github.com/toorux/BiCoBiCo"
+  repo_visibility: "public"
+  tech_stack: "android_spatial"
+  ai_tool: "Codex CLI"
+  ai_model: "GPT-6"
+  features: [ "none" ]
+  teammates: []

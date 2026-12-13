@@ -1,0 +1,571 @@
+package ink.tooru.bicobico.content
+
+import android.content.Context
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.pico.spatial.ui.platform.containers.WindowContainerScope
+import com.pico.spatial.ui.design.windows.SubwindowPlacement
+import ink.tooru.bicobico.R
+import com.pico.spatial.ui.design.Text
+import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.PictureFit
+import ink.tooru.bicobico.player.videoRect
+import ink.tooru.bicobico.player.PlayerSize
+import com.pico.spatial.ui.foundation.layout.zOffset
+import ink.tooru.bicobico.player.VideoPanel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panels: PlayerPanels, opts: PlaybackOptions, navigation: HomeNavigation, open: (Clip) -> Unit, record: (Clip) -> Unit) {
+    val account = LocalAccount.current
+    val ownerRevision = remember { account.revision }
+    val framing = remember { VideoFraming() }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
+    var volume by opts.volume
+    var detail by remember { mutableStateOf<Detail?>(null) }
+    var infoError by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    val resolutionKey = if (source.live) "liveResolution" else "resolution"
+    var quality by remember { mutableIntStateOf(prefs.getInt(resolutionKey,if (source.live) 10000 else 80)) }
+    var trackOptions by remember { mutableStateOf(emptyList<Int>()) }
+    var progressive by remember { mutableStateOf(false) }
+    var qualityNotice by remember { mutableStateOf("") }
+    var stream by remember { mutableStateOf<Stream?>(null) }
+    var stereo by remember { mutableStateOf(opts.convert) }
+    var conversionFailed by remember { mutableStateOf(false) }
+    var autoplay by remember { mutableStateOf(true) }
+    var muted by opts.muted
+
+    var fallback by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var streamError by remember { mutableStateOf<String?>(null) }
+    var start by remember { mutableLongStateOf(0L) }
+    var dan by opts.dan
+    var alpha by opts.alpha
+    var size by opts.font
+    var rows by opts.lines
+    var chat by remember { mutableStateOf<List<Comment>>(emptyList()) }
+    var chatRequest by remember { mutableIntStateOf(0) }
+    var roomError by remember { mutableStateOf<String?>(null) }
+    var recommendations by remember { mutableStateOf<List<Clip>>(emptyList()) }
+    var recLoading by remember { mutableStateOf(true) }
+    var recError by remember { mutableStateOf(false) }
+    val clip = detail?.clip ?: source
+    val videoActions = rememberVideoActions(clip,reload)
+    // Scope the label to the actual window content, not the last selection kept for restoration.
+    val playingTitle = listOfNotNull(detail?.info?.title,clip.title)
+        .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+    WindowName(if (clip.live) "直播" else "播放器",playingTitle)
+    DisposableEffect(navigation,playingTitle) {
+        navigation.playerTitle = playingTitle.ifEmpty { if (clip.live) "直播" else "视频" }
+        onDispose { navigation.playerTitle = null }
+    }
+
+    LaunchedEffect(reload) {
+        infoError = null
+        try {
+            val loaded = Bili.details(detail?.clip ?: source)
+            if (detail == null && !source.live) {
+                val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs)
+                start = position
+                if (position > 0) qualityNotice = "已从 ${timeLabel(position/1000)} 继续播放"
+                detail = selected
+            } else detail = loaded
+        }
+        catch (e: Exception) { infoError = e.readable(); recLoading = false }
+    }
+    LaunchedEffect(detail?.clip?.key, quality, attempt, progressive) {
+        val c = detail?.clip ?: return@LaunchedEffect
+        streamError = null
+        try {
+            val loaded = Bili.playback(c,quality,account,progressive)
+            if (loaded.audio != null) trackOptions = loaded.options
+            stream = loaded.copy(options = (loaded.options + trackOptions).distinct())
+            if (c.live && attempt > 0 && loaded.quality != quality)
+                qualityNotice = "当前直播画质为 " + (loaded.labels[loaded.quality] ?: liveQualityLabel(loaded.quality))
+            if (!c.live && (progressive || (attempt > 0 && loaded.quality != quality)))
+                qualityNotice = "当前片源已切换至 ${qualityLabel(loaded.quality)}"
+        }
+        catch (e: Exception) { streamError = e.readable() }
+    }
+    var relatedRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(detail?.clip?.key,relatedRequest,reload) {
+        if (detail == null) return@LaunchedEffect
+        recError = false
+        recLoading = true
+        recommendations = try {
+            if (clip.live) account.liveDirectory()[LIVE_HOME].orEmpty().filterNot { it.room == clip.room }
+                .sortedByDescending { it.tag == clip.tag }
+            else Bili.related(clip)
+        }
+        catch (e: Exception) { e.readable(); recError = true; emptyList() }
+        if (recommendations.isEmpty()) {
+            recError = true
+            try {
+                recommendations = if (clip.live) Bili.related(clip)
+                else if (clip.cinema) account.cinemaPage(CinemaCategory.ALL,emptyMap(),1).filterNot { it.season == clip.season }
+                else if (clip.season > 0) Bili.catalog(Channel.SERIES).filterNot { it.season == clip.season }
+                else Bili.catalog(Channel.HOT).filterNot { it.bvid == clip.bvid }
+            } catch (failure: Exception) { failure.readable() }
+        }
+        recLoading = false
+    }
+    LaunchedEffect(detail?.clip?.room,chatRequest,account.revision) {
+        val room = detail?.clip?.room?.takeIf { it > 0 } ?: return@LaunchedEffect
+        roomError = "正在连接直播弹幕…"
+        var retries = 0
+        var logged = false
+        fun addChat(messages: List<Comment>) {
+            chat = mergeChat(chat,messages,android.os.SystemClock.elapsedRealtime())
+        }
+        suspend fun history() {
+            try { addChat(Bili.liveChat(room)) } catch (e: Exception) { e.readable() }
+        }
+        launch { history() }
+        while (true) {
+            try {
+                account.liveMessages(room,retries).collect { event ->
+                    retries = 0
+                    if (event.messages.isEmpty()) {
+                        roomError = null
+                        android.util.Log.i("BiCoBiCo","Live chat connected")
+                    } else {
+                        if (!logged) android.util.Log.i("BiCoBiCo","Live chat incoming count=${event.messages.size}")
+                        logged = true
+                        addChat(event.messages)
+                    }
+                }
+            } catch (e: Exception) {
+                roomError = e.readable() + " · 下拉重连"
+                android.util.Log.i("BiCoBiCo","Live chat unavailable: ${e.javaClass.simpleName}")
+                if (e is ServiceError || e is SignedOut) {
+                    while (true) { delay(12000); history() }
+                }
+            }
+            delay(minOf(30000L,3000L shl minOf(retries++,4)))
+            history()
+        }
+    }
+    val input = stream
+    var previousAspect by remember { mutableFloatStateOf(prefs.getFloat("lastAspect",16f / 9f)) }
+    val session = remember(input, fallback, attempt, stereo) {
+        input?.let { Playback(context.applicationContext, source.live, fallback || stereo || it.audio != null, stereo, autoplay).also { next ->
+            next.aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else previousAspect
+            next.volume = volume
+            next.muted = muted
+            next.speed = if (source.live) 1f else opts.normalSpeed
+        } }
+    }
+    SideEffect {
+        session?.pauseOnInput = opts.pauseOnInput
+        session?.locked = panels.locked
+    }
+    LaunchedEffect(session,opts.amount,opts.flip,opts.soft,opts.brightness) {
+        if (session?.stereo == true) session.stereoOptions(opts.amount,opts.flip,opts.soft,opts.brightness)
+    }
+    LaunchedEffect(session?.volume,session?.muted) {
+        if (session != null) {
+            volume = session.volume
+            muted = session.muted
+        }
+    }
+    LaunchedEffect(opts.convert,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
+        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows) {
+        delay(140)
+        opts.save()
+    }
+    DisposableEffect(opts) { onDispose { opts.save() } }
+    val (archive,segmentCount) = rememberBulletArchive(clip,session,start)
+    val bullets = archive.items
+    val bulletError = archive.failed
+    val progress = remember(session) { ProgressClock() }
+    fun localRecord(ms: Long?) {
+        record(clip.copy(historyMs = ms,viewedAt = System.currentTimeMillis()/1000))
+    }
+    fun checkpoint(force: Boolean) {
+        if (session == null || !session.ready || clip.live) return
+        progress.update(session.playing,session.ended,session.position,android.os.SystemClock.elapsedRealtime(),force,
+            { ms -> localRecord(if (session.ended) -1L else ms) },
+            { seconds -> account.progress.report(ownerRevision,clip,seconds) })
+    }
+    DisposableEffect(session) {
+        onDispose {
+            checkpoint(true)
+            session?.close()
+        }
+    }
+    LaunchedEffect(session,session?.playing,session?.ended,session?.ready,session?.seekRevision) {
+        if (session?.playing == true && clip.live) localRecord(null)
+        if (session == null || clip.live || !session.ready) return@LaunchedEffect
+        if (!session.playing || session.ended) {
+            checkpoint(true)
+        } else while (true) {
+            checkpoint(false)
+            delay(1000)
+        }
+    }
+    fun switchStereo(enable: Boolean, failed: Boolean = false) {
+        if (session != null) {
+            if (!source.live && session.ready) start = if (session.ended) 0L else session.position
+            previousAspect = session.aspect
+            if (!failed) autoplay = session.continuePlaying || session.ended
+            muted = session.muted
+        }
+        if (!failed) opts.convert = enable
+        stereo = enable
+        conversionFailed = failed
+    }
+    LaunchedEffect(session, session?.error) {
+        if (session?.error != null && stereo) {
+            switchStereo(false,true)
+            return@LaunchedEffect
+        }
+        if (session?.error != null && input?.audio != null && !progressive) {
+            if (session.position > 0) start = session.position
+            previousAspect = session.aspect
+            stream = null
+            progressive = true
+            return@LaunchedEffect
+        }
+        if (session?.error != null && fallback && source.live && input != null && input.videoBackup.isNotEmpty()) {
+            stream = input.copy(url = input.videoBackup.first(),videoBackup = input.videoBackup.drop(1))
+            return@LaunchedEffect
+        }
+        if (session != null && session.error != null && !fallback) {
+            if (session.position > 0) start = session.position
+            previousAspect = session.aspect
+            fallback = true
+        }
+    }
+    fun retry(q: Int = quality) {
+        if (session != null && session.ready) {
+            if (!source.live) start = if (session.ended) 0L else session.position
+            previousAspect = session.aspect
+            autoplay = session.continuePlaying || session.ended || session.error != null
+            muted = session.muted
+        }
+        if (q != quality) prefs.edit().putInt(resolutionKey,q).apply()
+        qualityNotice = ""
+        stream = null; progressive = false; fallback = false; quality = q; attempt++
+        if (detail == null) reload++
+    }
+    val failure = infoError ?: streamError ?: session?.error
+    val active = session?.ready == true && failure == null
+    LaunchedEffect(conversionFailed) { if (conversionFailed) { delay(6000); conversionFailed = false } }
+
+    LaunchedEffect(qualityNotice,active) { if (active && qualityNotice.isNotBlank()) { delay(4000); qualityNotice = "" } }
+    val sourceAspect = session?.aspect ?: previousAspect
+    val aspect = framing.ratio.resolve(sourceAspect)
+    val focused = panels.focused
+    val density = LocalDensity.current
+    var pictureHeight by remember(prefs) { mutableIntStateOf(prefs.getInt("windowPictureHeight",PlayerSize.DEFAULT)) }
+    val layout = PlayerSize.fit(panels.focusHeight ?: pictureHeight,aspect)
+    // Persist the last accepted size even when another clip is opened immediately after a drag.
+    DisposableEffect(prefs) {
+        onDispose { prefs.edit().putInt("windowPictureHeight",pictureHeight).apply() }
+    }
+    val minimum = PlayerSize.fit(PlayerSize.MIN,aspect)
+    val maximum = PlayerSize.fit(PlayerSize.MAX,aspect)
+    // System drags are observed below. Only explicit mode or aspect changes request a resize.
+    LaunchedEffect(aspect,focused) {
+        val sent = with(density) {
+            SpatialContainerUtils.resizeCurrentWindowContainer(context,layout.windowWidth.dp.roundToPx(),layout.windowHeight.dp.roundToPx())
+        }
+        android.util.Log.i("BiCoBiCo","Player fit ${layout.width}x${layout.height} dp, sent=$sent")
+    }
+    val parts = detail?.parts.orEmpty()
+    val currentIndex = parts.indexOfFirst { it.key == clip.key }
+    val nextPart = if (currentIndex >= 0) parts.getOrNull(currentIndex+1) else null
+
+    val playlist = detail?.playlist
+    val queue = playlist?.videos.orEmpty()
+    val queueIndex = remember(queue,clip.bvid) { queue.indexOfFirst { it.bvid == clip.bvid } }
+    val nextClip = nextPart ?: queue.getOrNull(queueIndex+1)
+    LaunchedEffect(session?.ended,opts.autoNext,nextClip?.key) {
+        if (session?.ended == true && opts.autoNext && nextClip != null && !clip.live) {
+            delay(900)
+            if (session.ended) open(if (nextPart != null) nextClip.copy(explicitPart = true) else nextClip)
+        }
+    }
+    val qualityMenu: @Composable () -> Unit = {
+        QualityMenu(input,active,source.live) { retry(it) }
+    }
+    val extras: @Composable () -> Unit = {
+        StereoMenu(active,stereo,opts) { switchStereo(it) }
+        ExtraTools(session, active, dan) {
+            dan = !dan
+            prefs.edit().putBoolean("dan", dan).apply()
+        }
+    }
+    val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
+    fun setSettings(open: Boolean) {
+        if (focused) panels.focusSettings = open else panels.settingsOpen = open
+    }
+    val settingsContent: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
+                Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
+                listOf("播放","弹幕","其他设置","3D").forEachIndexed { i,label ->
+                    PanelTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
+                }
+            }
+            Column(Modifier.weight(1f).verticalScroll(key(panels.settingsTab) { rememberScrollState() }).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (panels.settingsTab == 0 && !clip.live && !layout.showTimeline) Timeline(session, width = 296)
+                if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
+                        Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
+                    }
+                }
+                if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
+                if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
+                PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },dan,{ dan = it },alpha,{ alpha = it },
+                    size,{ size = it },rows,{ rows = it })
+                if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
+                    Text(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕", color = secondary)
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        key(maxWidth) {
+            PlayerTools(session,active,source.live,layout,settingsVisible,focused,panels.locked,
+                unlock = { panels.locked = false },
+                toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
+                reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
+                settingsContent = settingsContent,quality = qualityMenu,extras = extras)
+        }
+    }
+
+    val commentScope = rememberCoroutineScope()
+    val commentState = remember { Replies(commentScope).apply { newest = panels.newest } }
+    val descending = panels.descending
+    val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
+    val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
+    val sections = listOfNotNull("简介","选集".takeIf { parts.size > 1 },"相关视频")
+    val leftTab = panels.leftTab(parts.size > 1)
+    if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
+        if (panels.settingsOpen) {
+            settingsContent()
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth().height(48.dp)) {
+                    sections.forEach { name ->
+                        val label = if (name != "相关视频") name else when {
+                            clip.live -> "相关直播"
+                            clip.cinema -> "相关影视"
+                            clip.season > 0 -> "相关番剧"
+                            else -> name
+                        }
+                        PanelTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
+                }
+                key(leftTab) {
+                    PullRefresh(refresh = { reload++ }) {
+                        LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (leftTab == "简介") item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    VideoDetails(clip, detail?.info,videoActions) { navigation.searchTag(context,it) }
+                                    if (clip.season > 0) FollowSeason(account,clip.season,clip.cinema)
+                                }
+                            }
+                            if (leftTab == "选集" && ordered.size > 1) {
+                                item {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Section("选集 · ${parts.size}")
+                                        Spacer(Modifier.weight(1f))
+                                        Tool(if (descending) R.drawable.ic_list_sort_up else R.drawable.ic_list_sort_down,
+                                            if (descending) "正序" else "倒序") { panels.descending = !descending }
+                                    }
+                                }
+                                items(ordered) { part ->
+                                    Text(part.title, color = if (clip.key == part.key) pink else primary,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                                            .choiceTarget(clip.key == part.key,RoundedCornerShape(13.dp)) { if (!panels.locked) open(part.copy(explicitPart = true)) }.padding(10.dp,8.dp), fontSize = 16.sp, lineHeight = 22.sp)
+                                }
+                            }
+                            if (leftTab == "相关视频") {
+                                item { Section(when { clip.live -> "相关直播"; clip.cinema -> "相关影视"; recError -> "热门推荐"; clip.season > 0 -> "相关番剧"; else -> "相关推荐" }) }
+                                if (suggestions.isEmpty()) item {
+                                    when {
+                                        recLoading -> Text("正在查找相关内容…",color = secondary)
+                                        recError || infoError != null -> Notice("推荐暂不可用") { reload++ }
+                                        else -> Notice("暂无相关推荐") { relatedRequest++ }
+                                    }
+                                }
+                                items(suggestions.take(12)) { item -> Related(item) { if (!panels.locked) open(item) } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val bounds = Modifier.windowConstraints(minWidth = minimum.windowWidth.dp, minHeight = minimum.windowHeight.dp,
+        maxWidth = maximum.windowWidth.dp, maxHeight = maximum.windowHeight.dp)
+    BoxWithConstraints(bounds.fillMaxSize()) {
+        val measured = PlayerSize.fit(PlayerSize.pictureHeight(maxHeight.value.roundToInt()),aspect)
+        LaunchedEffect(aspect, maxWidth, maxHeight) {
+            // Ignore intermediate dimensions from the previous video while PICO changes the aspect.
+            val windowWidth = maxWidth.value.roundToInt()
+            val windowHeight = maxHeight.value.roundToInt()
+            // Narrow videos can have transparent side margins imposed by the 320 dp system minimum.
+            if (abs(measured.windowHeight - windowHeight) <= 2 &&
+                (abs(measured.windowWidth - windowWidth) <= 3 ||
+                 (measured.width <= windowWidth && aspect < 1f && windowWidth <= windowHeight))) {
+                if (focused) panels.focusHeight = measured.height else pictureHeight = measured.height
+                delay(250)
+                if (!focused) prefs.edit().putInt("windowPictureHeight",measured.height).putFloat("lastAspect",sourceAspect).apply()
+                android.util.Log.i("BiCoBiCo","Player measured ${measured.width}x${measured.height} dp, window ${windowWidth}x${windowHeight}")
+            }
+        }
+        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * (64f / 568f)).clip(RoundedCornerShape(22.dp))
+            .background(if (active) Color.Transparent else Color.Black), contentAlignment = Alignment.Center) {
+            if (input != null && session != null && failure == null) {
+                key(session) {
+                    Box(Modifier.aspectRatio(aspect)) {
+                        PlaybackGestures(session,clip,opts,panels.locked) {
+                            if (framing.fit == PictureFit.FIT) {
+                                val rect = videoRect(session.aspect,aspect,framing.fit)
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val dx = this.size.width*(1-rect.width)*.5f
+                                    val dy = this.size.height*(1-rect.height)*.5f
+                                    if (dx > 1) {
+                                        drawRect(Color.Black,size = this.size.copy(width = dx))
+                                        drawRect(Color.Black,androidx.compose.ui.geometry.Offset(this.size.width-dx,0f),this.size.copy(width = dx))
+                                    }
+                                    if (dy > 1) {
+                                        drawRect(Color.Black,size = this.size.copy(height = dy))
+                                        drawRect(Color.Black,androidx.compose.ui.geometry.Offset(0f,this.size.height-dy),this.size.copy(height = dy))
+                                    }
+                                }
+                            }
+                            VideoPanel(session,input,start,framing.fit)
+                            if (dan) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration)
+                        }
+                    }
+                }
+            }
+            if (qualityNotice.isNotEmpty() && active) Text(qualityNotice, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).zOffset { 16.dp.toPx() }.background(Color.Black.copy(.7f)).padding(12.dp))
+            if (conversionFailed && active) Text("实时转换不可用，已恢复 2D", color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).zOffset { 16.dp.toPx() }.background(Color.Black.copy(.7f)).padding(12.dp))
+            if (failure != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(failure, color = Color.White, fontSize = 20.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.background(Color.White.copy(.8f),androidx.compose.foundation.shape.CircleShape)) { RefreshButton("重试播放") { retry() } }
+                }
+            } else if (!active) Text(if (fallback) "正在尝试兼容播放…" else "正在加载视频…",
+                color = Color.White, fontSize = 20.sp)
+        }
+    }
+    if (!focused) CommentPanel(clip.aid, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,
+        live = source.live, hasPlaylist = playlist != null, player = session, queue = {
+            if (playlist != null) {
+                Section("${playlist.title} · ${queue.size} 个视频")
+                LazyColumn(Modifier.fillMaxSize(),state = androidx.compose.foundation.lazy.rememberLazyListState(queueIndex.coerceAtLeast(0)),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(queue,key = { it.bvid }) { item ->
+                        if (item.bvid == clip.bvid) Text("正在播放",color = pink,fontSize = 14.sp)
+                        Related(item) { if (!panels.locked && item.bvid != clip.bvid) open(item) }
+                    }
+                }
+            }
+        },danmaku = {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    if (source.live) {
+                        Text(roomError ?: "实时聊天", color = secondary, fontSize = 15.sp,
+                            modifier = Modifier.padding(vertical = 8.dp))
+                        PullRefresh(refresh = { chatRequest++ }) {
+                            LazyColumn(state = refreshList()) {
+                                // Keep the live edge pinned, but preserve the visible message when reading back.
+                                item(key = "live-edge") { Spacer(Modifier.height(1.dp)) }
+                                items(chat.asReversed(),key = { it.chatSequence }) { Reply(it) }
+                                if (chat.isEmpty() && roomError == null) item { Notice("等待新的直播弹幕…") }
+                            }
+                        }
+                    } else BulletTimeline(session,archive,segmentCount)
+                }
+                DanmakuComposer(clip,session) { posted ->
+                    if (!source.live) archive.add(posted)
+                }
+            }
+        })
+}
+
+@Composable private fun Section(title: String) {
+    Text(title, color = primary, fontWeight = FontWeight.Bold, fontSize = 19.sp, modifier = Modifier.padding(vertical = 5.dp))
+}
+
+@Composable private fun Related(c: Clip, click: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(16.dp)).padding(9.dp)) {
+        Row(Modifier.fillMaxWidth().target(click), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AsyncImage(c.cover, null, Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(c.title, color = primary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val stats = listOfNotNull(c.views.takeIf { it > 0 }?.let { countLabel(it) + if (c.live) " 人气" else " 播放" },
+                    c.danmaku?.let { countLabel(it) + " 弹幕" }).joinToString(" · ")
+                if (stats.isNotEmpty()) Text(stats, color = secondary, fontSize = 13.sp)
+            }
+        }
+        if (c.episode == 0L) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(c.author,Modifier.weight(1f).author(c.mid),color = secondary,fontSize = 15.sp,
+                maxLines = 1,overflow = TextOverflow.Ellipsis)
+            MoreMenu(c)
+        }
+    }
+}
+
+@Composable
+private fun FollowSeason(account: Account, season: Long, cinema: Boolean) {
+    val scope = rememberCoroutineScope()
+    var followed by remember(season) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    LaunchedEffect(account.revision, season) {
+        if (account.user != null) try {
+            val info = account.get("/pgc/view/web/season/user/status?season_id=$season")
+            followed = info.optInt("follow") == 1
+        } catch (e: Exception) { e.readable() }
+    }
+    val action = if (cinema) "追剧" else "追番"
+    Action(if (followed) "取消$action" else action, !followed, !busy) {
+        busy = true
+        scope.launch {
+            try {
+                val verb = if (followed) "del" else "add"
+                account.submit("/pgc/web/follow/$verb",mapOf("season_id" to season.toString()))
+                followed = !followed
+                status = ""
+            } catch (e: Exception) { status = e.readable() }
+            finally { busy = false }
+        }
+    }
+    if (status.isNotEmpty()) Text(status,color = secondary,fontSize = 16.sp)
+}

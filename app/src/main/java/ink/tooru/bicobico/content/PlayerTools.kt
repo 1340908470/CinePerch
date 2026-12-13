@@ -1,0 +1,273 @@
+package ink.tooru.bicobico.content
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.pico.spatial.ui.design.menu.Menu
+import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
+import com.pico.spatial.ui.design.windows.popup.*
+import ink.tooru.bicobico.data.Stream
+import ink.tooru.bicobico.data.qualityLabel
+import ink.tooru.bicobico.data.liveQualityLabel
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.*
+import com.pico.spatial.ui.design.windows.*
+import com.pico.spatial.ui.foundation.tooltip
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.Material
+import ink.tooru.bicobico.R
+import ink.tooru.bicobico.data.timeLabel
+import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.PlayerSize
+
+internal val LocalPlayerBar = staticCompositionLocalOf { false }
+
+@Composable
+internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit) {
+    IconButton(onClick = click, shape = CircleShape, enabled = enabled, modifier = Modifier.clip(CircleShape).tooltip(text = label),
+        size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = Color.Transparent,contentColor = if (selected) pink else primary)) {
+        Icon(painterResource(icon), label, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
+    }
+}
+
+@Composable
+internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
+                         settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
+                         reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
+                         quality: @Composable () -> Unit, extras: @Composable () -> Unit) {
+    Toolbar(
+        contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
+            contentPadding = PaddingValues(0.dp), itemGap = 0.dp),
+    ) {
+        // Keep the native toolbar anchor, but fit the glass to the controls inside its 64 dp slot.
+        Row(Modifier.clip(CircleShape).backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            CompositionLocalProvider(LocalPlayerBar provides true) {
+                if (locked) {
+                    Tool(R.drawable.ic_lock,"解锁播放控制",selected = true,click = unlock)
+                    return@CompositionLocalProvider
+                }
+                if (live) RefreshButton("重新连接直播", onClick = reconnect)
+                else if (layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
+                val playing = p?.playing == true
+                Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                    when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
+                if (!live) {
+                    if (layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                    if (layout.showTimeline) Timeline(p, layout.timelineWidth)
+                    else Text(timeLabel((p?.position ?: 0L)/1000),fontSize = 14.sp,color = secondary,maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp))
+                }
+                quality()
+                if (layout.showExtras) extras()
+                Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
+                Box {
+                    Tool(R.drawable.ic_playback_settings,"播放与弹幕设置",selected = settings,click = toggleSettings)
+                    if (focused && settings) SpatialPopup(
+                        popupPositionProvider = rememberSpatialPopupPositionProvider(
+                            horizontalPlacement = HorizontalPlacement.alignEnd(),
+                            verticalPlacement = VerticalPlacement.above(offset = (-12).dp)),
+                        onDismissRequest = toggleSettings) {
+                        Box(Modifier.size(356.dp,446.dp)) { settingsContent() }
+                    }
+                }
+                Tool(if (focused) R.drawable.ic_collapse_diagonal_square else R.drawable.ic_expand_diagonal_square,
+                    if (focused) "退出聚焦模式" else "聚焦模式",selected = focused,click = toggleFocus)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExtraTools(p: Playback?, active: Boolean, dan: Boolean,
+                        toggleDan: () -> Unit) {
+    var expanded by remember(p) { mutableStateOf(false) }
+    val muted = p?.muted == true
+    val toolbar = LocalPlayerBar.current
+    Box(contentAlignment = Alignment.Center) {
+        Tool(if (muted) R.drawable.ic_volume_slash else R.drawable.ic_volume_loud,
+            "音量",active,expanded) { expanded = !expanded }
+        if (expanded && p != null) SpatialPopup(
+            popupPositionProvider = rememberSpatialPopupPositionProvider(
+                // The raised popup projects slightly outward from the toolbar's right side.
+                horizontalPlacement = HorizontalPlacement.center(offset = if (toolbar) (-6).dp else 0.dp),
+                verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
+            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
+            disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
+            val level = if (muted) 0f else p.volume
+            val track = if (primary.red > .5f) Color.DarkGray else Color(0xFFC1BFBF) // design-style: fixed-figma-color PICO system player reference 4, volume track
+            // Give the native slider horizontal constraints. Its outer slot and pointer transform are vertical.
+            Slider(value = level,onValueChange = { p.adjustVolume(it) },
+                modifier = Modifier.size(52.dp,174.dp).clip(CircleShape)
+                    .semantics { contentDescription = "音量调节" }
+                    .layout { measurable, bounds ->
+                        val child = measurable.measure(Constraints.fixed(bounds.maxHeight,bounds.maxWidth))
+                        layout(bounds.maxWidth,bounds.maxHeight) {
+                            child.place((bounds.maxWidth-child.width)/2,(bounds.maxHeight-child.height)/2)
+                        }
+                    }.graphicsLayer { rotationZ = -90f },
+                sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = 52.dp,thumbSize = 37.dp,
+                    thumbHoverSize = 39.dp,thumbPressedSize = 39.dp,trackHeight = 52.dp),
+                colors = SliderDefaults.sliderColors(trackColor = track,progressColor = track,
+                    progressHighColor = track,thumbColor = Color.White,thumbHighColor = Color.White))
+        }
+    }
+    Tool(if (dan) R.drawable.ic_danmaku_on else R.drawable.ic_danmaku_off,
+        if (dan) "关闭弹幕" else "开启弹幕", selected = dan, click = toggleDan)
+
+}
+
+@Composable
+internal fun Timeline(p: Playback?, width: Int = 322) {
+    var drag by remember(p) { mutableStateOf<Float?>(null) }
+    val duration = p?.duration ?: 0L
+    val ratio = drag ?: ((p?.position ?: 0L).toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val elapsed = timeLabel((duration * ratio).toLong()/1000)
+    val total = timeLabel(duration/1000)
+    val enabled = p != null && duration > 0 && !p.locked
+    val latest by rememberUpdatedState(ratio)
+    val currentDuration by rememberUpdatedState(duration)
+    Row(Modifier.width(width.dp).height(48.dp),verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        val timeWidth = if (duration >= 3600000L) 55.dp else 39.dp
+        Text(elapsed,Modifier.width(timeWidth),fontSize = 14.sp,color = if (drag != null) pink else primary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,maxLines = 1)
+        // Own the physical gesture at the track boundary. The native slider supplies
+        // its PICO visuals and the accessible setProgress action.
+        Box(Modifier.weight(1f).height(48.dp)
+            .pointerInput(p,enabled) {
+                if (!enabled || p == null) return@pointerInput
+                val radius = 16.dp.toPx().coerceAtMost(size.width/4f)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true,pass = PointerEventPass.Initial)
+                    val base = latest
+                    val widthPx = size.width.toFloat()
+                    down.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val step = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (event.changes.any { it.id != down.id && it.pressed } || p.locked) break
+                            if (step.isConsumed) {
+                                if (!step.pressed) break
+                                continue
+                            }
+                            val value = timelineRatio(step.position.x,down.position.x,base,widthPx,radius)
+                            step.consume()
+                            if (!step.pressed) {
+                                p.seek((currentDuration*value.toDouble()).toLong())
+                                android.util.Log.i("BiCoBiCo","Timeline seek committed")
+                                break
+                            }
+                            drag = value
+                        }
+                    } finally { drag = null }
+                }
+            },contentAlignment = Alignment.Center) {
+            Slider(value = ratio,modifier = Modifier.fillMaxWidth().height(38.dp).semantics { contentDescription = "播放进度" },
+                sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = 32.dp,thumbSize = 20.dp,
+                    thumbHoverSize = 23.dp,thumbPressedSize = 24.dp,trackHeight = 24.dp),
+                enabled = enabled,onValueChange = { value ->
+                    if (enabled && drag == null) p?.seek((duration*value.toDouble()).toLong())
+                })
+        }
+        Text(total,Modifier.width(timeWidth),fontSize = 14.sp,color = secondary,maxLines = 1)
+    }
+}
+
+@Composable
+internal fun Choice(label: String, selected: Boolean, select: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        .choiceTarget(selected,RoundedCornerShape(14.dp),select).padding(14.dp,8.dp),verticalAlignment = Alignment.CenterVertically) {
+        Text(label,Modifier.weight(1f),fontSize = 17.sp,color = if (selected) pink else primary)
+        if (selected) Text("✓",color = pink,fontSize = 18.sp)
+    }
+}
+
+@Composable
+internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, change: (Int) -> Unit) {
+    var expanded by remember(input) { mutableStateOf(false) }
+    val quality = input?.quality ?: 0
+    Box {
+        val resolution = when {
+            input == null -> "画质"
+            live -> input.labels[quality] ?: liveQualityLabel(quality)
+            quality == 125 || quality == 126 -> {
+                val pixels = maxOf(input.width,input.height)
+                (when { pixels >= 3800 -> "4K "; pixels >= 1900 -> "1080P "; else -> "" }) +
+                    if (quality == 125) "HDR" else "杜比"
+            }
+            quality == 112 -> "1080P+"
+            quality == 116 -> "1080P60"
+            quality == 74 -> "720P60"
+            else -> qualityLabel(quality)
+        }
+        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "选择画质")
+            .then(if (active) Modifier.target(CircleShape) { expanded = true } else Modifier).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center) {
+            Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
+        }
+        if (expanded && input != null) Menu(positionProvider = aboveBar(), onDismissRequest = { expanded = false }) {
+            Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
+                Text("画质",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
+                input.options.sortedDescending().forEach { q ->
+                    Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality) {
+                        expanded = false
+                        if (q != quality) change(q)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun aboveBar() = rememberMenuPositionProvider(
+    horizontalPlacement = HorizontalPlacement.alignEnd(),
+    verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
+)
+
+@Composable
+internal fun DepthSteps(opts: PlaybackOptions) {
+    val levels = listOf(.25f,.45f,.75f)
+    OptionGrid(listOf("1","2","3"),levels.indexOf(opts.amount),3,"立体强度") {
+        opts.amount = levels[it]
+        opts.save()
+    }
+}
+
+@Composable
+internal fun StereoMenu(active: Boolean, stereo: Boolean, opts: PlaybackOptions, change: (Boolean) -> Unit) {
+    var opened by remember { mutableStateOf(false) }
+    Box {
+        Tool(R.drawable.ic_camera_3d,"实时 2D 转 3D",active,stereo || opened) { opened = true }
+        if (opened) Menu(positionProvider = aboveBar(),onDismissRequest = { opened = false }) {
+            Column(Modifier.width(244.dp).padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Setting("实时转换",stereo) { if (active) change(it) }
+                Text("立体强度",color = secondary,fontSize = 14.sp)
+                DepthSteps(opts)
+            }
+        }
+    }
+}

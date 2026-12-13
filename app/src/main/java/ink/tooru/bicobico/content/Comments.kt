@@ -1,0 +1,461 @@
+package ink.tooru.bicobico.content
+
+import android.graphics.Paint
+import com.pico.spatial.ui.design.TextField
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import com.pico.spatial.ui.foundation.layout.zOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.SubwindowPlacement
+import ink.tooru.bicobico.R
+import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.Playback
+
+internal data class CommentRating(val liked: Boolean, val count: Long) {
+    fun toggled() = CommentRating(!liked, if (liked) (count-1).coerceAtLeast(0) else count+1)
+}
+
+/** Shared by the main list and its thread. Only commit a count after the server accepts the action. */
+internal class CommentLikes {
+    private val changes = mutableStateMapOf<Long,CommentRating>()
+    private val pending = mutableStateMapOf<Long,Boolean>()
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    fun rating(comment: Comment) = changes[comment.id] ?: CommentRating(comment.liked,comment.likes)
+    fun busy(id: Long) = pending.containsKey(id)
+
+    suspend fun toggle(comment: Comment, submit: suspend (Boolean) -> Unit) {
+        if (busy(comment.id)) return
+        val next = rating(comment).toggled()
+        pending[comment.id] = true
+        error = null
+        try {
+            submit(next.liked)
+            changes[comment.id] = next
+        } catch (e: Exception) {
+            error = e.readable()
+        } finally {
+            pending.remove(comment.id)
+        }
+    }
+
+    fun dismissError(message: String) { if (error == message) error = null }
+
+    fun sync(items: List<Comment>) {
+        for (item in items) if (!busy(item.id) && changes[item.id]?.liked == item.liked) changes.remove(item.id)
+    }
+}
+
+internal class Replies(val ownerScope: CoroutineScope? = null, val likes: CommentLikes = CommentLikes()) {
+    val scroll = LazyListState()
+    var list by mutableStateOf<List<Comment>>(emptyList())
+    var total by mutableStateOf<Int?>(null)
+    var newest by mutableStateOf(false)
+    var page by mutableIntStateOf(1)
+    var done by mutableIntStateOf(0)
+    var more by mutableStateOf(true)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var request by mutableIntStateOf(0)
+    var thread by mutableStateOf<Comment?>(null)
+    private var child: Pair<Long,Replies>? = null
+    fun repliesFor(root: Comment): Replies {
+        child?.takeIf { it.first == root.id }?.let { return it.second }
+        return Replies(ownerScope,likes).also { child = root.id to it }
+    }
+    var target by mutableStateOf<Comment?>(null)
+    var draft by mutableStateOf("")
+
+    fun finishEditing() {
+        if (draft.isBlank()) target = null
+    }
+}
+
+// The field can disappear without a final focus event when changing tabs or entering a thread.
+@Composable
+private fun Modifier.composerFocus(player: Playback?, replies: Replies? = null): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val pause = player?.pauseOnInput == true
+    DisposableEffect(player,focused,pause) {
+        val field = if (focused && pause) Any() else null
+        if (field != null) player?.inputFocused(field)
+        onDispose { if (field != null) player?.inputBlurred(field) }
+    }
+    DisposableEffect(replies,focused) {
+        val editing = focused
+        onDispose { if (editing) replies?.finishEditing() }
+    }
+    return onFocusChanged { focused = it.hasFocus }
+}
+
+internal fun levelColor(level: Int) = if (level >= 5) Color(0xFFD95151) else Color(0xFF687894) // design-style: fixed-figma-color BiCoBiCo screenshot tryGesture13.png · comment author and level
+internal val accent @Composable get() = if (primary.red > .5f) Color(0xFFAFC8FF) else Color(0xFF405984) // design-style: fixed-figma-color BiCoBiCo screenshot tryGesture13.png · comment author and level
+
+@Composable
+internal fun CommentPanel(aid: Long, count: Long?, state: Replies, panels: PlayerPanels, tilt: Int, live: Boolean,
+                          hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
+                          danmaku: @Composable () -> Unit) = with(state) {
+    PlayerSideWindow(SubwindowPlacement.Right,tilt) {
+        GalleryHost(compact = true) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                val parent = thread
+                val tab = panels.rightTab(live,hasPlaylist)
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (parent != null) {
+                        BackButton { thread = null }
+                        Text("共 ${parent.count} 条回复",color = primary,fontSize = 17.sp)
+                    } else {
+                        val number = total?.toLong() ?: count
+                        if (hasPlaylist) PanelTab("播放列表",tab == 0,Modifier.weight(1.18f)) { panels.right = 0 }
+                        PanelTab(if (live) "直播弹幕" else "弹幕",tab == 1,
+                            Modifier.weight(if (hasPlaylist) .75f else 1.18f)) { if (!live) panels.right = 1 }
+                        if (!live) PanelTab("评论"+(number?.let { " "+countLabel(it) } ?: ""),
+                            tab == 2,Modifier.weight(1.18f)) { panels.right = 2 }
+                    }
+                }
+                Rule()
+                when {
+                    tab == 0 -> queue()
+                    tab == 1 -> danmaku()
+                    parent != null -> key(parent.id) { ReplyList(aid,state.repliesFor(parent),parent,player = player) }
+                    else -> ReplyList(aid,state,null,player = player,sortChanged = { panels.newest = it })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PanelTab(label: String, selected: Boolean, modifier: Modifier, select: () -> Unit) {
+    Box(modifier.height(44.dp).semantics { this.selected = selected }
+        .choiceTarget(selected,RoundedCornerShape(20.dp),select).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label,fontSize = 17.sp,fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) primary else secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(primary.copy(alpha = .09f)))
+
+@Composable
+internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 1,
+                       onRefresh: () -> Unit = {}, player: Playback? = null, sortChanged: (Boolean) -> Unit = {}) = with(state) {
+    val account = LocalAccount.current
+    val scope = rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val manager = LocalFocusManager.current
+    fun like(comment: Comment) {
+        (ownerScope ?: scope).launch {
+            likes.toggle(comment) { desired ->
+                account.submit("/x/v2/reply/action",likeFields(aid,type,comment.id,desired))
+            }
+        }
+    }
+    fun composeReply(to: Comment?) {
+        if (sending) return
+        target = to
+        result = ""
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val control = rememberRefreshControl()
+    fun refresh() { done = 0; page = 1; request++; onRefresh() }
+    LaunchedEffect(aid, newest, page, request) {
+        if (aid == 0L || done == page) return@LaunchedEffect
+        loading = true
+        error = null
+        try {
+            val next = account.comments(aid, page, newest, parent?.id ?: 0, type)
+            likes.sync(next.items)
+            list = if (page == 1) next.items else (list + next.items).distinctBy { it.id }
+            total = next.total
+            more = next.more
+            done = page
+            if (page == 1) scroll.scrollToItem(0)
+        } catch (e: Exception) { error = e.readable() }
+        finally { loading = false }
+    }
+    Column(Modifier.fillMaxSize()) {
+    PullRefresh(Modifier.weight(1f).fillMaxWidth(),enabled = !loading,control = control,
+        refreshing = loading && page == 1 && request > 0,refresh = ::refresh) {
+    RefreshViewport(scroll)
+    LazyColumn(state = scroll, modifier = Modifier.fillMaxSize()) {
+        item {
+    if (parent == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (newest) "最新评论" else "最热评论", color = primary, fontWeight = FontWeight.Medium,
+            fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Row(Modifier.height(38.dp).target {
+            newest = !newest
+            sortChanged(newest)
+            request++
+            done = 0
+            page = 1
+            list = emptyList()
+        }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(if (newest) R.drawable.ic_list_sort_up else R.drawable.ic_list_sort_down),
+                "切换排序", Modifier.size(19.dp), tint = secondary)
+            Text(if (newest) "最新" else "最热", color = secondary, fontSize = 15.sp)
+        }
+    }
+        }
+        if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like) }
+        items(list) { comment ->
+            Reply(comment,likes = likes,onLike = ::like, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
+                ({ thread = comment }) else null)
+        }
+        item {
+            when {
+                loading || aid == 0L -> Notice("加载中…")
+                error != null -> Notice(error!!) { request++ }
+                list.isEmpty() -> Notice("暂无评论")
+                more -> Action("更多评论") { page++ }
+            }
+        }
+    }
+    }
+    Rule()
+    if (result.isNotBlank()) Text(result, fontSize = 14.sp,color = pink)
+    val likeError = likes.error
+    LaunchedEffect(likeError) {
+        if (likeError != null) {
+            kotlinx.coroutines.delay(3500)
+            likes.dismissError(likeError)
+        }
+    }
+    if (likeError != null) Text(likeError,color = pink,fontSize = 14.sp)
+    val quote = target
+    if (quote != null) Row(Modifier.fillMaxWidth().padding(top = 6.dp)
+        .background(primary.copy(.06f),RoundedCornerShape(10.dp)).padding(start = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(3.dp,28.dp).background(accent))
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp,vertical = 5.dp)) {
+            Text(quote.author,Modifier.author(quote.mid),color = accent,fontSize = 14.sp,maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            EmoteText(quote.message.ifBlank { "[图片]" },quote.emotes,14,19,2,mentions = quote.mentions)
+        }
+        Tool(R.drawable.ic_cross,"取消引用",!sending) { target = null }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextField(value = draft,onValueChange = { draft = it.take(1000) },enabled = !sending,
+            placeholder = { Text(when { quote != null -> "回复 ${quote.author}"; parent != null -> "回复主楼…"; else -> "发一条评论…" },maxLines = 1) },
+            modifier = Modifier.weight(1f).heightIn(min = 42.dp,max = 104.dp)
+                .focusRequester(focus).composerFocus(player,state))
+        Tool(R.drawable.ic_paper_plane_fill,if (sending) "发送中" else "发送评论",
+            !sending && draft.isNotBlank() && aid > 0,draft.isNotBlank()) {
+            val to = target
+            val body = draft
+            sending = true
+            scope.launch {
+                try {
+                    account.submit("/x/v2/reply/add",commentFields(aid,body,parent?.id ?: to?.id ?: 0,
+                        to?.id ?: parent?.id ?: 0,type))
+                    manager.clearFocus()
+                    target = null; draft = ""
+                    result = "已提交，审核通过后可见"
+                    if (parent == null && to == null) { newest = true; sortChanged(true) }
+                    refresh()
+                } catch (e: Exception) { result = e.readable() }
+                finally { sending = false }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+internal fun DanmakuComposer(clip: Clip, player: Playback?, sent: (Bullet) -> Unit) {
+    val account = LocalAccount.current
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    var draft by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    val limit = if (clip.live) 20 else 99
+    val ready = player?.ready == true && (clip.live || (clip.cid > 0 && (clip.aid > 0 || clip.bvid.isNotBlank())))
+    Rule()
+    if (result.isNotBlank()) Text(result,color = pink,fontSize = 14.sp)
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextField(value = draft,onValueChange = {
+            if (it.codePointCount(0,it.length) <= limit) draft = it.replace('\n',' ')
+            result = ""
+        },enabled = !sending,placeholder = {
+            Text(if (clip.live) "发一条直播弹幕…" else "发一条弹幕…",maxLines = 1)
+        },modifier = Modifier.weight(1f).heightIn(min = 42.dp,max = 88.dp)
+            .composerFocus(player))
+        Tool(R.drawable.ic_paper_plane_fill,if (sending) "发送中" else "发送弹幕",
+            ready && !sending && draft.isNotBlank(),draft.isNotBlank()) {
+            val time = player?.position ?: 0L
+            val body = draft.trim()
+            sending = true
+            scope.launch {
+                try {
+                    account.sendDanmaku(clip,body,time)
+                    focus.clearFocus()
+                    draft = ""
+                    result = if (clip.live) "弹幕已提交" else "已提交到 ${timeLabel(time/1000)}"
+                    sent(Bullet(time,body))
+                } catch (e: Exception) { result = e.readable() }
+                finally { sending = false }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() -> Unit)? = null,
+                   likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.avatarTarget(comment.mid), contentAlignment = Alignment.Center) { Avatar(comment.avatar, comment.author) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f,fill = false).author(comment.mid),contentAlignment = Alignment.CenterStart) {
+                    Text(comment.author,fontSize = 16.sp,color = if (comment.vip) pink else accent,
+                        fontWeight = FontWeight.Medium,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                }
+                if (comment.pinned) {
+                    Text("置顶",fontSize = 12.sp,color = pink,fontWeight = FontWeight.Medium,
+                        modifier = Modifier.background(pink.copy(.11f),RoundedCornerShape(5.dp))
+                            .padding(horizontal = 5.dp,vertical = 1.dp))
+                }
+                comment.level?.let {
+                    Text("LV$it", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(levelColor(it),
+                            RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                }
+            }
+            val meta = listOfNotNull(publishedAt(comment.timestamp, true),comment.location).filter { it.isNotBlank() }
+            if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = secondary, fontSize = 14.sp)
+            if (comment.message.isNotBlank()) EmoteText(comment.message,comment.emotes,16,23,mentions = comment.mentions)
+            if (comment.pictures.isNotEmpty()) Pictures(comment.pictures,detail = false,comment = true)
+            if (comment.id > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (respond != null) Tool(R.drawable.ic_message, "回复评论", click = respond)
+                Text(if (comment.count > 0) " ${comment.count}" else "回复", fontSize = 15.sp, color = secondary)
+                Spacer(Modifier.weight(1f))
+                if (likes != null && onLike != null) {
+                    val rating = likes.rating(comment)
+                    val busy = likes.busy(comment.id)
+                    val tint = if (rating.liked) pink else secondary
+                    val name = if (rating.liked) "取消评论点赞" else "点赞评论"
+                    val shape = RoundedCornerShape(19.dp)
+                    Row(Modifier.height(38.dp).semantics { selected = rating.liked }
+                        .then(if (busy) Modifier else Modifier.target(shape) { onLike(comment) })
+                        .padding(horizontal = 9.dp),verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(if (rating.liked) R.drawable.ic_thumb_up_fill else R.drawable.ic_thumb_up),
+                            name,Modifier.size(19.dp),tint = tint)
+                        Text(if (busy) "…" else countLabel(rating.count),fontSize = 15.sp,color = tint)
+                    }
+                }
+            }
+            if (open != null && comment.count > 0) {
+                val link = accent
+                Column(Modifier.fillMaxWidth().heightIn(min = 38.dp)
+                    .background(link.copy(alpha = .085f), RoundedCornerShape(12.dp)).target(open).padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    comment.preview.take(2).forEach { child ->
+                        EmoteText(child.message,child.emotes,15,21,3,author = child.author,
+                            authorId = child.mid,mentions = child.mentions)
+                        if (child.pictures.isNotEmpty())
+                            Pictures(child.pictures,detail = false,comment = true,preview = true)
+                    }
+                    Text("共 ${comment.count} 条回复  ›", color = link, fontSize = 15.sp)
+                }
+            }
+        }
+    }
+    Rule()
+}
+
+@Composable
+internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
+                         opacity: Float, font: Float, lines: Int,travel: Int) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        setShadowLayer(4f, 1f, 2f, android.graphics.Color.BLACK)
+    } }
+    val liveBatch = remember(chat) {
+        chat.map { item -> Bullet(item.arrival,item.message.take(70)) }
+    }
+    val data = if (player.live) liveBatch else bullets
+    if (data.isEmpty()) return
+    var frame by remember { mutableLongStateOf(0) }
+    LaunchedEffect(player, player.playing) {
+        while (player.playing) withFrameMillis { frame = it }
+    }
+    val sync = player.position
+    val anchor = remember(sync, player.playing) { android.os.SystemClock.uptimeMillis() }
+    val density = LocalDensity.current
+    val px = with(density) { font.sp.toPx() }
+    paint.textSize = px
+    var liveClock by remember(player) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(player,player.playing,data.lastOrNull()?.ms,travel) {
+        if (player.live && player.playing) {
+            do {
+                liveClock = android.os.SystemClock.elapsedRealtime()
+                kotlinx.coroutines.delay(120)
+            } while (liveClock <= data.last().ms + travel)
+        }
+    }
+    val clock = if (player.live) liveClock else sync
+    BoxWithConstraints(Modifier.fillMaxSize().zOffset { 12.dp.toPx() }.clipToBounds()) {
+        val width = constraints.maxWidth.toFloat()
+        val lineHeight = px * 1.42f
+        val lanes = lines.coerceIn(1,(constraints.maxHeight*.65f/lineHeight).toInt().coerceAtLeast(1))
+        val first = data.binarySearchBy(clock-travel) { it.ms }.let { if (it < 0) -it-1 else it }
+        val right = FloatArray(lanes)
+        for (i in first until minOf(data.size,first+200)) {
+            val b = data[i]
+            if (b.ms > clock) break
+            val lane = if (player.live) (chat[i].chatSequence % lanes).toInt() else ((b.rowKey and 0xffffffffL) % lanes).toInt()
+            val overlay = b.text.take(90)
+            val measured = paint.measureText(overlay) + 16f
+            val x = width - (width+measured) * ((clock-b.ms)/travel.toFloat())
+            if (right[lane] != 0f && x < right[lane]) continue
+            right[lane] = x + measured + px
+            key(if (player.live) chat[i].chatSequence else b.rowKey,b) {
+                Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                    modifier = Modifier.offset {
+                        val now = if (player.live) { frame; android.os.SystemClock.elapsedRealtime() }
+                            else sync + if (player.playing) ((frame - anchor).coerceIn(0,300)*player.speed).toLong() else 0
+                        IntOffset((width - (width+measured)*((now-b.ms)/travel.toFloat())).toInt(),(lane*lineHeight+6).toInt())
+                    }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
+                        .padding(horizontal = 5.dp))
+            }
+        }
+    }
+}
