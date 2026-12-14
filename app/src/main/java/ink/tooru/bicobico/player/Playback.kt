@@ -75,7 +75,10 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
 
 /** One session owns one video entity. Layout changes only resize the mesh. */
 internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
-                        val stereo: Boolean = false, private var autoplay: Boolean = true) {
+                        val stereo: Boolean = false, private var autoplay: Boolean = true,
+                        val audioMode: AudioMode = AudioMode.OFF) {
+    private var panelAudio: PanelAudio? = null
+    val playRequested get() = autoplay
     private var renderer: StereoRenderer? = null
     var depthReady by mutableStateOf(false)
     private val handler = Handler(Looper.getMainLooper())
@@ -196,7 +199,13 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             .setConnectTimeoutMs(3500)
             .setDefaultRequestProperties(if (live) mapOf("Referer" to "https://live.bilibili.com/") else
                 mapOf("Referer" to "https://www.bilibili.com/", "Origin" to "https://www.bilibili.com"))
-        val p = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+        val builder = ExoPlayer.Builder(context)
+        if (audioMode != AudioMode.OFF) {
+            val audio = PanelAudio(context,requireNotNull(entity),audioMode) { fail("空间音频不可用") }
+            panelAudio = audio
+            builder.setRenderersFactory(audio)
+        }
+        val p = builder.setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         exo = p
         p.setVideoSurface(input)
         p.volume = if (muted) 0f else volume
@@ -336,6 +345,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         handler.removeCallbacksAndMessages(null)
         native?.unregisterCypressMediaPlayerCallback()
         source?.close()
+        panelAudio?.close()
         exo?.clearVideoSurface(); exo?.release()
         entity?.destroy()
         native?.close()

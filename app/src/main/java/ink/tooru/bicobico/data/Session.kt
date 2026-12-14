@@ -11,6 +11,9 @@ import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.FormBody
+import okhttp3.MultipartBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -91,6 +94,7 @@ internal class Account(context: Context) {
         private set
     var unreadCount by mutableIntStateOf(0)
     var inboxVersion by mutableIntStateOf(0)
+    val receipts = ChatReceipts()
     fun setBadge(enabled: Boolean) {
         showBadge = enabled
         preferences.edit().putBoolean("badge",enabled).apply()
@@ -170,12 +174,15 @@ internal class Account(context: Context) {
         return execute(url,auth,null,clientCookies)
     }
 
-    private suspend fun execute(url: String, auth: String?, fields: Map<String,String>?, clientCookies: String) =
+    private suspend fun execute(url: String, auth: String?, fields: Map<String,String>?, clientCookies: String,
+                                upload: MultipartBody? = null) =
         withContext(Dispatchers.IO) {
-            val agent = if (url == WEB_CONTEXT || "/player/wbi/v2?" in url || "/heartbeat" in url || "/feedback/dislike" in url || url.startsWith("$LIVE_API/") || ("playurl?" in url && "fnval=4048" in url) || "/search/type?" in url || "/videoshot?" in url || "/space/wbi/" in url || url.startsWith("$API/x/polymer/web-dynamic/")) Bili.WEB_UA else Bili.UA
+            val chat = url.startsWith("$CHAT/") || upload != null
+            val agent = if (chat || url == WEB_CONTEXT || "/player/wbi/v2?" in url || "/heartbeat" in url || "/feedback/dislike" in url || url.startsWith("$LIVE_API/") || ("playurl?" in url && "fnval=4048" in url) || "/search/type?" in url || "/videoshot?" in url || "/space/wbi/" in url || url.startsWith("$API/x/polymer/web-dynamic/")) Bili.WEB_UA else Bili.UA
             val request = Request.Builder().url(url).header("User-Agent", agent)
                 .header("Accept", "application/json, text/plain, */*")
                 .header("Referer", when {
+                    chat -> "https://message.bilibili.com/"
                     url.startsWith("$LIVE_API/") -> "https://live.bilibili.com/"
                     "/search/type?" in url -> "https://search.bilibili.com/"
                     "/feed/space?" in url ->
@@ -185,6 +192,8 @@ internal class Account(context: Context) {
                     url.startsWith("$API/x/polymer/web-dynamic/") -> "https://t.bilibili.com/"
                     else -> "https://www.bilibili.com/"
                 }).apply {
+                    if (chat) header("Origin","https://message.bilibili.com")
+                    if (upload != null) post(upload)
                     if ("/feed/space?" in url || "/space/wbi/arc/search?" in url)
                         header("Origin","https://space.bilibili.com")
                     fields?.let { params -> post(FormBody.Builder().apply { params.forEach { (k,v) -> add(k,v) } }.build()) }
@@ -258,6 +267,7 @@ internal class Account(context: Context) {
         withContext(NonCancellable) {
             withContext(Dispatchers.IO) { vault.save(value) }
             dynamicPages.clear()
+            receipts.clear()
             cookie = value
             user = verified
             revision++
@@ -329,6 +339,50 @@ internal class Account(context: Context) {
         return read("/x/player/playurl?" + fields.entries.joinToString("&") { "${it.key}=${it.value}" })
     }
 
+    private val chatDevice = java.util.UUID.randomUUID().toString().uppercase()
+
+    suspend fun sendChatImage(peer: Long, bytes: ByteArray) {
+        val auth = cookie ?: throw SignedOut()
+        val owner = revision
+        val csrf = auth.substringAfter("; bili_jct=", "")
+        if (csrf.isBlank()) throw ServiceError("请重新登录后发送图片")
+        val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,info)
+        val mime = info.outMimeType ?: throw ServiceError("无法读取图片")
+        val ext = mime.substringAfter('/')
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("biz","im").addFormDataPart("csrf",csrf)
+            .addFormDataPart("file_up","image.$ext",bytes.toRequestBody(mime.toMediaType())).build()
+        val data = execute("$API/x/dynamic/feed/draw/upload_bfs",auth,null,"",form).first
+        if (owner != revision || auth != cookie) throw CancellationException()
+        val url = messageImage(data.str("image_url"))
+        if (url.isEmpty()) throw ServiceError("未获取到图片地址，请重试")
+        val payload = JSONObject().put("url",url).put("width",data.optInt("image_width",info.outWidth))
+            .put("height",data.optInt("image_height",info.outHeight)).put("imageType",ext)
+            .put("original",1).put("size",data.optDouble("img_size",bytes.size/1024.0))
+        changeChat(peer,ChatAction.IMAGE,content = payload.toString())
+    }
+
+    suspend fun changeChat(peer: Long, action: ChatAction, seq: Long = 0, content: String = "",
+                           reportReason: Int = 0): JSONObject {
+        val auth = cookie ?: throw SignedOut()
+        val me = user ?: throw SignedOut()
+        val csrf = auth.substringAfter("; bili_jct=", "")
+        if (csrf.isBlank()) throw ServiceError("请重新登录后操作私信")
+        val request = chatRequest(me.id,peer,action,seq,content,csrf,chatDevice,System.currentTimeMillis()/1000,reportReason)
+        ensureWebImages()
+        if (auth != cookie || me.id != user?.id) throw CancellationException()
+        val signed = webQuery(request.query ?: request.body) ?: throw ServiceError("暂时无法提交私信操作，请刷新后重试")
+        // Keep CSRF and message content out of URLs. Session operations use a signed form.
+        val suffix = if (request.query == null) "" else "?$signed"
+        val body = if (request.query != null) request.body else request.body + signed.split('&').filter {
+            it.startsWith("wts=") || it.startsWith("w_rid=")
+        }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        val data = fetch("$CHAT/${request.path}$suffix",auth,body).first
+        if (auth != cookie || me.id != user?.id) throw CancellationException()
+        return data
+    }
+
     suspend fun messageData(url: String): JSONObject {
         val auth = cookie ?: throw SignedOut()
         val data = fetch(url, auth).first
@@ -375,6 +429,7 @@ internal class Account(context: Context) {
     }
 
     fun logout() {
+        receipts.clear()
         dynamicPages.clear()
         vault.clear()
         cookie = null

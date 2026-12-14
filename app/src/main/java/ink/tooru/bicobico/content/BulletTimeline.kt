@@ -113,11 +113,13 @@ internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Lo
             items(bullets,key = { it.rowKey }) { b ->
                 val active = b.ms == bullets.getOrNull(index)?.ms
                 val shape = RoundedCornerShape(12.dp)
+                val seekable = player != null && player.ready && !player.live && b.ms in 0..player.duration && player.duration > 0
                 Row(Modifier.fillMaxWidth().semantics { selected = active }
-                    .choiceTarget(active,shape) { player?.seek(b.ms) }.padding(10.dp,11.dp),
+                    .then(if (seekable) Modifier.choiceTarget(active,shape) { player?.seek(b.ms) } else Modifier)
+                    .padding(10.dp,11.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(timeLabel(b.ms/1000),color = if (active) pink else secondary,fontSize = 14.sp)
-                    Text(b.text,color = if (active) pink else primary,fontSize = 16.sp)
+                    Text(timeLabel(b.ms/1000),color = if (seekable) accent else secondary,fontSize = 14.sp)
+                    EmoteText(b.text,emptyMap(),16,22,player = player,textColor = if (active) pink else primary)
                 }
             }
         }

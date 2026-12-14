@@ -15,6 +15,7 @@
         android:theme="@style/Theme.BiCoBiCoTheme"
         tools:targetApi="31">
 
+        <activity android:name=".platform.ChatImageActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".platform.VerifyActivity" android:exported="false"
             android:label="@string/verify_window" />
         <activity android:name=".platform.PlayerActivity" android:exported="false"

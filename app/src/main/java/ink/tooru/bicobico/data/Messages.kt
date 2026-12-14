@@ -13,20 +13,21 @@ internal data class Message(val author: String, val mid: Long, val avatar: Strin
     val pictures: List<Picture> = emptyList(), val emotes: Map<String,String> = emptyMap(),
     val seq: Long = 0, val unread: Int = 0, val quote: String = "", val kind: Int = 0,
     val episode: Long = 0, val room: Long = 0, val key: String = "",
-    val cards: List<MessageCard> = emptyList())
+    val cards: List<MessageCard> = emptyList(), val acknowledged: Long = 0,
+    val pinned: Boolean = false, val muted: Boolean = false, val withdrawn: Boolean = false)
 
 internal data class MessageCard(val title: String, val subtitle: String, val cover: String, val bvid: String)
 
 internal data class MessagePage(val items: List<Message>, val next: Long? = null)
 
-private const val CHAT = "https://api.vc.bilibili.com"
+internal const val CHAT = "https://api.vc.bilibili.com"
 private val videoId = Regex("BV[0-9A-Za-z]{10}")
 private fun String.json() = if (trimStart().startsWith("{")) runCatching { JSONObject(this) }.getOrNull() else null
 private fun JSONObject.value(vararg names: String) = names.firstNotNullOfOrNull {
     (opt(it) as? String)?.takeIf(String::isNotBlank)
 }.orEmpty()
 
-private fun messageImage(raw: String): String {
+internal fun messageImage(raw: String): String {
     val url = runCatching { raw.secureUrl().toHttpUrl() }.getOrNull() ?: return ""
     return if (listOf("hdslb.com","biliimg.com","bilibili.com","biligame.com").any {
         url.host == it || url.host.endsWith(".$it")
@@ -112,7 +113,7 @@ internal fun chatMessage(j: JSONObject, peer: Message, me: Profile, icons: Map<S
     val type = j.optInt("msg_type")
     val base = Message(if (mine) "我" else peer.author,mid,if (mine) me.face else peer.avatar,
         "",j.optLong("timestamp"),seq = j.optLong("msg_seqno"),kind = type,key = j.str("msg_key"))
-    if (j.optInt("msg_status") != 0 || type == 5) return base.copy(text = "消息已撤回")
+    if (j.optInt("msg_status") != 0 || type == 5) return base.copy(text = "消息已撤回",withdrawn = true)
     val raw = j.value("content")
     val body = j.optJSONObject("content") ?: raw.json() ?: JSONObject()
     val attached = body.optJSONObject("attach_msg")
@@ -155,7 +156,7 @@ internal fun chatMessage(j: JSONObject, peer: Message, me: Profile, icons: Map<S
 internal fun chatPage(data: JSONObject, peer: Message, me: Profile, before: Long?): MessagePage {
     val icons = messageEmotes(data)
     val raw = data.optJSONArray("messages").objects()
-    val messages = raw.map { chatMessage(it,peer,me,icons) }.sortedWith(compareBy({ it.time },{ it.seq }))
+    val messages = raw.map { chatMessage(it,peer,me,icons) }.sortedWith(compareBy({ it.seq },{ it.time }))
     val more = data.optInt("has_more",if (data.optBoolean("has_more",raw.size >= 30)) 1 else 0) == 1
     val next = messages.map { it.seq }.filter { it > 0 }.minOrNull()?.takeIf { more && (before == null || it < before) }
     return MessagePage(messages,next)
@@ -190,7 +191,9 @@ internal suspend fun Account.inbox(kind: Inbox, before: Long? = null): MessagePa
         "sort_rule" to "2","size" to "20")
     if (before != null) fields["end_ts"] = before.toString()
     val data = chatData("session_svr/v1/session_svr/get_sessions",fields)
-    val sessions = data.optJSONArray("session_list").objects().filter { it.optLong("talker_id") > 0 }
+    val sessions = data.optJSONArray("session_list").objects().filter {
+        it.optLong("talker_id") > 0 && it.optInt("session_type",1) == 1
+    }
     if (sessions.isEmpty()) return MessagePage(emptyList())
     val ids = sessions.joinToString(",") { it.optLong("talker_id").toString() }
     val people = try {
@@ -205,7 +208,10 @@ internal suspend fun Account.inbox(kind: Inbox, before: Long? = null): MessagePa
         val person = people[id] ?: session.optJSONObject("account_info")
         val peer = Message(person?.value("name","uname").orEmpty().ifBlank { "私信会话" },id,
             person?.str("face")?.secureUrl().orEmpty(),"",session.optLong("session_ts")/1000000,
-            conversation = id,unread = session.optInt("unread_count"))
+            conversation = id, unread = session.optInt("unread_count").coerceAtLeast(0),
+            seq = maxOf(session.optLong("max_seqno"),session.optJSONObject("last_msg")?.optLong("msg_seqno") ?: 0L),
+            acknowledged = session.optLong("ack_seqno"), pinned = session.optLong("top_ts") > 0,
+            muted = session.optInt("is_dnd") == 1 || session.optBoolean("is_dnd"))
         val last = session.optJSONObject("last_msg") ?: return@map peer
         val preview = chatMessage(last,peer,me,icons)
         peer.copy(text = preview.text.ifBlank { preview.cards.firstOrNull()?.title.orEmpty() },emotes = preview.emotes,

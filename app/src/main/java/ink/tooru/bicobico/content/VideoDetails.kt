@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.Playback
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -40,7 +41,7 @@ internal fun tagKeyword(tag: String) = tag.trim { it.isWhitespace() || it == '#'
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, search: (String) -> Unit) {
+internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, player: Playback?, search: (String) -> Unit) {
     val title = data?.title.orEmpty().ifBlank { clip.title }
     Text(title, fontSize = 21.sp, color = primary, fontWeight = FontWeight.Bold)
     if (title != clip.title) Text(clip.title, fontSize = 18.sp, color = primary)
@@ -69,7 +70,7 @@ internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, s
         try { tags = Bili.tags(clip.bvid) }
         catch (e: Exception) { e.readable(); failed = true }
     }
-    if (clip.info.isNotBlank()) Text(clip.info, color = primary, fontSize = 17.sp, lineHeight = 25.sp)
+    if (clip.info.isNotBlank()) EmoteText(clip.info,emptyMap(),17,25,player = player)
     val category = clip.tag.takeIf { clip.season == 0L }.orEmpty()
     val allTags = (data?.tags.orEmpty() + tags + category)
         .map(::tagKeyword).filter { it.isNotEmpty() }.distinct()

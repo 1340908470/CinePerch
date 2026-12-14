@@ -28,6 +28,7 @@ import ink.tooru.bicobico.R
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.videoRect
 import ink.tooru.bicobico.player.PlayerSize
@@ -170,8 +171,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val input = stream
     var previousAspect by remember { mutableFloatStateOf(prefs.getFloat("lastAspect",16f / 9f)) }
-    val session = remember(input, fallback, attempt, stereo) {
-        input?.let { Playback(context.applicationContext, source.live, fallback || stereo || it.audio != null, stereo, autoplay).also { next ->
+    var audioFailed by remember(attempt) { mutableStateOf(false) }
+    val audioMode = if (audioFailed) AudioMode.OFF else opts.audioMode
+    val session = remember(input, fallback, attempt, stereo, audioMode) {
+        input?.let { Playback(context.applicationContext, source.live,
+            fallback || stereo || it.audio != null || audioMode != AudioMode.OFF, stereo, autoplay, audioMode).also { next ->
             next.aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else previousAspect
             next.volume = volume
             next.muted = muted
@@ -191,7 +195,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             muted = session.muted
         }
     }
-    LaunchedEffect(opts.convert,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
+    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
         opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows) {
         delay(140)
         opts.save()
@@ -226,18 +230,33 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             delay(1000)
         }
     }
-    fun switchStereo(enable: Boolean, failed: Boolean = false) {
+    fun preservePlayback() {
         if (session != null) {
             if (!source.live && session.ready) start = if (session.ended) 0L else session.position
             previousAspect = session.aspect
-            if (!failed) autoplay = session.continuePlaying || session.ended
+            autoplay = session.playRequested || session.ended
             muted = session.muted
+            volume = session.volume
         }
+    }
+    fun switchAudio(mode: AudioMode) {
+        if (mode != audioMode) preservePlayback()
+        audioFailed = false
+        opts.audioMode = mode
+    }
+    fun switchStereo(enable: Boolean, failed: Boolean = false) {
+        preservePlayback()
         if (!failed) opts.convert = enable
         stereo = enable
         conversionFailed = failed
     }
     LaunchedEffect(session, session?.error) {
+        if (session?.error != null && session.audioMode != AudioMode.OFF) {
+            preservePlayback()
+            audioFailed = true
+            qualityNotice = "已切换至普通音频"
+            return@LaunchedEffect
+        }
         if (session?.error != null && stereo) {
             switchStereo(false,true)
             return@LaunchedEffect
@@ -328,7 +347,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
                 listOf("播放","弹幕","其他设置","3D").forEachIndexed { i,label ->
-                    PanelTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
+                    PlayerTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(key(panels.settingsTab) { rememberScrollState() }).padding(bottom = 16.dp),
@@ -342,7 +361,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 }
                 if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
-                PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },dan,{ dan = it },alpha,{ alpha = it },
+                PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
                     size,{ size = it },rows,{ rows = it })
                 if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
                     Text(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕", color = secondary)
@@ -379,7 +398,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             clip.season > 0 -> "相关番剧"
                             else -> name
                         }
-                        PanelTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
+                        PlayerTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
                 }
                 key(leftTab) {
                     PullRefresh(refresh = { reload++ }) {
@@ -387,7 +406,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (leftTab == "简介") item {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    VideoDetails(clip, detail?.info,videoActions) { navigation.searchTag(context,it) }
+                                    VideoDetails(clip, detail?.info,videoActions,session) { navigation.searchTag(context,it) }
                                     if (clip.season > 0) FollowSeason(account,clip.season,clip.cinema)
                                 }
                             }
@@ -463,8 +482,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                                 }
                             }
                             VideoPanel(session,input,start,framing.fit)
-                            if (dan) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration)
                         }
+                        // Only time links intercept input above the video gesture surface.
+                        if (dan) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration)
                     }
                 }
             }

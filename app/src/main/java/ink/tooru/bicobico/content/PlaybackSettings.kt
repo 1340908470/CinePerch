@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
 import com.pico.spatial.ui.design.menu.Menu
@@ -72,27 +73,27 @@ internal fun OptionGrid(labels: List<String>,current: Int,columns: Int,group: St
 }
 
 @Composable
-private fun PictureRatioSetting(framing: VideoFraming) {
+private fun <T> DropdownSetting(name: String, current: T, options: List<T>, label: (T) -> String, change: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(50.dp).padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("画面比例",Modifier.weight(1f),fontSize = 16.sp,color = primary)
+        Text(name,Modifier.weight(1f),fontSize = 16.sp,color = primary)
         Box {
             Row(Modifier.height(38.dp).widthIn(min = 94.dp)
                 .background(primary.copy(.065f),RoundedCornerShape(11.dp))
-                .semantics { contentDescription = "选择画面比例" }
+                .semantics { contentDescription = "选择$name" }
                 .target(RoundedCornerShape(11.dp)) { expanded = true }.padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(framing.ratio.label,fontSize = 15.sp,color = primary)
+                Text(label(current),fontSize = 15.sp,color = primary)
                 Icon(painterResource(R.drawable.ic_arrow_left),null,Modifier.size(14.dp).rotate(-90f),tint = secondary)
             }
             if (expanded) Menu(onDismissRequest = { expanded = false }) {
                 Column(Modifier.width(158.dp)) {
-                    PictureRatio.entries.forEach { ratio ->
-                        Choice(ratio.label,framing.ratio == ratio) {
+                    options.forEach { option ->
+                        Choice(label(option),current == option) {
                             expanded = false
-                            framing.ratio = ratio
+                            change(option)
                         }
                     }
                 }
@@ -137,14 +138,14 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
 
 @Composable
 internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
-    active: Boolean, changeStereo: (Boolean) -> Unit,dan: Boolean,
+    active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
     lines: Int,setLines: (Int) -> Unit) {
     val category = panels.settingsTab
     when (category) {
         0 -> {
             Group("画面与声音") {
-                PictureRatioSetting(framing)
+                DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
                 Separator()
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("显示方式",Modifier.padding(start = 4.dp),fontSize = 16.sp,color = primary)
@@ -157,6 +158,15 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 if (p != null) {
                     Separator()
                     SliderSetting("音量",if (p.muted) 0f else p.volume,0f..1f) { p.adjustVolume(it) }
+                }
+                Separator()
+                DropdownSetting("音频模式",opts.audioMode,AudioMode.entries,{ it.label },changeAudio)
+                if (opts.audioMode != AudioMode.OFF) {
+                    Text(when {
+                        p?.audioMode == AudioMode.OFF -> "当前使用普通音频，重新选择可重试"
+                        opts.audioMode == AudioMode.AMBIENT -> "声场随头部转动而变化"
+                        else -> "声音跟随播放窗口的位置"
+                    },color = secondary,fontSize = 14.sp)
                 }
                 Separator()
                 Setting("评论和弹幕输入时自动暂停",opts.pauseOnInput) { opts.pauseOnInput = it }

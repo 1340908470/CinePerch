@@ -17,6 +17,7 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.AudioMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -26,6 +27,8 @@ import kotlin.math.abs
 
 internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
     var convert by mutableStateOf(prefs.getBoolean("stereo",false))
+    var audioMode by mutableStateOf(AudioMode.restore(
+        prefs.getString("audioMode",null), prefs.getBoolean("spatialAudio",false)))
     var pauseOnInput by mutableStateOf(prefs.getBoolean("pauseOnInput",true))
     var normalSpeed by mutableFloatStateOf(prefs.getFloat("normalSpeed",1f))
     val dan = mutableStateOf(prefs.getBoolean("dan",true))
@@ -46,6 +49,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
     fun save() {
         prefs.edit().putBoolean("stereo",convert).putBoolean("pauseOnInput",pauseOnInput)
+            .putString("audioMode",audioMode.name).remove("spatialAudio")
             .putFloat("normalSpeed",normalSpeed).putBoolean("dan",dan.value).putFloat("alpha",alpha.floatValue)
             .putFloat("size",font.floatValue).putInt("rows",lines.intValue)
             .putFloat("volume",volume.floatValue).putBoolean("muted",muted.value)
@@ -152,7 +156,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             feedback = "音量  ${(p.volume*100).toInt()}%"
         }
     }
-    // Listen on the common parent of the video and captions, including hits on the SpatialView.
+    // Listen on the video surface, including hits on the SpatialView.
     // An accessibility click is independent of physical down/move/up recognition.
     Box(Modifier.fillMaxSize()
         .semantics {

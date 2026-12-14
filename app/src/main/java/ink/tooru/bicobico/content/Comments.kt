@@ -7,6 +7,10 @@ import kotlinx.coroutines.CoroutineScope
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -15,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -134,10 +139,10 @@ internal fun CommentPanel(aid: Long, count: Long?, state: Replies, panels: Playe
                         Text("共 ${parent.count} 条回复",color = primary,fontSize = 17.sp)
                     } else {
                         val number = total?.toLong() ?: count
-                        if (hasPlaylist) PanelTab("播放列表",tab == 0,Modifier.weight(1.18f)) { panels.right = 0 }
-                        PanelTab(if (live) "直播弹幕" else "弹幕",tab == 1,
+                        if (hasPlaylist) PlayerTab("播放列表",tab == 0,Modifier.weight(1.18f)) { panels.right = 0 }
+                        PlayerTab(if (live) "直播弹幕" else "弹幕",tab == 1,
                             Modifier.weight(if (hasPlaylist) .75f else 1.18f)) { if (!live) panels.right = 1 }
-                        if (!live) PanelTab("评论"+(number?.let { " "+countLabel(it) } ?: ""),
+                        if (!live) PlayerTab("评论"+(number?.let { " "+countLabel(it) } ?: ""),
                             tab == 2,Modifier.weight(1.18f)) { panels.right = 2 }
                     }
                 }
@@ -150,6 +155,22 @@ internal fun CommentPanel(aid: Long, count: Long?, state: Replies, panels: Playe
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PlayerTab(label: String, selected: Boolean, modifier: Modifier, select: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val highlighted = selected || hovered || focused
+    Box(modifier.height(48.dp).semantics { this.selected = selected }
+        .clickable(interactionSource = interactions, indication = null, role = Role.Tab, onClick = select)
+        .padding(horizontal = 4.dp),contentAlignment = Alignment.Center) {
+        Text(label,fontSize = 17.sp,fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+            color = if (highlighted) pink else secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
+        if (highlighted) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+            .size(26.dp,4.dp).background(if (selected) pink else pink.copy(.55f),RoundedCornerShape(50)))
     }
 }
 
@@ -230,9 +251,9 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         }
     }
         }
-        if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like) }
+        if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like,player = player) }
         items(list) { comment ->
-            Reply(comment,likes = likes,onLike = ::like, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
+            Reply(comment,player = player,likes = likes,onLike = ::like, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
                 ({ thread = comment }) else null)
         }
         item {
@@ -263,7 +284,7 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         Column(Modifier.weight(1f).padding(horizontal = 8.dp,vertical = 5.dp)) {
             Text(quote.author,Modifier.author(quote.mid),color = accent,fontSize = 14.sp,maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            EmoteText(quote.message.ifBlank { "[图片]" },quote.emotes,14,19,2,mentions = quote.mentions)
+            EmoteText(quote.message.ifBlank { "[图片]" },quote.emotes,14,19,2,mentions = quote.mentions,player = player)
         }
         Tool(R.drawable.ic_cross,"取消引用",!sending) { target = null }
     }
@@ -337,7 +358,7 @@ internal fun DanmakuComposer(clip: Clip, player: Playback?, sent: (Bullet) -> Un
 
 @Composable
 internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() -> Unit)? = null,
-                   likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null) {
+                   likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null, player: Playback? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.avatarTarget(comment.mid), contentAlignment = Alignment.Center) { Avatar(comment.avatar, comment.author) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -359,7 +380,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
             }
             val meta = listOfNotNull(publishedAt(comment.timestamp, true),comment.location).filter { it.isNotBlank() }
             if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = secondary, fontSize = 14.sp)
-            if (comment.message.isNotBlank()) EmoteText(comment.message,comment.emotes,16,23,mentions = comment.mentions)
+            if (comment.message.isNotBlank()) EmoteText(comment.message,comment.emotes,16,23,mentions = comment.mentions,player = player)
             if (comment.pictures.isNotEmpty()) Pictures(comment.pictures,detail = false,comment = true)
             if (comment.id > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (respond != null) Tool(R.drawable.ic_message, "回复评论", click = respond)
@@ -388,7 +409,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     comment.preview.take(2).forEach { child ->
                         EmoteText(child.message,child.emotes,15,21,3,author = child.author,
-                            authorId = child.mid,mentions = child.mentions)
+                            authorId = child.mid,mentions = child.mentions,player = player)
                         if (child.pictures.isNotEmpty())
                             Pictures(child.pictures,detail = false,comment = true,preview = true)
                     }
@@ -411,7 +432,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
         chat.map { item -> Bullet(item.arrival,item.message.take(70)) }
     }
     val data = if (player.live) liveBatch else bullets
-    if (data.isEmpty()) return
+    if (data.isEmpty() || opacity <= 0f) return
     var frame by remember { mutableLongStateOf(0) }
     LaunchedEffect(player, player.playing) {
         while (player.playing) withFrameMillis { frame = it }
@@ -441,20 +462,43 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
             val b = data[i]
             if (b.ms > clock) break
             val lane = if (player.live) (chat[i].chatSequence % lanes).toInt() else ((b.rowKey and 0xffffffffL) % lanes).toInt()
-            val overlay = b.text.take(90)
+            val overlay = b.text.take(OVERLAY_LENGTH)
             val measured = paint.measureText(overlay) + 16f
             val x = width - (width+measured) * ((clock-b.ms)/travel.toFloat())
             if (right[lane] != 0f && x < right[lane]) continue
             right[lane] = x + measured + px
             key(if (player.live) chat[i].chatSequence else b.rowKey,b) {
-                Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    modifier = Modifier.offset {
+                val duration = if (player.live || !player.ready) 0L else player.duration
+                val times = remember(b.text,duration) { overlayTimes(b.text,duration) }
+                val modifier = Modifier.offset {
                         val now = if (player.live) { frame; android.os.SystemClock.elapsedRealtime() }
                             else sync + if (player.playing) ((frame - anchor).coerceIn(0,300)*player.speed).toLong() else 0
                         IntOffset((width - (width+measured)*((now-b.ms)/travel.toFloat())).toInt(),(lane*lineHeight+6).toInt())
                     }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
-                        .padding(horizontal = 5.dp))
+                        .padding(horizontal = 5.dp)
+                if (times.isEmpty()) {
+                    Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                        modifier = modifier)
+                } else {
+                    Row(modifier.wrapContentWidth(Alignment.Start,unbounded = true)) {
+                        @Composable fun segment(text: String, time: VideoTime? = null) {
+                            if (text.isEmpty()) return
+                            val target = if (time == null) Modifier else Modifier
+                                .semantics { contentDescription = "弹幕跳转到 $text" }
+                                .target { if (time.millis <= player.duration) player.seek(time.millis) }
+                            Text(text,modifier = target, color = (if (time == null) Color.White else Color(0xFF80CCFF)).copy(alpha = opacity),
+                                fontSize = font.sp,fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+                        }
+                        var start = 0
+                        times.forEach { time ->
+                            segment(overlay.substring(start,time.range.first))
+                            segment(overlay.substring(time.range),time)
+                            start = time.range.last + 1
+                        }
+                        segment(overlay.substring(start))
+                    }
+                }
             }
         }
     }
