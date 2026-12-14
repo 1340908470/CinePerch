@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import androidx.compose.ui.platform.LocalDensity
 import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
 import kotlin.math.abs
@@ -388,6 +389,17 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
         if (panels.settingsOpen) {
             settingsContent()
+        } else if (videoActions.previewCard) {
+            val info = detail?.info
+            Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                key(clip.key,clip.cid) {
+                    ShareCardPreview(clip.copy(
+                        title = info?.title.orEmpty().ifBlank { clip.title },
+                        face = info?.avatar.orEmpty().ifBlank { clip.face },
+                        danmaku = info?.danmaku ?: clip.danmaku
+                    )) { videoActions.previewCard = false }
+                }
+            }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().height(48.dp)) {
@@ -405,7 +417,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (leftTab == "简介") item {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.padding(top = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     VideoDetails(clip, detail?.info,videoActions,session) { navigation.searchTag(context,it) }
                                     if (clip.season > 0) FollowSeason(account,clip.season,clip.cinema)
                                 }
@@ -464,6 +476,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             .background(if (active) Color.Transparent else Color.Black), contentAlignment = Alignment.Center) {
             if (input != null && session != null && failure == null) {
                 key(session) {
+                    // Window focus is independent of the player's full-screen focus mode.
+                    val spatial = LocalSpatialContainerStateManager.current
+                    val windowFocused = spatial.isFocused.value
+                    val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
                         PlaybackGestures(session,clip,opts,panels.locked) {
                             if (framing.fit == PictureFit.FIT) {
@@ -481,10 +497,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                                     }
                                 }
                             }
-                            VideoPanel(session,input,start,framing.fit)
+                            VideoPanel(session,input,start,framing.fit,windowFocused)
                         }
                         // Only time links intercept input above the video gesture surface.
-                        if (dan) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration)
+                        if (dan && showOverlay) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration,windowFocused)
                     }
                 }
             }
@@ -502,7 +518,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 color = Color.White, fontSize = 20.sp)
         }
     }
-    if (!focused) CommentPanel(clip.aid, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,
+    if (!focused) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,
         live = source.live, hasPlaylist = playlist != null, player = session, queue = {
             if (playlist != null) {
                 Section("${playlist.title} · ${queue.size} 个视频")

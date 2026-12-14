@@ -32,6 +32,7 @@ internal class VideoActions(private val account: Account,private val aid: Long,p
     var busy by mutableStateOf(false)
         private set
     var message by mutableStateOf("")
+    var previewCard by mutableStateOf(false)
     var uncertain by mutableStateOf(false)
         private set
 
@@ -145,6 +146,10 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                         }
                         Choice.SHARE -> {
                             val link = clip.page
+                            if (!clip.live) Action("视频分享卡",modifier = Modifier.fillMaxWidth()) {
+                                menu = null
+                                state.previewCard = true
+                            }
                             Action("复制链接",modifier = Modifier.fillMaxWidth()) {
                                 state.message = try {
                                     val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
@@ -153,7 +158,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                                 } catch (_: Exception) { "系统剪贴板不可用" }
                                 menu = null
                             }
-                            Action("系统分享",modifier = Modifier.fillMaxWidth()) {
+                            Action("分享链接",modifier = Modifier.fillMaxWidth()) {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                     .putExtra(Intent.EXTRA_TEXT,clip.title+"\n"+link)
                                 try {

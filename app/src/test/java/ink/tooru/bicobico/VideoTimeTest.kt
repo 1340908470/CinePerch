@@ -2,8 +2,21 @@ package ink.tooru.bicobico.content
 
 import org.junit.Assert.*
 import org.junit.Test
+import ink.tooru.bicobico.data.Bullet
 
 class VideoTimeTest {
+    @Test fun frameLoopSleepsInGapsAndRestartsOnSeek() {
+        val batch = listOf(100L,100L,110L,500L).map { Bullet(it,"弹幕") }
+        assertEquals(-1,firstVisibleBullet(emptyList(),100,50))
+        assertEquals(-1,firstVisibleBullet(batch,99,50))
+        assertEquals(0,firstVisibleBullet(batch,100,50))
+        assertEquals(2,firstVisibleBullet(batch,150,50))
+        assertEquals(-1,firstVisibleBullet(batch,160,50))
+        assertEquals(3,firstVisibleBullet(batch,500,50))
+        assertEquals(-1,firstVisibleBullet(batch,550,50))
+        assertEquals(0,firstVisibleBullet(batch,120,50))
+    }
+
     @Test fun rollingBulletsOnlyLinkCompleteVisibleTimes() {
         val prefix = "字".repeat(OVERLAY_LENGTH - 5)
         assertTrue(overlayTimes(prefix + "00:01:02",90000).isEmpty())

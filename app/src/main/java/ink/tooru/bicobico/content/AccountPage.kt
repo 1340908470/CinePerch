@@ -21,20 +21,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import androidx.compose.ui.res.painterResource
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
 import kotlinx.coroutines.*
-
-private fun qrBitmap(url: String): Bitmap {
-    val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 640, 640)
-    val pixels = IntArray(640 * 640) { if (matrix[it % 640, it / 640]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-    return Bitmap.createBitmap(pixels, 640, 640, Bitmap.Config.ARGB_8888)
-}
 
 @Composable
 private fun QrLogin(account: Account, cancel: () -> Unit) {

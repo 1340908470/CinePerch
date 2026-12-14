@@ -1,5 +1,19 @@
 package ink.tooru.bicobico.content
 
+import ink.tooru.bicobico.data.Bullet
+
+// The clock can jump in either direction on seek. Skip expired items (including
+// ties) and leave the frame loop unmounted until the next visible bullet.
+internal fun firstVisibleBullet(data: List<Bullet>, now: Long, travel: Int): Int {
+    var low = 0
+    var high = data.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (data[mid].ms <= now - travel) low = mid + 1 else high = mid
+    }
+    return if (low < data.size && data[low].ms <= now) low else -1
+}
+
 internal data class VideoTime(val range: IntRange, val millis: Long)
 
 internal const val OVERLAY_LENGTH = 90

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -20,6 +21,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Scale
+import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.R
@@ -106,7 +110,12 @@ internal fun PostFeed(account: Account, entries: List<Entry>, loading: Boolean, 
 @Composable
 private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boolean, error: String?, next: String?,
                       space: Boolean, filter: PostFilter, open: (Clip) -> Unit, loadMore: () -> Unit) {
-    val posts = entries.mapNotNull { it.post }.filter(filter::accepts).filterNot { "post:${it.id}" in account.hidden || "mid:${it.mid}" in account.hidden }
+    val hidden = account.hidden
+    val posts = remember(entries,filter,hidden) {
+        entries.mapNotNull { entry ->
+            entry.post?.takeIf { filter.accepts(it) && "post:${it.id}" !in hidden && "mid:${it.mid}" !in hidden }
+        }
+    }
     val history = remember { mutableStateListOf<Post>() }
     var selected by remember(filter) { mutableStateOf<Post?>(null) }
     val grid = key(filter) { rememberLazyStaggeredGridState() }
@@ -117,13 +126,16 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
         }
         return
     }
+    val spatial = LocalSpatialContainerStateManager.current
+    // Retain scroll position and loaded posts, but release offstage image painters.
+    if (!spatial.isOnstage.value && !spatial.isFocused.value) return
     RefreshViewport(grid)
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(if (space && LocalSpaceOwner.current != account.user?.id) 2 else 3), state = grid,
         modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalItemSpacing = 12.dp, contentPadding = PaddingValues(bottom = 32.dp)
     ) {
-        items(posts, key = { it.id }) { post ->
+        items(posts, key = { it.id }, contentType = { it.type }) { post ->
             val label = when {
                 post.pictures.isNotEmpty() -> "打开图文动态"
                 post.video != null -> "打开视频动态"
@@ -279,21 +291,32 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
                       label: String = if (comment) "查看评论图片" else "查看图片") {
     val gallery = LocalGallery.current
     val columns = when (images.size) { 1 -> 1; 2, 4 -> 2; else -> 3 }
-    val shown = if (detail) images else images.take(if (preview) columns else 9)
+    val shown = remember(images,detail,preview) {
+        if (detail) images else images.take(if (preview) columns else 9)
+    }
+    val context = LocalContext.current
     val width = when {
         !comment -> Modifier.fillMaxWidth()
         preview -> Modifier.widthIn(max = if (columns == 1) 80.dp else 180.dp).fillMaxWidth()
         else -> Modifier.widthIn(max = if (columns == 1) 172.dp else 280.dp).fillMaxWidth()
     }
     Column(width.clip(RoundedCornerShape(if (comment) 10.dp else 14.dp)), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        shown.chunked(columns).forEachIndexed { row, group ->
+        remember(shown,columns) { shown.chunked(columns) }.forEachIndexed { row, group ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 group.forEachIndexed { col, picture ->
                     val index = row * columns + col
                     val tap = Modifier.target { gallery(images,index) }
                     Box(Modifier.weight(1f).aspectRatio(if (columns == 1) picture.aspect.coerceIn(.82f, 2.4f) else 1f)
                         .then(tap).background(primary.copy(alpha = .05f)), contentAlignment = Alignment.Center) {
-                        AsyncImage(picture.url, "$label ${index + 1} / ${images.size}", Modifier.fillMaxSize(),
+                        // Bound both decoded dimensions of tall strips and panoramas. The gallery
+                        // still opens the original URL at full viewing resolution.
+                        val model = remember(context,picture,detail,columns) {
+                            if (!detail && picture.aspect !in .5f..3f) {
+                                ImageRequest.Builder(context).data(picture.url)
+                                    .size(if (columns == 1) 1024 else 512).scale(Scale.FIT).build()
+                            } else picture.url
+                        }
+                        AsyncImage(model, "$label ${index + 1} / ${images.size}", Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop)
                         if (index == shown.lastIndex && images.size > shown.size)
                             Text("+${images.size - shown.size}", color = Color.White, fontSize = 21.sp,

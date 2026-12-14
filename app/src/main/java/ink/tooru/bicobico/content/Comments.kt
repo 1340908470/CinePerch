@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import com.pico.spatial.ui.foundation.layout.zOffset
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.hover.tween as hoverTween
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,7 +127,7 @@ internal fun levelColor(level: Int) = if (level >= 5) Color(0xFFD95151) else Col
 internal val accent @Composable get() = if (primary.red > .5f) Color(0xFFAFC8FF) else Color(0xFF405984) // design-style: fixed-figma-color BiCoBiCo screenshot tryGesture13.png · comment author and level
 
 @Composable
-internal fun CommentPanel(aid: Long, count: Long?, state: Replies, panels: PlayerPanels, tilt: Int, live: Boolean,
+internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: PlayerPanels, tilt: Int, live: Boolean,
                           hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
                           danmaku: @Composable () -> Unit) = with(state) {
     PlayerSideWindow(SubwindowPlacement.Right,tilt) {
@@ -150,8 +152,8 @@ internal fun CommentPanel(aid: Long, count: Long?, state: Replies, panels: Playe
                 when {
                     tab == 0 -> queue()
                     tab == 1 -> danmaku()
-                    parent != null -> key(parent.id) { ReplyList(aid,state.repliesFor(parent),parent,player = player) }
-                    else -> ReplyList(aid,state,null,player = player,sortChanged = { panels.newest = it })
+                    parent != null -> key(parent.id) { ReplyList(clip.aid,state.repliesFor(parent),parent,player = player,clip = clip) }
+                    else -> ReplyList(clip.aid,state,null,player = player,clip = clip,sortChanged = { panels.newest = it })
                 }
             }
         }
@@ -163,14 +165,21 @@ internal fun PlayerTab(label: String, selected: Boolean, modifier: Modifier, sel
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val focused by interactions.collectIsFocusedAsState()
-    val highlighted = selected || hovered || focused
+    val emphasized = hovered || focused
     Box(modifier.height(48.dp).semantics { this.selected = selected }
+        .spatialHoverEffect { context ->
+            animation(hoverTween(durationMillis = if (context.isActive) 140 else 100)) {
+                scale(if (context.isActive) 1.08f else 1f)
+            }
+        }
         .clickable(interactionSource = interactions, indication = null, role = Role.Tab, onClick = select)
         .padding(horizontal = 4.dp),contentAlignment = Alignment.Center) {
-        Text(label,fontSize = 17.sp,fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-            color = if (highlighted) pink else secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
-        if (highlighted) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
-            .size(26.dp,4.dp).background(if (selected) pink else pink.copy(.55f),RoundedCornerShape(50)))
+        Text(label,fontSize = if (focused && !hovered) 18.sp else 17.sp,
+            fontWeight = when { emphasized -> FontWeight.ExtraBold; selected -> FontWeight.Bold; else -> FontWeight.Medium },
+            color = when { selected -> pink; emphasized -> primary; else -> secondary },
+            maxLines = 1,overflow = TextOverflow.Ellipsis)
+        if (selected) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+            .size(26.dp,4.dp).background(pink,RoundedCornerShape(50)))
     }
 }
 
@@ -188,7 +197,8 @@ internal fun PanelTab(label: String, selected: Boolean, modifier: Modifier, sele
 
 @Composable
 internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 1,
-                       onRefresh: () -> Unit = {}, player: Playback? = null, sortChanged: (Boolean) -> Unit = {}) = with(state) {
+                       onRefresh: () -> Unit = {}, player: Playback? = null, clip: Clip? = null,
+                       sortChanged: (Boolean) -> Unit = {}) = with(state) {
     val account = LocalAccount.current
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
@@ -227,6 +237,15 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         } catch (e: Exception) { error = e.readable() }
         finally { loading = false }
     }
+    var sharing by remember(aid) { mutableStateOf<Comment?>(null) }
+    val onShare: ((Comment) -> Unit)? = if (clip == null) null else { comment ->
+        sharing = comment.copy(likes = likes.rating(comment).count)
+    }
+    val selected = sharing
+    if (selected != null && clip != null) {
+        ShareCardPreview(clip, selected) { sharing = null }
+        return@with
+    }
     Column(Modifier.fillMaxSize()) {
     PullRefresh(Modifier.weight(1f).fillMaxWidth(),enabled = !loading,control = control,
         refreshing = loading && page == 1 && request > 0,refresh = ::refresh) {
@@ -251,9 +270,9 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         }
     }
         }
-        if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like,player = player) }
+        if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like,player = player,onShare = onShare) }
         items(list) { comment ->
-            Reply(comment,player = player,likes = likes,onLike = ::like, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
+            Reply(comment,player = player,likes = likes,onLike = ::like,onShare = onShare, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
                 ({ thread = comment }) else null)
         }
         item {
@@ -358,7 +377,8 @@ internal fun DanmakuComposer(clip: Clip, player: Playback?, sent: (Bullet) -> Un
 
 @Composable
 internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() -> Unit)? = null,
-                   likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null, player: Playback? = null) {
+                   likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null, player: Playback? = null,
+                   onShare: ((Comment) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.avatarTarget(comment.mid), contentAlignment = Alignment.Center) { Avatar(comment.avatar, comment.author) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -386,6 +406,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
                 if (respond != null) Tool(R.drawable.ic_message, "回复评论", click = respond)
                 Text(if (comment.count > 0) " ${comment.count}" else "回复", fontSize = 15.sp, color = secondary)
                 Spacer(Modifier.weight(1f))
+                if (onShare != null) Tool(R.drawable.ic_share, "分享评论") { onShare(comment) }
                 if (likes != null && onLike != null) {
                     val rating = likes.rating(comment)
                     val busy = likes.busy(comment.id)
@@ -423,31 +444,29 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
 
 @Composable
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
-                         opacity: Float, font: Float, lines: Int,travel: Int) {
-    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
-        setShadowLayer(4f, 1f, 2f, android.graphics.Color.BLACK)
-    } }
+                         opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean) {
     val liveBatch = remember(chat) {
         chat.map { item -> Bullet(item.arrival,item.message.take(70)) }
     }
     val data = if (player.live) liveBatch else bullets
     if (data.isEmpty() || opacity <= 0f) return
     var frame by remember { mutableLongStateOf(0) }
-    LaunchedEffect(player, player.playing) {
-        while (player.playing) withFrameMillis { frame = it }
-    }
-    val sync = player.position
+    val sync = if (player.live) 0L else player.position
     val anchor = remember(sync, player.playing) { android.os.SystemClock.uptimeMillis() }
     val density = LocalDensity.current
     val px = with(density) { font.sp.toPx() }
-    paint.textSize = px
+    val widths = remember(player,px) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px }
+        object : android.util.LruCache<String,Float>(512) {
+            override fun create(key: String) = paint.measureText(key) + 16f
+        }
+    }
     var liveClock by remember(player) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(player,player.playing,data.lastOrNull()?.ms,travel) {
+    LaunchedEffect(player,player.playing,liveBatch.lastOrNull()?.ms,travel,windowFocused) {
         if (player.live && player.playing) {
             do {
                 liveClock = android.os.SystemClock.elapsedRealtime()
-                kotlinx.coroutines.delay(120)
+                kotlinx.coroutines.delay(if (windowFocused) 120L else 240L)
             } while (liveClock <= data.last().ms + travel)
         }
     }
@@ -456,14 +475,21 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
         val width = constraints.maxWidth.toFloat()
         val lineHeight = px * 1.42f
         val lanes = lines.coerceIn(1,(constraints.maxHeight*.65f/lineHeight).toInt().coerceAtLeast(1))
-        val first = data.binarySearchBy(clock-travel) { it.ms }.let { if (it < 0) -it-1 else it }
+        val first = firstVisibleBullet(data,clock,travel)
+        if (first < 0) return@BoxWithConstraints
+        if (player.playing) LaunchedEffect(player,windowFocused) {
+            while (true) {
+                withFrameMillis { frame = it }
+                if (!windowFocused) kotlinx.coroutines.delay(32)
+            }
+        }
         val right = FloatArray(lanes)
         for (i in first until minOf(data.size,first+200)) {
             val b = data[i]
             if (b.ms > clock) break
             val lane = if (player.live) (chat[i].chatSequence % lanes).toInt() else ((b.rowKey and 0xffffffffL) % lanes).toInt()
             val overlay = b.text.take(OVERLAY_LENGTH)
-            val measured = paint.measureText(overlay) + 16f
+            val measured = widths.get(overlay)
             val x = width - (width+measured) * ((clock-b.ms)/travel.toFloat())
             if (right[lane] != 0f && x < right[lane]) continue
             right[lane] = x + measured + px
@@ -472,7 +498,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                 val times = remember(b.text,duration) { overlayTimes(b.text,duration) }
                 val modifier = Modifier.offset {
                         val now = if (player.live) { frame; android.os.SystemClock.elapsedRealtime() }
-                            else sync + if (player.playing) ((frame - anchor).coerceIn(0,300)*player.speed).toLong() else 0
+                            else sync + if (player.playing) ((frame - anchor).coerceIn(0,if (windowFocused) 300L else 540L)*player.speed).toLong() else 0
                         IntOffset((width - (width+measured)*((now-b.ms)/travel.toFloat())).toInt(),(lane*lineHeight+6).toInt())
                     }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
                         .padding(horizontal = 5.dp)

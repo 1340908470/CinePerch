@@ -356,7 +356,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
 }
 
 @Composable
-internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: PictureFit) {
+internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: PictureFit, windowFocused: Boolean) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(session, owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -366,8 +366,14 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(session) {
-        while (true) { session.tick(); delay(240) }
+    LaunchedEffect(session,windowFocused,session.playing,session.ready,session.error) {
+        if (!session.ready || session.error != null) return@LaunchedEffect
+        if (session.playing) Log.i("BiCoBiCo","Playback UI windowFocused=$windowFocused")
+        do {
+            session.tick()
+            if (!session.playing) break
+            delay(if (windowFocused) 240L else 480L)
+        } while (true)
     }
     LaunchedEffect(session, session.ready) {
         if (!session.ready) {
