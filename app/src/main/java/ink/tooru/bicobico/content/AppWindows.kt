@@ -66,7 +66,7 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, content: @Com
     }
 }
 
-private val LocalTiltedPanel = compositionLocalOf<IntRange?> { null }
+internal val LocalTiltedPanel = compositionLocalOf<IntRange?> { null }
 
 // The SDK positions menus against the whole window. A popup that crosses the
 // inner edge of a rotated panel can intersect the video surface.

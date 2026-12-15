@@ -27,4 +27,23 @@ class BodySelectionTest {
         assertEquals("[笑]看https://example.org",body.substring(units.drag(units.unitAt(2),9)))
         assertEquals(link,units.unitAt(link.last))
     }
+
+    @Test fun movingCaretCanCrossAndReturnWithoutDroppingTheFixedCaret() {
+        val body = "第一行\n第二行"
+        val units = BodySelection(body,emptyList())
+        val initial = 1..3
+        val crossed = units.resize(4,body.length,initial)
+        assertEquals("第二行",body.substring(crossed))
+        assertEquals(crossed,units.resize(4,4,crossed))
+        assertEquals("第一行\n",body.substring(units.resize(4,0,crossed)))
+    }
+
+    @Test fun eitherHandleSnapsToWholeInlineAndCharacterBoundaries() {
+        val body = "🙂[笑]e\u0301"
+        val units = BodySelection(body,listOf(2..4))
+        assertEquals("🙂",body.substring(units.resize(2,1,2..4)))
+        assertEquals("[笑]",body.substring(units.resize(2,3,0..1)))
+        assertEquals("[笑]",body.substring(units.resize(5,4,5..6)))
+        assertEquals("e\u0301",body.substring(units.resize(5,6,2..4)))
+    }
 }

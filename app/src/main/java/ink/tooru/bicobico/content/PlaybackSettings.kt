@@ -16,10 +16,6 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
 import com.pico.spatial.ui.design.menu.Menu
-import com.pico.spatial.ui.design.Icon
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.rotate
-import ink.tooru.bicobico.R
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
@@ -86,7 +82,7 @@ private fun <T> DropdownSetting(name: String, current: T, options: List<T>, labe
                 horizontalArrangement = Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(label(current),fontSize = 15.sp,color = primary)
-                Icon(painterResource(R.drawable.ic_arrow_left),null,Modifier.size(14.dp).rotate(-90f),tint = secondary)
+                DropdownArrow(expanded)
             }
             if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
                 Column(Modifier.width(158.dp)) {

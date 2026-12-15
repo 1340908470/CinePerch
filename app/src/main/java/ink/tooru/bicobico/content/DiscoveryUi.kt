@@ -96,7 +96,9 @@ internal fun CinemaFilters(account: Account,category: CinemaCategory,selected: M
 private fun DiscoveryMenu(label: String, active: Boolean, values: List<FilterOption>, id: String, select: (String) -> Unit) {
     var opened by remember { mutableStateOf(false) }
     Box {
-        Action("$label  ⌄",active || opened) { opened = true }
+        Action(label,active || opened,trailingIcon = {
+            DropdownArrow(opened,if (active || opened) pink else primary)
+        }) { opened = true }
         if (opened) Menu(onDismissRequest = { opened = false }) {
             Column(Modifier.width(204.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 values.forEach { option ->

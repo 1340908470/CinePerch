@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -70,14 +71,27 @@ internal fun RefreshButton(label: String = "刷新", enabled: Boolean = true, on
 }
 
 @Composable
+internal fun DropdownArrow(expanded: Boolean, tint: Color = secondary) {
+    Icon(painterResource(R.drawable.ic_chevron_down),null,
+        Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),tint = tint)
+}
+
+@Composable
 internal fun Action(label: String, selected: Boolean = false, enabled: Boolean = true,
-                    modifier: Modifier = Modifier, onClick: () -> Unit) {
+                    modifier: Modifier = Modifier, trailingIcon: (@Composable () -> Unit)? = null,
+                    onClick: () -> Unit) {
     Button(onClick = onClick, modifier = modifier.clip(RoundedCornerShape(30.dp)).semantics { this.selected = selected }, enabled = enabled, shape = RoundedCornerShape(30.dp),
         size = ButtonDefaults.buttonSize(minWidth = 62.dp, height = 40.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) selectedSurface else primary.copy(alpha = .10f),
             contentColor = if (selected) pink else primary
-        )) { Text(label, fontSize = 16.sp, maxLines = 1) }
+        )) {
+        if (trailingIcon == null) Text(label, fontSize = 16.sp, maxLines = 1)
+        else Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, fontSize = 16.sp, maxLines = 1)
+            trailingIcon()
+        }
+    }
 }
 
 internal val selectedSurface @Composable get() = PicoTheme.colorScheme.lightenHover
