@@ -14,12 +14,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.pico.spatial.ui.design.Icon
+import ink.tooru.bicobico.R
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.PicoTheme
 import ink.tooru.bicobico.player.Playback
@@ -103,9 +106,10 @@ internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line:
                 link.label(title)
             }
             val pixels = measurer.measure(label,style,softWrap = false,maxLines = 1).size.width
-            val width = with(density) { (pixels.toDp() + 12.dp).coerceAtMost(212.dp).toSp() }
+            val iconSize = with(density) { style.fontSize.toDp() }
+            val width = with(density) { (pixels.toDp() + iconSize + LinkGap + 12.dp).coerceAtMost(212.dp).toSp() }
             inline["link:${link.range.first}"] = InlineTextContent(Placeholder(width,line.sp,PlaceholderVerticalAlign.TextCenter)) {
-                WebLinkTarget(label,link,style)
+                WebLinkTarget(label,link,style,iconSize)
             }
         }
         if (player != null) times.forEach { time ->
@@ -140,15 +144,20 @@ internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line:
         inlineContent = inline,maxLines = lines,overflow = TextOverflow.Ellipsis)
 }
 
+private val LinkGap = 3.dp
+
 @Composable
-private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle) {
+private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle, iconSize: androidx.compose.ui.unit.Dp) {
     val url = link.url
     val context = LocalContext.current
     var expanded by remember(url) { mutableStateOf(false) }
     fun notifyUser(message: String) = Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
     Box(Modifier.fillMaxSize().semantics { contentDescription = url }.textTarget { expanded = true },
         contentAlignment = Alignment.CenterStart) {
-        Text(label,style = style,color = accent,maxLines = 1,overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(LinkGap)) {
+            Icon(painterResource(R.drawable.ic_link),null,Modifier.size(iconSize),tint = accent)
+            Text(label,style = style,color = accent,maxLines = 1,overflow = TextOverflow.Ellipsis)
+        }
         if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
             Column(Modifier.width(180.dp).padding(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(link.original,color = secondary,fontSize = 13.sp,maxLines = 3,overflow = TextOverflow.Ellipsis)
