@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
@@ -13,6 +17,8 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Path
@@ -173,12 +179,17 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
     // tips in the text plane so they stay attached even at the panel edges.
     val start = result.endpoint(range.first,true)
     val end = result.endpoint(range.last,false)
+    val startSource = remember { MutableInteractionSource() }
+    val endSource = remember { MutableInteractionSource() }
+    val overStart by startSource.collectIsHoveredAsState()
+    val overEnd by endSource.collectIsHoveredAsState()
+    var fixedCaret by remember { mutableStateOf<Int?>(null) }
+    val dragging = fixedCaret != null
     Box(Modifier.matchParentSize()) {
-        SelectionHandle(start,true)
-        SelectionHandle(end,false)
+        SelectionHandle(start,true,if (dragging) fixedCaret == range.last + 1 else overStart)
+        SelectionHandle(end,false,if (dragging) fixedCaret == range.first else overEnd)
     }
     val current by rememberUpdatedState(range)
-    var dragging by remember { mutableStateOf(false) }
     var menuSize by remember { mutableStateOf(IntSize.Zero) }
     SpatialPopup(onDismissRequest = dismiss,popupPositionProvider = provider,
         defaultMinWidth = Dp.Unspecified,defaultMinHeight = Dp.Unspecified,disableMaterialBackground = true) {
@@ -186,14 +197,14 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
             .pointerInput(result,origin) {
                 val units = BodySelection(result.layoutInput.text.text,result.layoutInput.placeholders.map { it.start until it.end })
                 val limit = result.getLineEnd(result.lineCount - 1,visibleEnd = true)
-                val radius = 22.dp.toPx()
+                val radius = HandleRadius.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val initial = current
                     val a = result.endpoint(initial.first,true) + origin.toOffset()
                     val b = result.endpoint(initial.last,false) + origin.toOffset()
-                    val above = (down.position - a + Offset(0f,12.dp.toPx())).getDistance()
-                    val below = (down.position - b - Offset(0f,12.dp.toPx())).getDistance()
+                    val above = (down.position - a + Offset(0f,HandleOffset.toPx())).getDistance()
+                    val below = (down.position - b - Offset(0f,HandleOffset.toPx())).getDistance()
                     if (minOf(above,below) > radius) {
                         if (waitForUpOrCancellation() != null) dismiss()
                         return@awaitEachGesture
@@ -204,7 +215,7 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
                     val edge = if (fromStart) a else b
                     val line = result.getLineForOffset(if (fromStart) initial.first else initial.last)
                     val caret = Offset(edge.x - origin.x,(result.getLineTop(line) + result.getLineBottom(line)) / 2)
-                    dragging = true
+                    fixedCaret = fixed
                     try {
                         drag(down.id) { change ->
                             change.consume()
@@ -212,9 +223,13 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
                             val offset = result.getOffsetForPosition(point).coerceIn(0,limit)
                             select(units.resize(fixed,offset,current))
                         }
-                    } finally { dragging = false }
+                    } finally { fixedCaret = null }
                 }
             }) {
+            if (!dragging) {
+                HandleHover(start + origin.toOffset(),true,startSource,overStart)
+                HandleHover(end + origin.toOffset(),false,endSource,overEnd)
+            }
             if (!dragging) Row(Modifier.offset {
                 val gap = 32.dp.roundToPx()
                 val below = origin.y + end.y.roundToInt() + gap
@@ -229,14 +244,32 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
 }
 
 @Composable
-private fun SelectionHandle(edge: Offset, start: Boolean) {
+private fun HandleHover(edge: Offset, start: Boolean, source: MutableInteractionSource, hovered: Boolean) {
+    val color = accent
+    // Hit testing belongs to the transparent popup above the text, just like dragging.
+    Canvas(Modifier.offset {
+        val y = if (start) -HandleOffset else HandleOffset
+        edge.round() + IntOffset(-HandleRadius.roundToPx(),(y - HandleRadius).roundToPx())
+    }.size(HandleRadius * 2).clip(CircleShape).popupHover(hovered).hoverable(source)) {
+        // Feather the halo so the raised input plane doesn't leave a hard offset rim.
+        drawCircle(Brush.radialGradient(
+            0f to color.copy(.36f), .62f to color.copy(.34f), 1f to color.copy(0f),
+            radius = center.x))
+    }
+}
+
+private val HandleRadius = 22.dp
+private val HandleOffset = 12.dp
+
+@Composable
+private fun SelectionHandle(edge: Offset, start: Boolean, active: Boolean) {
     val color = accent
     Canvas(Modifier.offset {
-        IntOffset(edge.x.roundToInt() - 12.dp.roundToPx(),edge.y.roundToInt() - if (start) 24.dp.roundToPx() else 0)
-    }.requiredSize(24.dp).semantics { contentDescription = if (start) "选区起点" else "选区终点" }) {
+        IntOffset(edge.x.roundToInt() - HandleOffset.roundToPx(),edge.y.roundToInt() - if (start) (HandleOffset * 2).roundToPx() else 0)
+    }.requiredSize(HandleOffset * 2).semantics { contentDescription = if (start) "选区起点" else "选区终点" }) {
         val x = center.x
         val tip = if (start) size.height else 0f
-        val d = if (start) -1.dp.toPx() else 1.dp.toPx()
+        val d = (if (start) -1.dp.toPx() else 1.dp.toPx()) * if (active) 1.2f else 1f
         drawPath(Path().apply {
             moveTo(x,tip)
             cubicTo(x + 2*d,tip + 5*d,x + 9*d,tip + 7*d,x + 9*d,tip + 14*d)
