@@ -29,14 +29,17 @@ import androidx.compose.ui.semantics.semantics
 @Composable
 internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line: Int, lines: Int = Int.MAX_VALUE,
                        author: String = "", authorId: Long = 0, mentions: Map<String,Long> = emptyMap(),
-                       player: Playback? = null, textColor: Color = primary, linkTitles: Map<String,String>? = null) {
+                       player: Playback? = null, textColor: Color = primary, linkTitles: Map<String,String>? = null,
+                       selectable: Boolean = false) {
     val detectLinks = linkTitles != null
     val duration = if (player != null && !player.live && player.ready) player.duration else 0L
     val links = remember(body,detectLinks) { if (detectLinks) webLinks(body) else emptyList() }
     fun overlapsLink(range: IntRange) = links.any { it.range.first <= range.last && range.first <= it.range.last }
     val times = remember(body,duration,links) { videoTimes(body,duration).filterNot { overlapsLink(it.range) } }
     if (icons.isEmpty() && author.isBlank() && mentions.isEmpty() && times.isEmpty() && links.isEmpty()) {
-        Text(body,fontSize = font.sp,lineHeight = line.sp,color = textColor,maxLines = lines,overflow = TextOverflow.Ellipsis)
+        if (selectable) SelectableBody(AnnotatedString(body),
+            PicoTheme.typography.bodyMedium.copy(color = textColor,fontSize = font.sp,lineHeight = line.sp),lines)
+        else Text(body,fontSize = font.sp,lineHeight = line.sp,color = textColor,maxLines = lines,overflow = TextOverflow.Ellipsis)
         return
     }
     val people = remember(author,authorId,mentions) {
@@ -131,7 +134,9 @@ internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line:
             }
         }
     }
-    BasicText(annotated,style = TextStyle(color = textColor,fontSize = font.sp,lineHeight = line.sp),
+    val style = TextStyle(color = textColor,fontSize = font.sp,lineHeight = line.sp)
+    if (selectable) SelectableBody(annotated,style,lines,inline)
+    else BasicText(annotated,style = style,
         inlineContent = inline,maxLines = lines,overflow = TextOverflow.Ellipsis)
 }
 
