@@ -16,8 +16,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
+import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
+import kotlin.math.roundToInt
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.*
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
@@ -43,7 +53,40 @@ internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {
 @Composable
 internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, content: @Composable () -> Unit) {
     val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
-    Subwindow(placement = side,rotation3D = panelRotation(side,angle)) { content() }
+    Subwindow(placement = side,rotation3D = panelRotation(side,angle)) {
+        var bounds by remember { mutableStateOf<IntRange?>(null) }
+        Box(Modifier.fillMaxSize().onGloballyPositioned {
+            val left = it.positionInWindow().x.roundToInt()
+            bounds = left until left + it.size.width
+        }) {
+            CompositionLocalProvider(LocalTiltedPanel provides bounds.takeIf { angle != 0f }) {
+                content()
+            }
+        }
+    }
+}
+
+private val LocalTiltedPanel = compositionLocalOf<IntRange?> { null }
+
+// The SDK positions menus against the whole window. A popup that crosses the
+// inner edge of a rotated panel can intersect the video surface.
+@Composable
+internal fun panelMenuPosition() : PopupPositionProvider {
+    val default = rememberMenuPositionProvider()
+    val panel = LocalTiltedPanel.current ?: return default
+    val inset = with(LocalDensity.current) { 12.dp.roundToPx() }
+    return remember(default,panel,inset) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val offset = default.calculatePosition(anchorBounds,windowSize,layoutDirection,popupContentSize)
+                val room = panel.last + 1 - panel.first - popupContentSize.width
+                val margin = inset.coerceAtMost(room.coerceAtLeast(0) / 2)
+                val x = offset.x.coerceIn(panel.first + margin, panel.first + room.coerceAtLeast(0) - margin)
+                return IntOffset(x,offset.y)
+            }
+        }
+    }
 }
 
 internal class VideoFraming {

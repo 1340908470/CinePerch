@@ -88,7 +88,7 @@ private fun <T> DropdownSetting(name: String, current: T, options: List<T>, labe
                 Text(label(current),fontSize = 15.sp,color = primary)
                 Icon(painterResource(R.drawable.ic_arrow_left),null,Modifier.size(14.dp).rotate(-90f),tint = secondary)
             }
-            if (expanded) Menu(onDismissRequest = { expanded = false }) {
+            if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
                 Column(Modifier.width(158.dp)) {
                     options.forEach { option ->
                         Choice(label(option),current == option) {

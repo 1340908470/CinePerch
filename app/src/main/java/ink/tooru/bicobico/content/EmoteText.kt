@@ -144,7 +144,7 @@ private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle) {
     Box(Modifier.fillMaxSize().semantics { contentDescription = url }.textTarget { expanded = true },
         contentAlignment = Alignment.CenterStart) {
         Text(label,style = style,color = accent,maxLines = 1,overflow = TextOverflow.Ellipsis)
-        if (expanded) Menu(onDismissRequest = { expanded = false }) {
+        if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
             Column(Modifier.width(180.dp).padding(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(link.original,color = secondary,fontSize = 13.sp,maxLines = 3,overflow = TextOverflow.Ellipsis)
                 Action("打开链接",modifier = Modifier.fillMaxWidth()) {

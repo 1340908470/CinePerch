@@ -124,7 +124,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                 Text(count?.let { countLabel(it.coerceAtLeast(0)) } ?: label,color = color,
                     fontSize = 14.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
-            if (choice != null && choice == menu) Menu(onDismissRequest = { menu = null }) {
+            if (choice != null && choice == menu) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { menu = null }) {
                 Column(Modifier.width(246.dp).padding(9.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (choice) {
                         Choice.COIN -> {

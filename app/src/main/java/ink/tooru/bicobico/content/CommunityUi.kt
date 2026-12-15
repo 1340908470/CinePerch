@@ -57,7 +57,7 @@ internal fun MoreMenu(clip: Clip?, remove: (() -> Unit)? = null, post: Post? = n
     var open by remember(key) { mutableStateOf(false) }
     Box {
         Tool(R.drawable.ic_ellipsis, when { post != null -> "动态更多"; clip?.live == true -> "直播更多"; clip?.cinema == true -> "影视更多"; else -> "视频更多" }, selected = open) { open = !open }
-        if (open) Menu(onDismissRequest = { open = false }) {
+        if (open) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { open = false }) {
             MenuActions(clip,post?.mid ?: clip?.mid ?: 0,
                 close = { open = false },
                 remove = remove,post = post)
