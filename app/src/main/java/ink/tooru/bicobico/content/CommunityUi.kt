@@ -91,10 +91,6 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
     }
     Column(Modifier.width(236.dp).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        @Composable fun option(label: String, action: () -> Unit) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).target { if (!busy) action() }.padding(10.dp,6.dp),
-                contentAlignment = Alignment.CenterStart) { Text(label, color = primary, fontSize = 16.sp) }
-        }
         when {
             busy -> Notice("正在处理…")
             confirm.isNotEmpty() -> {
@@ -104,39 +100,39 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
                     else -> "从稍后再看中移除此视频？"
                 },
                     fontSize = 17.sp, color = primary)
-                option("确认$confirm") {
+                Action("确认$confirm",modifier = Modifier.fillMaxWidth()) {
                     if (confirm == "同步") runAction("已提交，请刷新观看历史", { submitted = true }) {
                         account.progress.uploadLocal(requireNotNull(clip))
                     }
                     else if (confirm == "拉黑") runAction("已拉黑", { close() }) { account.relation(mid,5) }
                     else runAction("已移除", { close(); remove?.invoke() }) { account.later(requireNotNull(clip).aid,true) }
                 }
-                option("取消") { confirm = "" }
+                PopupFooter("取消") { confirm = "" }
             }
             else -> {
                 if (status.isNotEmpty()) Text(status, color = pink, fontSize = 16.sp)
                 if (post != null || !clip?.cardId.isNullOrBlank()) {
                     val kind = if (post != null && !post.submission) "动态" else clip?.cardKind ?: "投稿"
-                    option("${kind}分享卡") { sharing = true }
+                    PopupAction("${kind}分享卡",R.drawable.ic_share_card,featured = true) { sharing = true }
                 }
                 if (account.user != null && account.syncProgress && clip?.canUploadHistory() == true &&
                     !submitted) {
-                    option("同步这条到 B 站") { confirm = "同步" }
+                    PopupAction("同步这条到 B 站",R.drawable.ic_refresh) { confirm = "同步" }
                 }
                 if (clip != null && !clip.live && clip.aid > 0 && clip.episode == 0L) {
-                    if (remove != null) option("从稍后再看移除") { confirm = "移除" }
-                    else option("稍后再看") { runAction("已加入稍后再看") { account.later(clip.aid,false) } }
+                    if (remove != null) PopupAction("从稍后再看移除",R.drawable.ic_minus_circle) { confirm = "移除" }
+                    else PopupAction("稍后再看",R.drawable.ic_history) { runAction("已加入稍后再看") { account.later(clip.aid,false) } }
                 }
-                if (post?.original != null && canVisitCreator(post.original.mid,owner)) option("查看原作者主页", withCreator(post.original.mid,close))
+                if (post?.original != null && canVisitCreator(post.original.mid,owner)) PopupAction("查看原作者主页",R.drawable.ic_person_fill,onClick = withCreator(post.original.mid,close))
                 if (mid > 0 && mid != account.user?.id) {
-                    if (mid != owner) option("查看用户主页", withCreator(mid,close))
-                    option("拉黑") { confirm = "拉黑" }
+                    if (mid != owner) PopupAction("查看用户主页",R.drawable.ic_person_fill,onClick = withCreator(mid,close))
+                    PopupAction("拉黑",R.drawable.ic_block) { confirm = "拉黑" }
                 }
                 if (clip?.recommendationTrack != null && clip.aid > 0 && mid > 0 && mid != account.user?.id) {
-                    option("不感兴趣") { runAction("已反馈",close) { account.dislike(clip,1) } }
-                    option("不再推荐该 UP 主") { runAction("已反馈",close) { account.dislike(clip,4) } }
+                    PopupAction("不感兴趣",R.drawable.ic_minus_circle) { runAction("已反馈",close) { account.dislike(clip,1) } }
+                    PopupAction("不再推荐该 UP 主",R.drawable.ic_block) { runAction("已反馈",close) { account.dislike(clip,4) } }
                 }
-                option("收起") { close() }
+                PopupFooter("收起") { close() }
             }
         }
     }

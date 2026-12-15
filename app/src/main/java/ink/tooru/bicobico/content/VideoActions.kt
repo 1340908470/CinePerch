@@ -125,7 +125,8 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                     fontSize = 14.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
             if (choice != null && choice == menu) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { menu = null }) {
-                Column(Modifier.width(246.dp).padding(9.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.width(if (choice == Choice.SHARE) 212.dp else 246.dp).padding(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (choice == Choice.SHARE) 2.dp else 8.dp)) {
                     when (choice) {
                         Choice.COIN -> {
                             var amount by remember { mutableIntStateOf(1) }
@@ -146,11 +147,11 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                         }
                         Choice.SHARE -> {
                             val link = clip.page
-                            Action("${clip.cardKind}分享卡",modifier = Modifier.fillMaxWidth()) {
+                            PopupAction("${clip.cardKind}分享卡",R.drawable.ic_share_card,featured = true) {
                                 menu = null
                                 state.previewCard = true
                             }
-                            Action("复制链接",modifier = Modifier.fillMaxWidth()) {
+                            PopupAction("复制链接",R.drawable.ic_copy) {
                                 state.message = try {
                                     val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
                                     clipboard.setPrimaryClip(ClipData.newPlainText(clip.title,link))
@@ -158,7 +159,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                                 } catch (_: Exception) { "系统剪贴板不可用" }
                                 menu = null
                             }
-                            Action("分享链接",modifier = Modifier.fillMaxWidth()) {
+                            PopupAction("分享链接",R.drawable.ic_share) {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                     .putExtra(Intent.EXTRA_TEXT,clip.title+"\n"+link)
                                 try {
@@ -169,7 +170,8 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                             }
                         }
                     }
-                    Action("取消",modifier = Modifier.fillMaxWidth()) { menu = null }
+                    if (choice == Choice.SHARE) PopupFooter("取消") { menu = null }
+                    else Action("取消",modifier = Modifier.fillMaxWidth()) { menu = null }
                 }
             }
         }

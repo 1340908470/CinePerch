@@ -433,13 +433,13 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                     Choice("取消",false) { expanded = false }
                     Choice("确认撤回",false) { expanded = false; recall() }
                 } else {
-                    if (message.text.isNotBlank()) Choice("复制文字",false) {
+                    if (message.text.isNotBlank()) PopupAction("复制文字",R.drawable.ic_copy) {
                         context.getSystemService(android.content.ClipboardManager::class.java)
                             ?.setPrimaryClip(android.content.ClipData.newPlainText("私信",message.text))
                         expanded = false
                     }
-                    if (canRecall) Choice("撤回",false) { confirm = true }
-                    if (canReport) Choice("举报",false) { reporting = true }
+                    if (canRecall) PopupAction("撤回",R.drawable.ic_arrow_left) { confirm = true }
+                    if (canReport) PopupAction("举报",R.drawable.ic_info_circle) { reporting = true }
                 }
             }
         }

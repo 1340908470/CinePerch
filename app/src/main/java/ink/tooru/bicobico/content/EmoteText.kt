@@ -159,9 +159,10 @@ private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle, iconSi
             Text(label,style = style,color = accent,maxLines = 1,overflow = TextOverflow.Ellipsis)
         }
         if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
-            Column(Modifier.width(180.dp).padding(8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(link.original,color = secondary,fontSize = 13.sp,maxLines = 3,overflow = TextOverflow.Ellipsis)
-                Action("打开链接",modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.width(224.dp).padding(9.dp),verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(link.original,Modifier.padding(horizontal = 14.dp,vertical = 8.dp),
+                    color = secondary,fontSize = 13.sp,maxLines = 3,overflow = TextOverflow.Ellipsis)
+                PopupAction("打开链接",R.drawable.ic_globe,featured = true) {
                     expanded = false
                     try {
                         val uri = Uri.parse(url).normalizeScheme()
@@ -173,7 +174,7 @@ private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle, iconSi
                         })
                     } catch (_: Exception) { notifyUser("无法打开浏览器，请复制链接") }
                 }
-                Action("复制链接",modifier = Modifier.fillMaxWidth()) {
+                PopupAction("复制链接",R.drawable.ic_copy) {
                     expanded = false
                     try {
                         val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 import com.pico.spatial.ui.design.windows.SpatialPopup
+import ink.tooru.bicobico.R
 import java.text.BreakIterator
 import kotlin.math.roundToInt
 
@@ -120,7 +121,7 @@ internal fun SelectableBody(text: AnnotatedString, style: TextStyle, lines: Int,
         val bounds = coordinates
         if (editing && range != null && result != null && bounds?.isAttached == true) {
             SelectionPopup(result,range,bounds,{ selection = it },::clear) {
-                Action("复制") {
+                PopupAction("复制",R.drawable.ic_copy,featured = true,compact = true) {
                     val message = try {
                         val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
                         clipboard.setPrimaryClip(ClipData.newPlainText("选中文本",text.text.substring(range)))
@@ -129,8 +130,10 @@ internal fun SelectableBody(text: AnnotatedString, style: TextStyle, lines: Int,
                     clear()
                     Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
                 }
-                if (range != text.text.indices && !result.hasVisualOverflow)
-                    Action("全选") { selection = text.text.indices }
+                if (range != text.text.indices && !result.hasVisualOverflow) {
+                    Spacer(Modifier.width(1.dp).height(18.dp).background(primary.copy(.16f)))
+                    PopupAction("全选",R.drawable.ic_select_all,compact = true) { selection = text.text.indices }
+                }
             }
         }
     }
@@ -219,8 +222,8 @@ private fun BoxScope.SelectionPopup(result: TextLayoutResult, range: IntRange, b
                 val y = if (below + menuSize.height <= bottom - top || above < 0) below else above
                 IntOffset((origin.x + end.x.roundToInt() - menuSize.width / 2).coerceIn(0,(width - menuSize.width).coerceAtLeast(0)),
                     y.coerceIn(0,(bottom - top - menuSize.height).coerceAtLeast(0)))
-            }.onSizeChanged { menuSize = it }.background(panelBacking,RoundedCornerShape(28.dp)).padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions() }
+            }.onSizeChanged { menuSize = it }.background(panelBacking,RoundedCornerShape(26.dp)).padding(5.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { actions() }
         }
     }
 }
