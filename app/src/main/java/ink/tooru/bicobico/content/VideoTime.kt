@@ -2,6 +2,50 @@ package ink.tooru.bicobico.content
 
 import ink.tooru.bicobico.data.Bullet
 
+// Relative motion is linear. The narrowest gap occurs at entry or when the leader exits.
+private fun laneFits(width: Float, gap: Float, travel: Int, previousWidth: Float,
+                      nextWidth: Float, headStart: Long): Boolean {
+    val longest = maxOf(previousWidth,nextWidth)
+    return headStart * (width + longest) >= travel * (longest + gap)
+}
+
+internal fun bulletLane(b: Bullet, measured: Float, width: Float, gap: Float, travel: Int,
+                        previous: Array<Bullet?>, laneWidths: FloatArray): Int {
+    val lanes = previous.size
+    val start = ((b.rowKey and 0xffffffffL) % lanes).toInt()
+    for (offset in 0 until lanes) {
+        val candidate = (start + offset) % lanes
+        val leader = previous[candidate]
+        if (leader == null || laneFits(width,gap,travel,laneWidths[candidate],
+                measured,b.ms - leader.ms)) return candidate
+    }
+    return -1
+}
+
+internal class BulletClock(position: Long, private var lastFrame: Long) {
+    private var sample = position
+    private var sampledAt = lastFrame
+    private var exact = position.toDouble()
+
+    fun advance(frame: Long, sync: Long, speed: Float): Long {
+        if (sync != sample) {
+            sample = sync
+            sampledAt = frame
+        }
+        val step = (frame - lastFrame).coerceAtLeast(0) * speed.toDouble()
+        lastFrame = frame
+        // Ease out polling jitter, but stop extrapolating if playback stalls.
+        val target = sample + (frame - sampledAt).coerceIn(0,600) * speed.toDouble()
+        val error = target - (exact + step)
+        exact = when {
+            error > 600 -> target
+            frame - sampledAt > 600 || target < exact - 120 -> maxOf(exact,target)
+            else -> exact + step + (error * .08).coerceIn(-step * .1,step * .1)
+        }
+        return exact.toLong()
+    }
+}
+
 // The clock can jump in either direction on seek. Skip expired items (including
 // ties) and leave the frame loop unmounted until the next visible bullet.
 internal fun firstVisibleBullet(data: List<Bullet>, now: Long, travel: Int): Int {
@@ -12,6 +56,16 @@ internal fun firstVisibleBullet(data: List<Bullet>, now: Long, travel: Int): Int
         if (data[mid].ms <= now - travel) low = mid + 1 else high = mid
     }
     return if (low < data.size && data[low].ms <= now) low else -1
+}
+
+// Between entries and exits only the graphics layers need to move.
+internal fun nextBulletChange(data: List<Bullet>, first: Int, now: Long, travel: Int): Long {
+    if (first < 0) return now
+    val exit = data[first].ms + travel
+    for (i in first until minOf(data.size, first + 200)) {
+        if (data[i].ms > now) return minOf(exit,data[i].ms)
+    }
+    return exit
 }
 
 internal data class VideoTime(val range: IntRange, val millis: Long)

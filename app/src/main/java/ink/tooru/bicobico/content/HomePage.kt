@@ -27,7 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -41,6 +43,10 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import ink.tooru.bicobico.data.*
 import kotlinx.coroutines.CancellationException
 
@@ -166,35 +172,47 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     // item. The built-in selected fill is opaque and has no per-item color override.
     fun Modifier.navSelection(active: Boolean) = semantics { selected = active }
         .background(if (active) navColor else Color.Transparent,CircleShape)
+    val tabs = remember { Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT } }
+    val density = LocalDensity.current
+    var tabWidth by remember(density) { mutableStateOf(64.dp) }
     TabBar {
         item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
-            modifier = Modifier.width(60.dp).navSelection(searching),
+            modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
+                .width(60.dp).navSelection(searching),
             mainContent = {
                 Box(Modifier.size(46.dp),
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_search),"搜索",Modifier.size(25.dp),tint = primary)
                 }
             })
-        Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT }.forEach { tab ->
+        tabs.forEach { tab ->
             val selected = !searching && channel == tab
             item(selected = false, modifier = Modifier.navSelection(selected), onClick = {
                 if (selected) control.reselect() else { navigation.search = null; channel = tab }
             }, mainContent = { Text(tab.label,fontSize = 20.sp,color = primary) })
         }
-        item(selected = false,onClick = {
-            if (channel == Channel.MINE && !searching) control.reselect()
-            else { navigation.search = null; channel = Channel.MINE }
-        },modifier = Modifier.width(60.dp).navSelection(!searching && channel == Channel.MINE),mainContent = {
-            Box(Modifier.size(46.dp).background(primary.copy(.09f),CircleShape),contentAlignment = Alignment.Center) {
+    }
+    // SDK 6.3.4 gives all tabs equal widths, with 4dp gaps and two 4dp padding layers.
+    val barWidth = tabWidth * (tabs.size + 1) + 4.dp * tabs.size + 16.dp
+    val mine = !searching && channel == Channel.MINE
+    Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
+        offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
+        enableMaterialBackground = true, cornerRadius = 32.dp) {
+        Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
+            Box(Modifier.size(56.dp).choiceTarget(mine,CircleShape) {
+                if (mine) control.reselect()
+                else { navigation.search = null; channel = Channel.MINE }
+            },contentAlignment = Alignment.Center) {
                 val user = account.user
-                if (user == null) Icon(painterResource(R.drawable.ic_person_fill),"我的",Modifier.size(24.dp),tint = primary)
-                else AsyncImage(user.face,"我的",Modifier.fillMaxSize().clip(CircleShape),contentScale = ContentScale.Crop)
-                if (account.showBadge && account.unreadCount > 0)
-                    Text(if (account.unreadCount>99) "99+" else account.unreadCount.toString(),
-                        color = Color.White,fontSize = 13.sp,modifier = Modifier.align(Alignment.TopEnd)
-                            .background(PicoTheme.colorScheme.error,CircleShape).padding(6.dp,2.dp))
+                if (user == null) Icon(painterResource(R.drawable.ic_person_fill),"我的",Modifier.size(28.dp),tint = primary)
+                else AsyncImage(user.face,"我的",Modifier.size(46.dp).clip(CircleShape),contentScale = ContentScale.Crop)
             }
-        })
+            if (account.showBadge && account.unreadCount > 0)
+                Text(if (account.unreadCount>99) "99+" else account.unreadCount.toString(),
+                    color = Color.White,fontSize = 13.sp,modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(top = 6.dp,end = 5.dp).background(PicoTheme.colorScheme.error,CircleShape)
+                        .padding(6.dp,2.dp))
+        }
     }
     Box(Modifier.fillMaxSize()) {
         if (search != null) key(account.revision,search) {

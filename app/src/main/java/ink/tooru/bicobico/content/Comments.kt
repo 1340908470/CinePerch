@@ -32,7 +32,7 @@ import com.pico.spatial.ui.foundation.layout.zOffset
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.tween as hoverTween
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -446,19 +446,17 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
                          opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean) {
     val liveBatch = remember(chat) {
-        chat.map { item -> Bullet(item.arrival,item.message.take(70)) }
+        chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence) }
     }
     val data = if (player.live) liveBatch else bullets
     if (data.isEmpty() || opacity <= 0f) return
-    var frame by remember { mutableLongStateOf(0) }
-    val sync = if (player.live) 0L else player.position
-    val anchor = remember(sync, player.playing) { android.os.SystemClock.uptimeMillis() }
     val density = LocalDensity.current
     val px = with(density) { font.sp.toPx() }
     val widths = remember(player,px) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px; isFakeBoldText = true }
+        val padding = with(density) { 10.dp.toPx() }
         object : android.util.LruCache<String,Float>(512) {
-            override fun create(key: String) = paint.measureText(key) + 16f
+            override fun create(key: String) = paint.measureText(key) + padding
         }
     }
     var liveClock by remember(player) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -470,59 +468,75 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
             } while (liveClock <= data.last().ms + travel)
         }
     }
-    val clock = if (player.live) liveClock else sync
+    val sync = if (player.live) liveClock else player.position
+    val playing = player.playing
+    val revision = player.seekRevision
+    var frame by remember(player,revision,playing) { mutableLongStateOf(sync) }
+    var clock by remember(player,revision,playing) { mutableLongStateOf(sync) }
+    val first = firstVisibleBullet(data,clock,travel)
+    val active = first >= 0 || (sync > clock && firstVisibleBullet(data,sync,travel) >= 0)
+    val nextChange by rememberUpdatedState(nextBulletChange(data,first,clock,travel))
+    LaunchedEffect(player,revision,playing,active) {
+        if (!playing || !active) return@LaunchedEffect
+        val timer = BulletClock(sync,android.os.SystemClock.uptimeMillis())
+        while (true) {
+            withFrameMillis { time ->
+                frame = if (player.live) android.os.SystemClock.elapsedRealtime()
+                    else timer.advance(time,player.position,player.speed)
+                if (frame >= nextChange || frame < clock) clock = frame
+            }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().zOffset { 12.dp.toPx() }.clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
         val lineHeight = px * 1.42f
         val lanes = lines.coerceIn(1,(constraints.maxHeight*.65f/lineHeight).toInt().coerceAtLeast(1))
-        val first = firstVisibleBullet(data,clock,travel)
         if (first < 0) return@BoxWithConstraints
-        if (player.playing) LaunchedEffect(player,windowFocused) {
-            while (true) {
-                withFrameMillis { frame = it }
-                if (!windowFocused) kotlinx.coroutines.delay(32)
-            }
-        }
-        val right = FloatArray(lanes)
+        val previous = arrayOfNulls<Bullet>(lanes)
+        val laneWidths = FloatArray(lanes)
         for (i in first until minOf(data.size,first+200)) {
             val b = data[i]
             if (b.ms > clock) break
-            val lane = if (player.live) (chat[i].chatSequence % lanes).toInt() else ((b.rowKey and 0xffffffffL) % lanes).toInt()
             val overlay = b.text.take(OVERLAY_LENGTH)
             val measured = widths.get(overlay)
-            val x = width - (width+measured) * ((clock-b.ms)/travel.toFloat())
-            if (right[lane] != 0f && x < right[lane]) continue
-            right[lane] = x + measured + px
-            key(if (player.live) chat[i].chatSequence else b.rowKey,b) {
-                val duration = if (player.live || !player.ready) 0L else player.duration
-                val times = remember(b.text,duration) { overlayTimes(b.text,duration) }
-                val modifier = Modifier.offset {
-                        val now = if (player.live) { frame; android.os.SystemClock.elapsedRealtime() }
-                            else sync + if (player.playing) ((frame - anchor).coerceIn(0,if (windowFocused) 300L else 540L)*player.speed).toLong() else 0
-                        IntOffset((width - (width+measured)*((now-b.ms)/travel.toFloat())).toInt(),(lane*lineHeight+6).toInt())
-                    }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
-                        .padding(horizontal = 5.dp)
-                if (times.isEmpty()) {
-                    Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                        modifier = modifier)
-                } else {
-                    Row(modifier.wrapContentWidth(Alignment.Start,unbounded = true)) {
-                        @Composable fun segment(text: String, time: VideoTime? = null) {
-                            if (text.isEmpty()) return
-                            val target = if (time == null) Modifier else Modifier
-                                .semantics { contentDescription = "弹幕跳转到 $text" }
-                                .target { if (time.millis <= player.duration) player.seek(time.millis) }
-                            Text(text,modifier = target, color = (if (time == null) Color.White else Color(0xFF80CCFF)).copy(alpha = opacity),
-                                fontSize = font.sp,fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+            key(b,revision) {
+                // Keep each admission decision until exit, even as earlier messages expire.
+                val lane = remember(width,lanes,px,travel) {
+                    bulletLane(b,measured,width,px,travel,previous,laneWidths)
+                }
+                if (lane >= 0) {
+                    previous[lane] = b
+                    laneWidths[lane] = measured
+                    val duration = if (player.live || !player.ready) 0L else player.duration
+                    val times = remember(b.text,duration) { overlayTimes(b.text,duration) }
+                    val modifier = Modifier.wrapContentWidth(Alignment.Start,unbounded = true)
+                        .graphicsLayer {
+                            translationX = width - (width + size.width) * ((frame - b.ms) / travel.toFloat())
+                            translationY = lane * lineHeight + 6f
+                        }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
+                            .padding(horizontal = 5.dp)
+                    if (times.isEmpty()) {
+                        Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                            modifier = modifier)
+                    } else {
+                        Row(modifier) {
+                            @Composable fun segment(text: String, time: VideoTime? = null) {
+                                if (text.isEmpty()) return
+                                val target = if (time == null) Modifier else Modifier
+                                    .semantics { contentDescription = "弹幕跳转到 $text" }
+                                    .target { if (time.millis <= player.duration) player.seek(time.millis) }
+                                Text(text,modifier = target, color = (if (time == null) Color.White else Color(0xFF80CCFF)).copy(alpha = opacity),
+                                    fontSize = font.sp,fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+                            }
+                            var start = 0
+                            times.forEach { time ->
+                                segment(overlay.substring(start,time.range.first))
+                                segment(overlay.substring(time.range),time)
+                                start = time.range.last + 1
+                            }
+                            segment(overlay.substring(start))
                         }
-                        var start = 0
-                        times.forEach { time ->
-                            segment(overlay.substring(start,time.range.first))
-                            segment(overlay.substring(time.range),time)
-                            start = time.range.last + 1
-                        }
-                        segment(overlay.substring(start))
                     }
                 }
             }

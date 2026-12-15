@@ -5,6 +5,49 @@ import org.junit.Test
 import ink.tooru.bicobico.data.Bullet
 
 class VideoTimeTest {
+    @Test fun updateMembershipOnlyOnEntryOrFullExit() {
+        val data = listOf(100L,100L,110L,500L).map { Bullet(it,"test") }
+        assertEquals(110L,nextBulletChange(data,0,100,50))
+        assertEquals(150L,nextBulletChange(data,0,110,50))
+        assertEquals(160L,nextBulletChange(data,2,150,50))
+    }
+
+    @Test fun longerBulletCannotCatchUpAndDisappearMidFlight() {
+        // 1s behind a short message, the long one fits at entry but catches up by 3s.
+        val first = Bullet(0,"first")
+        fun lane(start: Long, leader: Float, next: Float) =
+            bulletLane(Bullet(start,"next"),next,1000f,20f,7500,arrayOf(first),floatArrayOf(leader))
+        assertEquals(-1,lane(1000,80f,600f))
+        assertEquals(-1,lane(1000,600f,80f))
+        assertEquals(0,lane(3000,80f,600f))
+        assertEquals(0,lane(1000,80f,80f))
+        assertEquals(1,bulletLane(Bullet(1000,"next"),600f,1000f,20f,7500,
+            arrayOf(first,null),floatArrayOf(80f,0f)))
+    }
+
+    @Test fun pollingJitterDoesNotJumpOrReverseScrolling() {
+        val timer = BulletClock(0,0)
+        var last = 0L
+        for (t in 16L..960L step 16L) {
+            val sample = when {
+                t >= 720 -> 720L
+                t >= 480 -> 510L
+                t >= 240 -> 210L
+                else -> 0L
+            }
+            val now = timer.advance(t,sample,1f)
+            assertTrue(now - last in 14L..18L)
+            last = now
+        }
+    }
+
+    @Test fun clockTracksSpeedAndStopsWhenSamplesStall() {
+        val timer = BulletClock(5000,100)
+        assertEquals(5960L,timer.advance(580,5000,2f))
+        assertEquals(6200L,timer.advance(800,5000,2f))
+        assertEquals(6200L,timer.advance(1400,5000,2f))
+        assertEquals(6200L,timer.advance(1416,5100,2f))
+    }
     @Test fun frameLoopSleepsInGapsAndRestartsOnSeek() {
         val batch = listOf(100L,100L,110L,500L).map { Bullet(it,"弹幕") }
         assertEquals(-1,firstVisibleBullet(emptyList(),100,50))
