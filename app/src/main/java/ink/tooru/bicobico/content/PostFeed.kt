@@ -25,6 +25,7 @@ import coil.request.ImageRequest
 import coil.size.Scale
 import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
@@ -228,9 +229,9 @@ private fun PostDetail(account: Account, post: Post, open: (Clip) -> Unit, origi
                     color = primary,fontSize = 19.sp,fontWeight = FontWeight.Bold)
             }
             when {
-                root != null -> key(root.id) { ReplyList(current.commentId,replies.repliesFor(root),root,current.commentType) }
+                root != null -> key(root.id) { ReplyList(current.commentId,replies.repliesFor(root),root,current.commentType,post = current) }
                 current.commentId > 0 && current.commentType > 0 ->
-                    ReplyList(current.commentId,replies,null,current.commentType)
+                    ReplyList(current.commentId,replies,null,current.commentType,post = current)
                 else -> Notice("此动态暂无可用评论区") { request++ }
             }
         }
@@ -331,9 +332,22 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
 
 @Composable
 private fun PostFooter(post: Post) {
-    val values = listOf(Triple(R.drawable.ic_share, "转发", post.shares),
-        Triple(R.drawable.ic_message, "评论", post.comments), Triple(R.drawable.ic_thumb_up, "点赞", post.likes))
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    var sharing by remember(post.id) { mutableStateOf(false) }
+    val values = listOf(Triple(R.drawable.ic_message, "评论", post.comments),
+        Triple(R.drawable.ic_thumb_up, "点赞", post.likes))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Row(Modifier.heightIn(min = 40.dp).semantics { contentDescription = "生成分享卡" }
+                .target { sharing = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(painterResource(R.drawable.ic_share),null,Modifier.size(20.dp),tint = secondary)
+                Text(post.shares?.let(::countLabel) ?: "分享",color = secondary,fontSize = 16.sp)
+            }
+            if (sharing) Menu(positionProvider = panelMenuPosition(),onDismissRequest = { sharing = false }) {
+                MenuCardPreview(post.cardClip,post) { sharing = false }
+            }
+        }
         values.forEach { (icon, name, count) ->
             if (count != null) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {

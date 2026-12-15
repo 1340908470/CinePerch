@@ -29,7 +29,17 @@ internal fun historicalChat(row: JSONObject): Comment? {
     val name = base?.str("name").orEmpty().ifBlank { row.str("nickname") }
     val mid = user?.optLong("uid") ?: row.optLong("uid")
     val key = row.str("id_str").ifBlank { "${row.str("timeline")}:$mid:$name:$text" }
-    return Comment(name,text,mid = mid,avatar = base?.str("face").orEmpty().secureUrl(),chatKey = key)
+    return Comment(name,text,mid = mid,avatar = base?.str("face").orEmpty().secureUrl(),chatKey = key,
+        emotes = liveEmotes(text,row.optJSONObject("emoticon"),row) + messageEmotes(row))
+}
+
+private fun liveEmotes(text: String, single: JSONObject?, extra: JSONObject?) = buildMap {
+    val icons = extra?.optJSONObject("emots")
+    icons?.keys()?.forEach { key ->
+        val url = icons.optJSONObject(key)?.str("url").orEmpty().secureUrl()
+        if (key.isNotBlank() && url.isNotBlank() && key in text) put(key,url)
+    }
+    single?.str("url")?.secureUrl()?.takeIf { it.isNotBlank() }?.let { put(text,it) }
 }
 
 internal fun liveMessage(json: JSONObject): Comment? {
@@ -45,13 +55,7 @@ internal fun liveMessage(json: JSONObject): Comment? {
     val text = info.optString(1).takeIf { it.isNotBlank() } ?: return null
     val extra = details?.str("extra")?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
     val id = extra?.str("id_str").orEmpty().ifBlank { "${meta?.optLong(4)}:$mid:$name:$text" }
-    val emotes = buildMap {
-        val icons = extra?.optJSONObject("emots")
-        icons?.keys()?.forEach { key ->
-            icons.optJSONObject(key)?.str("url")?.takeIf { it.isNotBlank() }?.let { put(key,it.secureUrl()) }
-        }
-        meta?.optJSONObject(13)?.str("url")?.takeIf { it.isNotBlank() }?.let { put(text,it.secureUrl()) }
-    }
+    val emotes = liveEmotes(text,meta?.optJSONObject(13),extra)
     return Comment(name,text,mid = mid,avatar = base?.str("face").orEmpty().secureUrl(),chatKey = id,emotes = emotes)
 }
 

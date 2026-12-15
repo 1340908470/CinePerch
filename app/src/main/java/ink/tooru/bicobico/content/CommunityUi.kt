@@ -75,6 +75,11 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) {
+        MenuCardPreview(post?.cardClip ?: requireNotNull(clip),post) { sharing = false }
+        return
+    }
     fun runAction(success: String, complete: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -110,6 +115,10 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
             }
             else -> {
                 if (status.isNotEmpty()) Text(status, color = pink, fontSize = 16.sp)
+                if (post != null || !clip?.cardId.isNullOrBlank()) {
+                    val kind = if (post != null && !post.submission) "动态" else clip?.cardKind ?: "投稿"
+                    option("${kind}分享卡") { sharing = true }
+                }
                 if (account.user != null && account.syncProgress && clip?.canUploadHistory() == true &&
                     !submitted) {
                     option("同步这条到 B 站") { confirm = "同步" }

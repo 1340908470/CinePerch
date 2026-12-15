@@ -5,11 +5,20 @@ import androidx.compose.runtime.*
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 
 // Owned by the video, so closing the panel or switching decoder doesn't lose the reader's place.
-internal class BulletArchive {
+internal class BulletArchive(private val catalog: Map<String,String> = emptyMap()) {
+    private fun resolve(b: Bullet) = if ('[' !in b.text) b else
+        b.copy(emotes = bulletEmotes(b.text,catalog,b.emotes))
+
+    private suspend fun resolveSegment(bullets: List<Bullet>) = withContext(Dispatchers.Default) {
+        bullets.map(::resolve)
+    }
+
     val list = LazyListState()
     var browsing by mutableStateOf(false)
     var expanded by mutableStateOf(false)
@@ -28,7 +37,7 @@ internal class BulletArchive {
 
     fun add(posted: Bullet) {
         val at = currentBullet(items,posted.ms) + 1
-        items = items.toMutableList().apply { add(at,posted.copy(rowKey = localKey--)) }
+        items = items.toMutableList().apply { add(at,resolve(posted).copy(rowKey = localKey--)) }
     }
 
     fun retryMissing() {
@@ -40,7 +49,7 @@ internal class BulletArchive {
         for (part in pendingSegments(current,count,full,segments)) {
             if (failed || !stillCurrent()) break
             try {
-                val incoming = Bili.bullets(cid,part)
+                val incoming = resolveSegment(Bili.bullets(cid,part))
                 if (fallback) {
                     items = items.filter { it.rowKey < 0 }
                     fallback = false
@@ -56,7 +65,8 @@ internal class BulletArchive {
                 if (segments.isEmpty() && !triedXml && e !is ServiceError) {
                     triedXml = true
                     try {
-                        items = mergeBullets(items,0,Bili.xmlBullets(cid))
+                        val xml = resolveSegment(Bili.xmlBullets(cid))
+                        items = mergeBullets(items,0,xml)
                         fallback = true
                     } catch (failure: Exception) { failure.readable() }
                 }
@@ -69,8 +79,9 @@ internal class BulletArchive {
 }
 
 @Composable
-internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long): Pair<BulletArchive,Long> {
-    val archive = remember(clip.cid) { BulletArchive() }
+internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long,
+                                   catalog: Map<String,String>): Pair<BulletArchive,Long> {
+    val archive = remember(clip.cid,catalog) { BulletArchive(catalog) }
     val position = player?.takeIf { it.ready }?.position ?: start
     val duration = player?.duration?.takeIf { it > 0 } ?: (clip.duration * 1000L)
     val count = bulletSegmentCount(if (duration > 0) duration else position + 1)

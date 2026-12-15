@@ -68,6 +68,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     var alpha by opts.alpha
     var size by opts.font
     var rows by opts.lines
+    val emoteCatalog = remember {
+        context.resources.openRawResource(R.raw.bili_emotes).bufferedReader().useLines(::readBulletEmotes)
+    }
     var chat by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var chatRequest by remember { mutableIntStateOf(0) }
     var roomError by remember { mutableStateOf<String?>(null) }
@@ -140,7 +143,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         var retries = 0
         var logged = false
         fun addChat(messages: List<Comment>) {
-            chat = mergeChat(chat,messages,android.os.SystemClock.elapsedRealtime())
+            val resolved = messages.map { it.copy(emotes = bulletEmotes(it.message,emoteCatalog,it.emotes)) }
+            chat = mergeChat(chat,resolved,android.os.SystemClock.elapsedRealtime())
         }
         suspend fun history() {
             try { addChat(Bili.liveChat(room)) } catch (e: Exception) { e.readable() }
@@ -202,7 +206,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         opts.save()
     }
     DisposableEffect(opts) { onDispose { opts.save() } }
-    val (archive,segmentCount) = rememberBulletArchive(clip,session,start)
+    val (archive,segmentCount) = rememberBulletArchive(clip,session,start,emoteCatalog)
     val bullets = archive.items
     val bulletError = archive.failed
     val progress = remember(session) { ProgressClock() }

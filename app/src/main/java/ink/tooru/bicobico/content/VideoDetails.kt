@@ -60,7 +60,7 @@ internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, p
     )
     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = secondary, fontSize = 16.sp)
     if (data != null && data.published > 0) Text(publishedAt(data.published), color = secondary, fontSize = 16.sp)
-    if (clip.live || clip.aid > 0) VideoActionBar(clip,data,actions)
+    if (clip.cardId.isNotEmpty()) VideoActionBar(clip,data,actions)
     var tags by remember(clip.bvid) { mutableStateOf(emptyList<String>()) }
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }

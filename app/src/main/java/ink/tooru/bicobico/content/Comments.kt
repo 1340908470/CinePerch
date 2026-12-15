@@ -1,6 +1,7 @@
 package ink.tooru.bicobico.content
 
 import android.graphics.Paint
+import coil.compose.SubcomposeAsyncImage
 import com.pico.spatial.ui.design.TextField
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
@@ -198,7 +199,7 @@ internal fun PanelTab(label: String, selected: Boolean, modifier: Modifier, sele
 @Composable
 internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 1,
                        onRefresh: () -> Unit = {}, player: Playback? = null, clip: Clip? = null,
-                       sortChanged: (Boolean) -> Unit = {}) = with(state) {
+                       post: Post? = null, sortChanged: (Boolean) -> Unit = {}) = with(state) {
     val account = LocalAccount.current
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
@@ -238,12 +239,12 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         finally { loading = false }
     }
     var sharing by remember(aid) { mutableStateOf<Comment?>(null) }
-    val onShare: ((Comment) -> Unit)? = if (clip == null) null else { comment ->
+    val onShare: ((Comment) -> Unit)? = if (clip == null && post == null) null else { comment ->
         sharing = comment.copy(likes = likes.rating(comment).count)
     }
     val selected = sharing
-    if (selected != null && clip != null) {
-        ShareCardPreview(clip, selected) { sharing = null }
+    if (selected != null) {
+        ShareCardPreview(clip ?: requireNotNull(post).cardClip, selected, post) { sharing = null }
         return@with
     }
     Column(Modifier.fillMaxSize()) {
@@ -449,17 +450,18 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
                          opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean) {
     val liveBatch = remember(chat) {
-        chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence) }
+        chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence,item.emotes) }
     }
     val data = if (player.live) liveBatch else bullets
     if (data.isEmpty() || opacity <= 0f) return
     val density = LocalDensity.current
     val px = with(density) { font.sp.toPx() }
+    val emoteSize = with(density) { (px * 1.25f).toDp() }
+    val padding = with(density) { 10.dp.toPx() }
     val widths = remember(player,px) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px; isFakeBoldText = true }
-        val padding = with(density) { 10.dp.toPx() }
         object : android.util.LruCache<String,Float>(512) {
-            override fun create(key: String) = paint.measureText(key) + padding
+            override fun create(key: String) = paint.measureText(key)
         }
     }
     var liveClock by remember(player) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -501,8 +503,15 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
             val b = data[i]
             if (b.ms > clock) break
             val overlay = b.text.take(OVERLAY_LENGTH)
-            val measured = widths.get(overlay)
             key(b,revision) {
+                val duration = if (player.live || !player.ready) 0L else player.duration
+                val items = remember(b,duration) { overlayItems(b,duration) }
+                val measured = remember(overlay,items,px,padding) {
+                    var length = widths.get(overlay) + padding
+                    for (item in items) if (item.image != null)
+                        length += px * 1.25f - widths.get(overlay.substring(item.range))
+                    length
+                }
                 // Keep each admission decision until exit, even as earlier messages expire.
                 val lane = remember(width,lanes,px,travel) {
                     bulletLane(b,measured,width,px,travel,previous,laneWidths)
@@ -510,20 +519,18 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                 if (lane >= 0) {
                     previous[lane] = b
                     laneWidths[lane] = measured
-                    val duration = if (player.live || !player.ready) 0L else player.duration
-                    val times = remember(b.text,duration) { overlayTimes(b.text,duration) }
                     val modifier = Modifier.wrapContentWidth(Alignment.Start,unbounded = true)
                         .graphicsLayer {
                             translationX = width - (width + size.width) * ((frame - b.ms) / travel.toFloat())
                             translationY = lane * lineHeight + 6f
                         }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
                             .padding(horizontal = 5.dp)
-                    if (times.isEmpty()) {
+                    if (items.isEmpty()) {
                         Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                             modifier = modifier)
                     } else {
-                        Row(modifier) {
+                        Row(modifier,verticalAlignment = Alignment.CenterVertically) {
                             @Composable fun segment(text: String, time: VideoTime? = null) {
                                 if (text.isEmpty()) return
                                 val target = if (time == null) Modifier else Modifier
@@ -533,10 +540,16 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                                     fontSize = font.sp,fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
                             }
                             var start = 0
-                            times.forEach { time ->
-                                segment(overlay.substring(start,time.range.first))
-                                segment(overlay.substring(time.range),time)
-                                start = time.range.last + 1
+                            items.forEach { item ->
+                                segment(overlay.substring(start,item.range.first))
+                                val label = overlay.substring(item.range)
+                                if (item.image == null) segment(label,item.time)
+                                else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
+                                    alpha = opacity,error = {
+                                        Text(label,color = Color.White.copy(alpha = opacity),fontSize = (font*.44f).sp,
+                                            maxLines = 2,lineHeight = (font*.55f).sp)
+                                    })
+                                start = item.range.last + 1
                             }
                             segment(overlay.substring(start))
                         }

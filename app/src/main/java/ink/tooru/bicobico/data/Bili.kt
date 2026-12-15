@@ -69,6 +69,7 @@ object Bili {
                 if (j.optInt("live_status") != 1) throw ServiceError("主播暂未开播")
                 Detail(source.copy(room = j.optLong("room_id",source.room),mid = j.optLong("uid",source.mid),
                     title = j.str("title").ifBlank { source.title },views = j.optLong("online",source.views),
+                    cover = j.str("user_cover").secureUrl().ifBlank { j.str("keyframe").secureUrl() }.ifBlank { source.cover },
                     info = Html.fromHtml(j.str("description"), Html.FROM_HTML_MODE_COMPACT)
                     .toString().trim(), tag = j.str("area_name")),
                     info = VideoInfo(avatar = source.face,tags = j.str("tags").split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct()))

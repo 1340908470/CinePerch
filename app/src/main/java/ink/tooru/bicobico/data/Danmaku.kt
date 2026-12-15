@@ -1,5 +1,23 @@
 package ink.tooru.bicobico.data
 
+// Bilibili /x/emote/package?business=reply&ids=1,2,3. Only fetch images that are displayed.
+internal fun readBulletEmotes(lines: Sequence<String>): Map<String,String> = lines.associate {
+    it.substringBefore('\t') to "https://i0.hdslb.com/bfs/emote/${it.substringAfter('\t')}.png"
+}
+
+private val bracketEmote = Regex("""\[[^\[\]\r\n]+]""")
+
+internal fun bulletEmotes(text: String, catalog: Map<String,String>,
+                          supplied: Map<String,String> = emptyMap()): Map<String,String> {
+    if ('[' !in text) return supplied
+    return buildMap {
+        bracketEmote.findAll(text).forEach { match ->
+            catalog[match.value]?.let { put(match.value,it) }
+        }
+        putAll(supplied)
+    }
+}
+
 /** Wire types used by DmSegMobileReply and DanmakuElem. Unknown fields are skipped. */
 private class Wire(private val bytes: ByteArray, var offset: Int = 0, val limit: Int = bytes.size) {
     fun number(): Long {

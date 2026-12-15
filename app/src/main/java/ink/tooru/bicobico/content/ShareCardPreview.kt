@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import ink.tooru.bicobico.data.Clip
 import ink.tooru.bicobico.data.Comment
+import ink.tooru.bicobico.data.Post
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.OutputStream
@@ -64,16 +65,32 @@ internal fun Context.saveCard(bitmap: Bitmap): Uri {
 }
 
 @Composable
-internal fun ShareCardPreview(clip: Clip, comment: Comment? = null, close: () -> Unit) {
-    val kind = if (comment == null) "视频" else "评论"
+internal fun MenuCardPreview(clip: Clip, post: Post?, close: () -> Unit) {
+    ShareCardPreview(clip,post = post,close = close,
+        modifier = Modifier.width(350.dp).heightIn(max = 460.dp).padding(horizontal = 12.dp))
+}
+
+@Composable
+internal fun ShareCardPreview(clip: Clip, comment: Comment? = null, post: Post? = null,
+                              modifier: Modifier = Modifier.fillMaxSize(), close: () -> Unit) {
+    val kind = when {
+        comment != null -> "评论"
+        post != null && !post.submission -> "动态"
+        else -> clip.cardKind
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("正在生成${kind}卡片…") }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(clip,comment,post) {
+        bitmap = null
         try {
-            bitmap = if (comment == null) context.videoCard(clip) else context.commentCard(clip, comment)
+            bitmap = when {
+                comment != null -> context.commentCard(clip,comment,post)
+                post != null && !post.submission -> context.postCard(post)
+                else -> context.videoCard(clip)
+            }
             message = ""
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { message = "卡片生成失败，请返回重试" }
@@ -99,8 +116,8 @@ internal fun ShareCardPreview(clip: Clip, comment: Comment? = null, close: () ->
             } finally { busy = false }
         }
     }
-    Column(Modifier.fillMaxSize().padding(vertical = 10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+    Column(modifier.padding(vertical = 10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f,fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
             bitmap?.let {
                 Image(it.asImageBitmap(),"${kind}分享卡片",Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))
             }

@@ -146,7 +146,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                         }
                         Choice.SHARE -> {
                             val link = clip.page
-                            if (!clip.live) Action("视频分享卡",modifier = Modifier.fillMaxWidth()) {
+                            Action("${clip.cardKind}分享卡",modifier = Modifier.fillMaxWidth()) {
                                 menu = null
                                 state.previewCard = true
                             }
@@ -162,7 +162,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                     .putExtra(Intent.EXTRA_TEXT,clip.title+"\n"+link)
                                 try {
-                                    context.startActivity(Intent.createChooser(send,"分享视频")
+                                    context.startActivity(Intent.createChooser(send,"分享${clip.cardKind}")
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                 } catch (_: Exception) { state.message = "此设备暂不支持系统分享，请复制链接" }
                                 menu = null

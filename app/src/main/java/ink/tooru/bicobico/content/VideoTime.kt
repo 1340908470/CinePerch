@@ -72,6 +72,28 @@ internal data class VideoTime(val range: IntRange, val millis: Long)
 
 internal const val OVERLAY_LENGTH = 90
 
+internal data class OverlayItem(val range: IntRange, val image: String? = null, val time: VideoTime? = null)
+
+internal fun overlayItems(bullet: Bullet, duration: Long): List<OverlayItem> {
+    val times = overlayTimes(bullet.text,duration)
+    if (bullet.emotes.isEmpty()) return times.map { OverlayItem(it.range,time = it) }
+    val text = bullet.text.take(OVERLAY_LENGTH)
+    val items = mutableListOf<OverlayItem>()
+    val tokens = bullet.emotes.keys.filter(String::isNotEmpty).sortedByDescending { it.length }
+    var start = 0
+    while (start < text.length) {
+        val token = tokens.firstOrNull { text.startsWith(it,start) }
+        if (token == null) { start++; continue }
+        items += OverlayItem(start until start + token.length, image = bullet.emotes.getValue(token))
+        start += token.length
+    }
+    times.forEach { time ->
+        if (items.none { it.range.first <= time.range.last && it.range.last >= time.range.first })
+            items += OverlayItem(time.range,time = time)
+    }
+    return items.sortedBy { it.range.first }
+}
+
 // Parse before clipping so a truncated hour code cannot turn into a minute link.
 internal fun overlayTimes(text: String, durationMs: Long): List<VideoTime> =
     if (':' !in text && '：' !in text) emptyList()

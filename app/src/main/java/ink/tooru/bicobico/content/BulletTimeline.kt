@@ -119,7 +119,7 @@ internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Lo
                     .padding(10.dp,11.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(timeLabel(b.ms/1000),color = if (seekable) accent else secondary,fontSize = 14.sp)
-                    EmoteText(b.text,emptyMap(),16,22,player = player,textColor = if (active) pink else primary)
+                    EmoteText(b.text,b.emotes,16,22,player = player,textColor = if (active) pink else primary)
                 }
             }
         }

@@ -12,6 +12,7 @@ import coil.request.ImageRequest
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.Clip
 import ink.tooru.bicobico.data.Comment
+import ink.tooru.bicobico.data.Post
 import ink.tooru.bicobico.data.countLabel
 import ink.tooru.bicobico.data.timeLabel
 import kotlinx.coroutines.*
@@ -29,11 +30,26 @@ private suspend fun Context.loadCardImage(url: String, size: Int): Bitmap? {
     }
 }
 
-internal suspend fun Context.commentCard(clip: Clip, comment: Comment): Bitmap = withContext(Dispatchers.Default) {
-    val avatar = async { loadCardImage(comment.avatar, 160) }
+private suspend fun Context.cardAvatar(url: String): Bitmap =
+    loadCardImage(url,160) ?: BitmapFactory.decodeResource(resources,R.drawable.bili_default_avatar)
+
+internal suspend fun Context.commentCard(clip: Clip, comment: Comment, post: Post? = null): Bitmap = withContext(Dispatchers.Default) {
+    val avatar = async { cardAvatar(comment.avatar) }
     val cover = async { loadCardImage(clip.cover, 1080) }
     val pictures = comment.pictures.take(9).map { async { loadCardImage(it.url, 640) } }
-    drawCard(clip, comment, avatar.await(), cover.await(), pictures.awaitAll())
+    drawCard(clip, comment, avatar.await(), cover.await(), pictures.awaitAll(),post?.link ?: clip.cardLink)
+}
+
+internal suspend fun Context.postCard(post: Post): Bitmap = withContext(Dispatchers.Default) {
+    val avatar = async { cardAvatar(post.avatar) }
+    val source = post.original ?: post
+    val images = post.pictures.ifEmpty { source.pictures }
+    val pictures = images.take(9).map { async { loadCardImage(it.url,640) } }
+    val media = post.video ?: source.video
+    val cover = media?.let { loadCardImage(it.cover,1080) }
+    val body = Comment(post.author,post.cardText,likes = post.likes ?: 0,
+        count = post.comments?.toInt() ?: 0,timestamp = post.timestamp)
+    drawCard(media,body,avatar.await(),cover,pictures.awaitAll(),post.link)
 }
 
 private fun text(size: Int, color: Int = INK, bold: Boolean = false) =
@@ -57,12 +73,9 @@ private fun Canvas.label(value: String, x: Int, y: Int, style: TextPaint, width:
     return x + style.measureText(line)
 }
 
-private fun Context.cardFrame(clip: Clip, bottom: Int): Bitmap {
-    val link = when {
-        clip.episode > 0 || clip.bvid.isNotBlank() -> clip.page
-        clip.aid > 0 -> "https://www.bilibili.com/video/av${clip.aid}"
-        else -> null
-    }
+private val Clip.cardLink get() = page.takeIf { cardId.isNotBlank() }
+
+private fun Context.cardFrame(link: String?, bottom: Int): Bitmap {
     val footerHeight = if (link == null) 204 else 248
     val bitmap = Bitmap.createBitmap(1080, bottom + footerHeight, Bitmap.Config.ARGB_8888)
     with(Canvas(bitmap)) {
@@ -80,7 +93,7 @@ private fun Context.cardFrame(clip: Clip, bottom: Int): Bitmap {
 }
 
 internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatchers.Default) {
-    val face = async { loadCardImage(clip.face,160) }
+    val face = async { cardAvatar(clip.face) }
     val cover = loadCardImage(clip.cover,1080)
     val title = clip.title.trim()
     val layout = StaticLayout.Builder.obtain(title,0,title.length,text(56,bold = true),958)
@@ -88,7 +101,7 @@ internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatc
         .setEllipsize(TextUtils.TruncateAt.END).build()
     val row = 650 + layout.height + 86
     val bottom = row + 98
-    val bitmap = cardFrame(clip,bottom)
+    val bitmap = cardFrame(clip.cardLink,bottom)
     val avatar = face.await()
     with(Canvas(bitmap)) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -108,10 +121,17 @@ internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatc
             }
             x = label(countLabel(value),x+54,563,stats).toInt()+40
         }
-        if (clip.views > 0) stat(R.drawable.ic_player_play,clip.views)
-        clip.danmaku?.let { stat(R.drawable.ic_danmaku_on,it) }
-        if (clip.duration > 0) drawText(timeLabel(clip.duration),990f,563f,
-            stats.apply { textAlign = Paint.Align.RIGHT })
+        if (clip.live) {
+            label(listOf("直播间",clip.tag).filter(String::isNotBlank).joinToString(" · "),90,563,stats,550)
+            val audience = clip.audience.takeIf { it.isNotBlank() }?.let { "$it 人看过" }
+                ?: if (clip.views > 0) "${countLabel(clip.views)} 人气" else ""
+            drawText(audience,990f,563f,stats.apply { textAlign = Paint.Align.RIGHT })
+        } else {
+            if (clip.views > 0) stat(R.drawable.ic_player_play,clip.views)
+            clip.danmaku?.let { stat(R.drawable.ic_danmaku_on,it) }
+            if (clip.duration > 0) drawText(timeLabel(clip.duration),990f,563f,
+                stats.apply { textAlign = Paint.Align.RIGHT })
+        }
 
         paint.shader = null
         withSave {
@@ -123,27 +143,17 @@ internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatc
             drawRect(max(layout.getLineLeft(last),end-280f),baseline-7,end,baseline+11,paint)
             layout.draw(this)
         }
-        val id = clip.bvid.ifBlank { when {
-            clip.episode > 0 -> "EP${clip.episode}"
-            clip.aid > 0 -> "av${clip.aid}"
-            else -> ""
-        } }
+        val id = clip.cardId
         val idPaint = text(29,0xff8a899a.toInt()).apply { textAlign = Paint.Align.RIGHT }
         drawText(id,1010f,row+10f,idPaint)
         if (clip.author.isNotBlank()) {
-            if (avatar != null) crop(avatar,RectF(70f,row-46f,162f,row+46f),46f)
-            else {
-                paint.color = 0xffffdaea.toInt()
-                drawCircle(116f,row.toFloat(),46f,paint)
-                drawText(clip.author.substring(0,clip.author.offsetByCodePoints(0,1)),116f,row+14f,
-                    text(40).apply { textAlign = Paint.Align.CENTER })
-            }
+            crop(avatar,RectF(70f,row-46f,162f,row+46f),46f)
             paint.color = 0xfff5528a.toInt()
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
             drawRoundRect(185f,row-17f,241f,row+17f,8f,8f,paint)
-            label("UP",193,row+10,text(26,paint.color,true))
-            label(clip.author,260,row+14,text(38,bold = true),720-idPaint.measureText(id).toInt())
+            label(if (clip.live) "主播" else "UP",193,row+10,text(if (clip.live) 20 else 26,paint.color,true))
+            label(clip.author,260,row+14,text(38,bold = true),(720-idPaint.measureText(id).toInt()).coerceAtLeast(0))
         }
         paint.color = 0xffecebf2.toInt()
         paint.strokeWidth = 2f
@@ -152,7 +162,8 @@ internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatc
     bitmap
 }
 
-private fun Context.drawCard(clip: Clip, c: Comment, avatar: Bitmap?, cover: Bitmap?, pictures: List<Bitmap?>): Bitmap {
+private fun Context.drawCard(clip: Clip?, c: Comment, avatar: Bitmap, cover: Bitmap?, pictures: List<Bitmap?>,
+                             link: String?): Bitmap {
     val message = c.message.trim()
     val body = StaticLayout.Builder.obtain(message, 0, message.length, text(56, bold = true), 930)
         .setIncludePad(false).setLineSpacing(18f, 1f).setMaxLines(32)
@@ -162,17 +173,11 @@ private fun Context.drawCard(clip: Clip, c: Comment, avatar: Bitmap?, cover: Bit
     val tile = if (columns == 1) 440 else 942 / columns - 12
     val stats = pictureTop + ((pictures.size + columns - 1) / columns) * (tile + 12) + 50
     val top = stats + 62
-    val bottom = top + 454
-    val bitmap = cardFrame(clip,bottom)
+    val bottom = if (clip == null) top else top + 454
+    val bitmap = cardFrame(link,bottom)
     with(Canvas(bitmap)) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (avatar != null) crop(avatar, RectF(74f,74f,204f,204f),65f)
-        else {
-            paint.color = 0xffffdaea.toInt()
-            drawCircle(139f,139f,65f,paint)
-            val first = c.author.codePoints().limit(1).toArray()
-            drawText(String(first,0,first.size),139f,158f,text(54).apply { textAlign = Paint.Align.CENTER })
-        }
+        crop(avatar, RectF(74f,74f,204f,204f),65f)
         val date = publishedAt(c.timestamp).replaceFirst("-", "年").replaceFirst("-", "月").replaceFirst(" ", "日 ")
         val y = if (date.isEmpty()) 155 else 130
         val end = label(c.author, 235, y, text(44, bold = true), 495)
@@ -217,6 +222,7 @@ private fun Context.drawCard(clip: Clip, c: Comment, avatar: Bitmap?, cover: Bit
         }
         stat(R.drawable.ic_thumb_up,75,c.likes)
         stat(R.drawable.ic_message,310,c.count.toLong())
+        if (clip == null) return bitmap
         val rect = RectF(54f,top.toFloat(),1026f,bottom.toFloat())
         paint.color = 0xff756592.toInt()
         drawRoundRect(rect,42f,42f,paint)
@@ -228,12 +234,7 @@ private fun Context.drawCard(clip: Clip, c: Comment, avatar: Bitmap?, cover: Bit
         val duration = if (clip.duration > 0) "▶  "+timeLabel(clip.duration) else ""
         val meta = text(32,Color.WHITE)
         val right = if (duration.isEmpty()) 978 else 948 - meta.measureText(duration).toInt()
-        val id = when {
-            clip.bvid.isNotBlank() -> clip.bvid
-            clip.episode > 0 -> "EP${clip.episode}"
-            clip.aid > 0 -> "av${clip.aid}"
-            else -> ""
-        }
+        val id = clip.cardId
         val idLabel = if (clip.author.isBlank() || id.isEmpty()) id else "  ·  $id"
         val idStyle = text(27,0xb8ffffff.toInt())
         var idX = 98

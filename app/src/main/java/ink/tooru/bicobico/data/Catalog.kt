@@ -28,6 +28,8 @@ data class Clip(
     val page get() = when {
         live -> "https://live.bilibili.com/$room"
         episode > 0 -> "https://www.bilibili.com/bangumi/play/ep$episode"
+        season > 0 -> "https://www.bilibili.com/bangumi/play/ss$season"
+        bvid.isBlank() && aid > 0 -> "https://www.bilibili.com/video/av$aid"
         else -> "https://www.bilibili.com/video/$bvid"
     }
 }
@@ -187,7 +189,8 @@ internal fun danmakuFields(clip: Clip, message: String, progress: Long, now: Lon
         "progress" to progress.coerceAtLeast(0).toString(),"rnd" to (now*1000L).toString())
 }
 
-data class Bullet(val ms: Long, val text: String, val rowKey: Long = 0L)
+data class Bullet(val ms: Long, val text: String, val rowKey: Long = 0L,
+                  val emotes: Map<String,String> = emptyMap())
 data class Detail(val clip: Clip, val parts: List<Clip> = emptyList(), val info: VideoInfo = VideoInfo(), val playlist: CreatorPlaylist? = null)
 data class Stream(val url: String, val quality: Int, val options: List<Int>, val length: Long,
     val audio: String? = null, val width: Int = 0, val height: Int = 0, val labels: Map<Int,String> = emptyMap(),
