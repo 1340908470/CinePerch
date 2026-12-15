@@ -303,7 +303,7 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         Column(Modifier.weight(1f).padding(horizontal = 8.dp,vertical = 5.dp)) {
             Text(quote.author,Modifier.author(quote.mid),color = accent,fontSize = 14.sp,maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
-            EmoteText(quote.message.ifBlank { "[图片]" },quote.emotes,14,19,2,mentions = quote.mentions,player = player)
+            EmoteText(quote.message.ifBlank { "[图片]" },quote.emotes,14,19,2,mentions = quote.mentions,player = player,linkTitles = quote.linkTitles)
         }
         Tool(R.drawable.ic_cross,"取消引用",!sending) { target = null }
     }
@@ -400,7 +400,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
             }
             val meta = listOfNotNull(publishedAt(comment.timestamp, true),comment.location).filter { it.isNotBlank() }
             if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = secondary, fontSize = 14.sp)
-            if (comment.message.isNotBlank()) EmoteText(comment.message,comment.emotes,16,23,mentions = comment.mentions,player = player)
+            if (comment.message.isNotBlank()) EmoteText(comment.message,comment.emotes,16,23,mentions = comment.mentions,player = player,linkTitles = comment.linkTitles)
             if (comment.pictures.isNotEmpty()) Pictures(comment.pictures,detail = false,comment = true)
             if (comment.id > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (respond != null) Tool(R.drawable.ic_message, "回复评论", click = respond)
@@ -430,7 +430,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     comment.preview.take(2).forEach { child ->
                         EmoteText(child.message,child.emotes,15,21,3,author = child.author,
-                            authorId = child.mid,mentions = child.mentions,player = player)
+                            authorId = child.mid,mentions = child.mentions,player = player,linkTitles = child.linkTitles)
                         if (child.pictures.isNotEmpty())
                             Pictures(child.pictures,detail = false,comment = true,preview = true)
                     }

@@ -70,7 +70,7 @@ internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, p
         try { tags = Bili.tags(clip.bvid) }
         catch (e: Exception) { e.readable(); failed = true }
     }
-    if (clip.info.isNotBlank()) EmoteText(clip.info,emptyMap(),17,25,player = player)
+    if (clip.info.isNotBlank()) EmoteText(clip.info,emptyMap(),17,25,player = player,linkTitles = clip.linkTitles)
     val category = clip.tag.takeIf { clip.season == 0L }.orEmpty()
     val allTags = (data?.tags.orEmpty() + tags + category)
         .map(::tagKeyword).filter { it.isNotEmpty() }.distinct()

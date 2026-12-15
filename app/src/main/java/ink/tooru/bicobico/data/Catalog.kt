@@ -15,7 +15,8 @@ data class Clip(
     val mid: Long = 0, val danmaku: Long? = null, val season: Long = 0,
     val cinema: Boolean = false, val face: String = "", val audience: String = "", val badge: String = "",
     val explicitPart: Boolean = false, val seasonType: Int = 0, val historyMs: Long? = null, val recommendationTrack: String? = null,
-    val viewedAt: Long = 0, val localHistory: Boolean = false
+    val viewedAt: Long = 0, val localHistory: Boolean = false,
+    val linkTitles: Map<String,String> = emptyMap()
 ) {
     val live get() = room > 0
     val key get() = when {
@@ -64,7 +65,8 @@ data class Comment(
     val floor: Long? = null, val emotes: Map<String,String> = emptyMap(),
     val mentions: Map<String,Long> = emptyMap(), val liked: Boolean = false,
     val chatKey: String = "", val arrival: Long = 0, val chatSequence: Long = 0,
-    val pinned: Boolean = false, val pictures: List<Picture> = emptyList()
+    val pinned: Boolean = false, val pictures: List<Picture> = emptyList(),
+    val linkTitles: Map<String,String> = emptyMap()
 )
 
 data class CommentPage(val items: List<Comment>, val total: Int?, val more: Boolean)
@@ -107,7 +109,18 @@ private fun parseComment(j: JSONObject, preview: Boolean, root: JSONObject? = nu
                 if (url.isEmpty() || key.isBlank()) null else key to url
             }.toMap()
         }.orEmpty(),mentions,j.optInt("action",j.optJSONObject("reply_control")?.optInt("action") ?: 0) == 1,
-        pictures = pictures)
+        pictures = pictures, linkTitles = content.linkTitles())
+}
+
+private fun JSONObject.linkTitles(): Map<String,String> {
+    val jumps = optJSONObject("jump_url") ?: return emptyMap()
+    return buildMap {
+        jumps.keys().forEach { key ->
+            val entry = jumps.optJSONObject(key) ?: return@forEach
+            val title = entry.str("title").ifBlank { entry.str("title_v2") }.trim()
+            if (title.isNotEmpty() && title != key) put(key,title)
+        }
+    }
 }
 
 internal fun commentPage(data: JSONObject, page: Int, thread: Boolean = false): CommentPage {
@@ -252,7 +265,7 @@ internal fun video(j: JSONObject): Clip? {
     return Clip(j.str("title"), j.optJSONObject("owner")?.str("name").orEmpty(),
         j.str("pic").secureUrl(), id, j.optLong("aid", j.optLong("id")), j.optLong("cid"),
         duration = j.optLong("duration"), views = j.optJSONObject("stat")?.optLong("view") ?: 0,
-        info = j.str("desc"), tag = j.str("tname"), mid = j.optJSONObject("owner")?.optLong("mid") ?: 0,
+        info = j.str("desc"), linkTitles = j.linkTitles(), tag = j.str("tname"), mid = j.optJSONObject("owner")?.optLong("mid") ?: 0,
         danmaku = j.optJSONObject("stat")?.optLong("danmaku", -1)?.takeIf { it >= 0 })
 }
 
