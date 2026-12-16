@@ -62,7 +62,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     }
     var timeline by mutableStateOf(TimelineOptions(
         chapters = prefs.getBoolean("videoChapters",true),
-        top = TopBarMode.entries.find { it.name == prefs.getString("topBar",null) } ?: TopBarMode.ALWAYS,
+        top = TopBarMode.restore(prefs.getString("topBar",null)),
         official = readPolicy("skipOfficial",true), community = readPolicy("skipCommunity",false),
         preferCommunity = prefs.getBoolean("preferCommunity",false),
         categories = TimelineOptions().categories.filterTo(mutableSetOf()) {

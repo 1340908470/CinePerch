@@ -1,14 +1,8 @@
 package ink.tooru.bicobico.content
 
-import ink.tooru.bicobico.data.MarkKind
 import ink.tooru.bicobico.data.VideoMark
-import ink.tooru.bicobico.player.VideoTimeline
 
 internal val VideoMark.jumpTime get() = if (skippable) end else start
-
-internal fun VideoTimeline.labelMarks() = tracks.flatMap { it.marks }
-    .filter { it.kind != MarkKind.FULL }
-    .distinct().sortedBy { it.jumpTime }
 
 internal data class TimelineCaption(val mark: VideoMark, val tick: Float, val width: Float, val stamp: String)
 

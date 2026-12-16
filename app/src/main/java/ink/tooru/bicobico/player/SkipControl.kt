@@ -5,9 +5,14 @@ import ink.tooru.bicobico.data.MarkSource
 import ink.tooru.bicobico.data.VideoMark
 
 internal enum class TopBarMode(val label: String) {
-    ALWAYS("常驻"), CONTROLS("跟随控制栏"), OFF("关闭");
+    ALWAYS("常驻"), AUTO("自动"), OFF("关闭");
 
-    fun visible(controls: Boolean) = this == ALWAYS || this == CONTROLS && controls
+    fun visible(hasLabels: Boolean) = this == ALWAYS || this == AUTO && hasLabels
+
+    companion object {
+        // The former CONTROLS setting and new installations both use AUTO.
+        fun restore(saved: String?) = entries.find { it.name == saved } ?: AUTO
+    }
 }
 
 internal data class SkipPolicy(
@@ -21,7 +26,7 @@ internal data class SkipPolicy(
 
 internal data class TimelineOptions(
     val chapters: Boolean = true,
-    val top: TopBarMode = TopBarMode.ALWAYS,
+    val top: TopBarMode = TopBarMode.AUTO,
     val official: SkipPolicy = SkipPolicy(enabled = true),
     val community: SkipPolicy = SkipPolicy(),
     val preferCommunity: Boolean = false,
@@ -67,6 +72,9 @@ internal class VideoTimeline(raw: List<VideoMark>, val options: TimelineOptions,
         }
     }
     val chapters = visible.filter { it.source == MarkSource.UP }
+    // Full-video tags have no timestamp to draw on the top bar.
+    val labelMarks = visible.filter { it.kind != MarkKind.FULL }
+    val showTopBar = options.top.visible(labelMarks.isNotEmpty())
     private val preferred = if (options.preferCommunity) MarkSource.COMMUNITY else MarkSource.OFFICIAL
 
     // Hold only conflicting official decisions until the independent, bounded lookup resolves.

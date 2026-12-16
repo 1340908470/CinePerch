@@ -59,7 +59,7 @@ internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: Playe
         val panel=if (showLabels) width+216.dp else rail
         val inset=(panel-rail)/2f
         fun x(t:Long) = inset + 8.dp + (rail - 16.dp) * (t.toFloat()/length).coerceIn(0f,1f)
-        val marks = remember(timeline) { timeline.labelMarks() }
+        val marks = remember(timeline) { timeline.labelMarks.sortedBy { it.jumpTime } }
         val stops = remember(marks,length) {
             marks.flatMap { listOf(it.start,it.end) }.filter { it in 0..length }.distinct()
         }

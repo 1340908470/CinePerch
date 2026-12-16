@@ -31,11 +31,25 @@ class TimelineSettingsTest {
         } as SharedPreferences
     }
 
+    @Test fun automaticTopBarIsDefaultAndReplacesControlsWithoutOverwritingOtherChoices() {
+        val prefs = preferences()
+        assertEquals(TopBarMode.AUTO,PlaybackOptions(prefs).timeline.top)
+        prefs.edit().putString("topBar","CONTROLS").apply()
+        val restored = PlaybackOptions(prefs)
+        assertEquals(TopBarMode.AUTO,restored.timeline.top)
+        restored.save()
+        assertEquals("AUTO",prefs.getString("topBar",null))
+        for (mode in TopBarMode.entries) {
+            prefs.edit().putString("topBar",mode.name).apply()
+            assertEquals(mode,PlaybackOptions(prefs).timeline.top)
+        }
+    }
+
     @Test fun everySettingRoundTripsIndependently() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)
         assertEquals(TimelineOptions(),options.timeline)
-        val chosen = TimelineOptions(chapters = false,top = TopBarMode.CONTROLS,
+        val chosen = TimelineOptions(chapters = false,top = TopBarMode.ALWAYS,
             official = SkipPolicy(false,false,true,2),community = SkipPolicy(true,true,false,12),
             preferCommunity = true,categories = setOf(MarkKind.OUTRO,MarkKind.HIGHLIGHT))
         options.timeline = chosen

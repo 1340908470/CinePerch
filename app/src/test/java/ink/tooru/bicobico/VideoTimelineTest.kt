@@ -148,6 +148,18 @@ class VideoTimelineTest {
         assertEquals(ed,c.due(timeline(),1315000,true))
     }
 
+    @Test fun autoBarRequiresAtLeastOneEnabledTimestampedLabel() {
+        assertFalse(timeline(data = emptyList()).showTopBar)
+        assertFalse(timeline(data = listOf(ad.copy(kind = MarkKind.FULL,start = 0,end = 0))).showTopBar)
+        assertFalse(timeline(TimelineOptions(chapters = false),listOf(chapter,ad)).showTopBar)
+        assertFalse(timeline(enabled.copy(categories = emptySet()),listOf(ad)).showTopBar)
+        for (mark in listOf(chapter,op,ed,ad,ad.copy(kind = MarkKind.HIGHLIGHT,end = ad.start))) {
+            assertTrue(timeline(data = listOf(mark)).showTopBar)
+        }
+        assertTrue(timeline(enabled.copy(top = TopBarMode.ALWAYS),emptyList()).showTopBar)
+        assertFalse(timeline(enabled.copy(top = TopBarMode.OFF)).showTopBar)
+    }
+
     @Test fun displayModesAndFeatureFlagsDoNotShareState() {
         assertEquals(listOf(true,true,false),TopBarMode.entries.map { it.visible(true) })
         assertEquals(listOf(true,false,false),TopBarMode.entries.map { it.visible(false) })

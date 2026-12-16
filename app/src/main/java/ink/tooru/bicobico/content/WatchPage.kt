@@ -391,8 +391,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 settingsContent = settingsContent,quality = qualityMenu,extras = extras)
         }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth,controlsVisible)
-        if (active && marks != null && session.duration > 0 &&
-            opts.timeline.top.visible(controlsVisible && !panels.locked)) {
+        if (active && marks != null && session.duration > 0 && timeline.showTopBar) {
             TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels,controlsVisible)
         }
     }
