@@ -162,7 +162,7 @@ private fun TimelineSettings(opts: PlaybackOptions) {
     }
     Group("社区标注") {
         SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
-        if (options.community.enabled && options.official.enabled) {
+        if (options.showSourcePreference) {
             Separator()
             Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {
                 opts.timeline = options.copy(preferCommunity = it)

@@ -28,6 +28,7 @@ internal data class TimelineOptions(
     val categories: Set<MarkKind> = MarkKind.entries.filter { it.category.isNotEmpty() }.toSet()
 ) {
     fun policy(mark: VideoMark) = if (mark.source == MarkSource.OFFICIAL) official else community
+    val showSourcePreference get() = community.enabled && official.enabled && categories.any { it.credits }
 }
 
 internal data class MarkTrack(val source: MarkSource, val marks: List<VideoMark>)
@@ -83,6 +84,10 @@ private val VideoMark.group get() = Group(kind,if (kind.credits) 0 else start)
 internal data class SkipPrompt(val mark: VideoMark, val automatic: Boolean, val seconds: Long)
 internal data class SkipReceipt(val mark: VideoMark, val from: Long) {
     val skippedMs get() = mark.end - from
+    val secondsLabel: String get() {
+        val tenths = (skippedMs + 50L) / 100L
+        return if (tenths % 10 == 0L) (tenths / 10).toString() else "${tenths/10}.${tenths%10}"
+    }
 }
 
 // One instance per video part, retained over player/quality changes. No wall-clock countdown.

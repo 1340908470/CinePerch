@@ -22,7 +22,6 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
-import java.util.Locale
 
 @Composable
 internal fun ChapterList(player: Playback?, chapters: List<VideoMark>, locked: Boolean) {
@@ -95,10 +94,9 @@ internal fun BoxScope.SkipNotice(player: Playback, state: PlayerMarks) {
         if (last != null) {
             val mark = last.mark
             val end = timeLabel(mark.end/1000)
-            val seconds = String.format(Locale.ROOT,"%.3f",last.skippedMs / 1000.0).trimEnd('0').trimEnd('.')
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("已跳过${mark.title} · $seconds 秒",color = mark.tint(),fontSize = 17.sp,fontWeight = FontWeight.Bold)
+                    Text("已跳过${mark.title} · ${last.secondsLabel} 秒",color = mark.tint(),fontSize = 17.sp,fontWeight = FontWeight.Bold)
                     Text("${mark.source.label} · ${timeLabel(last.from/1000)} → $end",color = Color.White,fontSize = 14.sp)
                 }
                 NoticeAction("撤销") { if (state.receipt == last) state.undo() }

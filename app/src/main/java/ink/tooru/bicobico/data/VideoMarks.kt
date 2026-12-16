@@ -89,7 +89,7 @@ internal fun communityMarks(groups: JSONArray, bvid: String, cid: Long): List<Vi
     if (cid <= 0 || bvid.isBlank()) return emptyList()
     return groups.objects().filter { it.str("videoID") == bvid }.flatMap { group ->
         group.optJSONArray("segments").objects().mapNotNull { item ->
-            val part = if (item.has("cid")) item.str("cid") else group.str("cid")
+            val part = item.str("cid").ifBlank { group.str("cid") }
             if (part != cid.toString()) return@mapNotNull null
             val category = MarkKind.entries.firstOrNull { it.category.isNotEmpty() && it.category == item.str("category") }
             val kind = when (item.str("actionType")) {
