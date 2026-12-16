@@ -37,7 +37,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
     var next by remember(kind) { mutableStateOf<Long?>(null) }
     var cursor by remember(kind,refresh) { mutableStateOf<Long?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember(kind,refresh) { mutableStateOf(selected == null) }
     var error by remember { mutableStateOf("") }
     val current = selected
     val scope = key(kind) { rememberCoroutineScope() }
@@ -85,7 +85,10 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
         } catch (e: Exception) { e.readable() }
     }
     LaunchedEffect(kind,cursor,refresh,retry) {
-        if (selected != null) return@LaunchedEffect
+        if (selected != null) {
+            busy = false
+            return@LaunchedEffect
+        }
         busy = true
         error = ""
         try {
@@ -109,6 +112,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
             when {
                 current == null -> {
                     RefreshViewport(list)
+                    val end = rememberPageEnd(list, rows.size, refresh)
                     LazyColumn(Modifier.fillMaxSize(),state = list,verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)) {
                         items(rows) { row ->
@@ -144,12 +148,12 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                                 else Text("›",color = secondary,fontSize = 23.sp,modifier = Modifier.align(Alignment.CenterVertically))
                             }
                         }
-                        item {
+                        item(key = end.key) {
                             when {
                                 busy -> Notice("正在加载…")
                                 error.isNotBlank() -> Notice(error) { retry++ }
+                                next != null -> end.LoadMore(requireNotNull(next)) { busy = true; cursor = next }
                                 rows.isEmpty() -> Notice("暂无消息")
-                                next != null -> Action("加载更多") { cursor = next }
                             }
                         }
                     }
@@ -341,6 +345,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
         account.receipts.errors[id]?.let {
             Action("已读同步失败 · ${it.readable()} · 重试") { read(latestSeq) }
         }
+        val older = rememberPageEnd(list, rows.size, refresh)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state = list,reverseLayout = true,
             contentPadding = PaddingValues(12.dp),verticalArrangement = Arrangement.spacedBy(14.dp,Alignment.Bottom)) {
             items(rows,key = { it.chatKey }) { m ->
@@ -362,13 +367,13 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                     if (mine) Box(Modifier.avatarTarget(m.mid)) { Avatar(m.avatar,m.author) }
                 }
             }
-            item {
+            item(key = older.key) {
                 Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.Center) {
                     when {
                         busy || loadingOlder -> Notice("正在加载…")
                         olderError.isNotBlank() -> Notice(olderError) { loadOlder() }
+                        next != null -> older.LoadMore(requireNotNull(next), "查看更早的消息", ::loadOlder)
                         rows.isEmpty() && error.isEmpty() -> Notice("暂无聊天记录")
-                        next != null -> Action("查看更早的消息") { loadOlder() }
                         rows.isNotEmpty() -> Text("已到会话开头",color = secondary,fontSize = 14.sp)
                     }
                 }

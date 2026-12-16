@@ -267,17 +267,22 @@ private fun Contributions(account: Account,mid: Long,open: (Clip) -> Unit) {
             if (problem.isNotBlank() && clips.isEmpty()) {
                 Text("投稿列表暂不可用，以下展示视频动态",color = secondary,fontSize = 15.sp)
                 LibraryContent(account,Destination(Shelf.SPACE,mid),true,open) {}
-            } else LazyVerticalGrid(GridCells.Adaptive(215.dp),state = refreshGrid(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(clips.filterNot { it.key in account.hidden }) { clip ->
-                    CoverCard(clip) { open(clip) }
-                }
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    when {
-                        loading -> Notice("正在加载投稿…")
-                        problem.isNotBlank() -> Notice(problem) { retry++ }
-                        clips.isEmpty() -> Notice("还没有公开投稿")
-                        more -> Action("加载更多") { page++ }
+            } else {
+                val visible = clips.filterNot { it.key in account.hidden }
+                val grid = refreshGrid()
+                val end = rememberPageEnd(grid, visible.size)
+                LazyVerticalGrid(GridCells.Adaptive(215.dp),state = grid,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(visible) { clip ->
+                        CoverCard(clip) { open(clip) }
+                    }
+                    item(key = end.key, span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        when {
+                            loading -> Notice("正在加载投稿…")
+                            problem.isNotBlank() -> Notice(problem) { retry++ }
+                            more -> end.LoadMore(page) { loading = true; page++ }
+                            visible.isEmpty() -> Notice("还没有公开投稿")
+                        }
                     }
                 }
             }

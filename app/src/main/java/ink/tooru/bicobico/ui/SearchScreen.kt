@@ -33,12 +33,14 @@ internal fun SearchScreen(account: Account,query: String,kind: SearchKind,order:
     DisposableEffect(vm) { onDispose { vm.handle(SearchEvent.Close) } }
     val (entries,more,loading,error) = state
     val visible = entries.filterNot { it.key in account.hidden || "mid:${it.clip?.mid ?: it.mid}" in account.hidden }
-    PullRefresh(enabled = !loading,refreshing = loading && entries.isNotEmpty(),refresh = { vm.handle(SearchEvent.Refresh) }) {
+    PullRefresh(enabled = !loading,refreshing = loading && state.page == 1 && entries.isNotEmpty(),refresh = { vm.handle(SearchEvent.Refresh) }) {
+        val grid = refreshGrid()
+        val end = rememberPageEnd(grid, visible.size, loading && state.page == 1)
         LazyVerticalGrid(GridCells.Adaptive(when(kind) {
             SearchKind.USER -> 310.dp
             SearchKind.FILM,SearchKind.SERIES -> 152.dp
             else -> 230.dp
-        }),state = refreshGrid(),horizontalArrangement = Arrangement.spacedBy(12.dp),
+        }),state = grid,horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),contentPadding = PaddingValues(bottom = 30.dp)) {
             items(visible,key = { it.key }) { hit ->
                 if (hit.clip != null) CoverCard(hit.clip) {
@@ -53,13 +55,13 @@ internal fun SearchScreen(account: Account,query: String,kind: SearchKind,order:
                     }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.Center) {
                     when {
                         loading -> Notice("正在查找…")
                         error.isNotBlank() -> Notice(error) { vm.handle(SearchEvent.Retry) }
+                        more -> end.LoadMore(state.page) { vm.handle(SearchEvent.More) }
                         visible.isEmpty() -> Notice("没有找到相关内容")
-                        more -> Action("加载更多") { vm.handle(SearchEvent.More) }
                     }
                 }
             }

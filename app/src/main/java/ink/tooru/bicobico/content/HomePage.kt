@@ -303,7 +303,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 else -> Bili.catalog(channel,feed.page,feed.sort)
             }
             val cards = mergePage(channel,feed.page,feed.cards,items)
-            feed.finished = items.isEmpty() || (feed.page > 1 && cards.size == feed.cards.size) ||
+            feed.finished = items.isEmpty() || (channel != Channel.HOME && feed.page > 1 && cards.size == feed.cards.size) ||
                 (live && (!followed || items.size < 30)) || (cinema && items.size < 24)
             if (feed.page == 1) feed.state.requestScrollToItem(0)
             feed.cards = cards
@@ -378,7 +378,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
             CinemaFilters(account,feed.cinema,feed.filters,feed.refresh) { feed.filters = it; reset() }
         PullRefresh(enabled = !feed.loading,control = control,refreshing = feed.loading && feed.page == 1 && feed.refresh > 0,
             refresh = ::refresh) {
-            if (cards.isEmpty()) {
+            if (cards.isEmpty() && (feed.cards.isEmpty() || feed.finished)) {
                 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
                     Notice(feed.error ?: when {
                             feed.loading -> "正在获取内容…"
@@ -391,6 +391,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 }
             } else {
                 RefreshViewport(feed.state)
+                val end = rememberPageEnd(feed.state, cards.size, feed.refresh)
                 val cardWidth = when (channel) {
                     Channel.SERIES, Channel.CINEMA -> 147.dp
                     Channel.HOT -> 430.dp
@@ -413,12 +414,15 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                         if (channel == Channel.HOT) PopularCard(c) { open(c) }
                         else CoverCard(c) { open(c) }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        if (feed.error != null && feed.page > 1) Notice(feed.error.orEmpty()) { feed.refresh++ }
-                        else if (!feed.finished) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Action(if (feed.loading) "正在加载…" else "加载更多", enabled = !feed.loading) { feed.page++ }
-                            }
+                    item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
+                        when {
+                            feed.error != null && feed.page > 1 -> Notice(feed.error.orEmpty()) { feed.refresh++ }
+                            feed.loading && feed.page > 1 -> Notice("正在加载…")
+                            !feed.finished && !feed.loading && feed.error == null && feed.loaded == feed.page ->
+                                end.LoadMore(feed.page) {
+                                    feed.loading = true
+                                    feed.page++
+                                }
                         }
                     }
                 }

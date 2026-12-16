@@ -251,6 +251,7 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
     PullRefresh(Modifier.weight(1f).fillMaxWidth(),enabled = !loading,control = control,
         refreshing = loading && page == 1 && request > 0,refresh = ::refresh) {
     RefreshViewport(scroll)
+    val end = rememberPageEnd(scroll, list.size, request)
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize()) {
         item {
     if (parent == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -276,12 +277,12 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
             Reply(comment,player = player,likes = likes,onLike = ::like,onShare = onShare, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
                 ({ thread = comment }) else null)
         }
-        item {
+        item(key = end.key) {
             when {
                 loading || aid == 0L -> Notice("加载中…")
                 error != null -> Notice(error!!) { request++ }
+                more && done == page -> end.LoadMore(page, "更多评论") { loading = true; page++ }
                 list.isEmpty() -> Notice("暂无评论")
-                more -> Action("更多评论") { page++ }
             }
         }
     }

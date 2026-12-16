@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -69,7 +70,9 @@ internal fun DynamicPage(account: Account, user: Profile, open: (Clip) -> Unit) 
             val authors = remember(creators, follows) {
                 (listOf(Creator(0, "全部动态", "")) + creators + follows).distinctBy { it.mid }
             }
-            LazyColumn(Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            val authorList = rememberLazyListState()
+            val authorEnd = rememberPageEnd(authorList, authors.size)
+            LazyColumn(Modifier.width(100.dp), state = authorList, verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(authors, key = { it.mid }) { creator ->
                     val active = selected == creator.mid
@@ -82,9 +85,12 @@ internal fun DynamicPage(account: Account, user: Profile, open: (Clip) -> Unit) 
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                item {
-                    if (failed) RefreshButton("重试加载关注列表") { fetch++ }
-                    else if (more != null) Action("更多", enabled = !busy) { fetch++ }
+                item(key = authorEnd.key) {
+                    when {
+                        busy -> Notice("加载中…")
+                        failed -> RefreshButton("重试加载关注列表") { fetch++ }
+                        more != null -> authorEnd.LoadMore(fetch, "更多") { busy = true; fetch++ }
+                    }
                 }
             }
             PullRefresh(Modifier.weight(1f).fillMaxHeight(), control = control, refresh = { refresh++ }) {
@@ -102,15 +108,15 @@ internal fun DynamicPage(account: Account, user: Profile, open: (Clip) -> Unit) 
 
 @Composable
 internal fun PostFeed(account: Account, entries: List<Entry>, loading: Boolean, error: String?, next: String?,
-                      space: Boolean, filter: PostFilter, open: (Clip) -> Unit, loadMore: () -> Unit) {
+                      space: Boolean, filter: PostFilter, refreshId: Int, open: (Clip) -> Unit, loadMore: () -> Unit) {
     GalleryHost {
-        PostFeedContent(account,entries,loading,error,next,space,filter,open,loadMore)
+        PostFeedContent(account,entries,loading,error,next,space,filter,refreshId,open,loadMore)
     }
 }
 
 @Composable
 private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boolean, error: String?, next: String?,
-                      space: Boolean, filter: PostFilter, open: (Clip) -> Unit, loadMore: () -> Unit) {
+                      space: Boolean, filter: PostFilter, refreshId: Int, open: (Clip) -> Unit, loadMore: () -> Unit) {
     val hidden = account.hidden
     val posts = remember(entries,filter,hidden) {
         entries.mapNotNull { entry ->
@@ -120,6 +126,7 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
     val history = remember { mutableStateListOf<Post>() }
     var selected by remember(filter) { mutableStateOf<Post?>(null) }
     val grid = key(filter) { rememberLazyStaggeredGridState() }
+    val end = rememberPageEnd(grid, posts.size, refreshId)
     val detail = selected
     if (detail != null) {
         PostDetail(account, detail, open, { history.add(detail); selected = it }) {
@@ -162,17 +169,11 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
                 }
             }
         }
-        item(span = StaggeredGridItemSpan.FullLine) {
+        item(key = end.key, span = StaggeredGridItemSpan.FullLine) {
             when {
                 loading -> Notice("正在加载动态…")
                 error != null -> Notice(error, loadMore)
-                next != null && (posts.isEmpty() || filter != PostFilter.ALL) ->
-                    Action("加载更多${filter.label}动态") { loadMore() }
-                next != null && grid.canScrollBackward -> {
-                    LaunchedEffect(next) { loadMore() }
-                    Notice("正在加载更多动态…")
-                }
-                next != null -> Action("加载更多动态") { loadMore() }
+                next != null -> end.LoadMore(next, "加载更多${filter.label}动态", loadMore)
                 posts.isEmpty() -> Notice(if (space) "还没有动态" else "暂无此类动态")
                 else -> Notice("已看完全部动态")
             }

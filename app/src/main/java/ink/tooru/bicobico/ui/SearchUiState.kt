@@ -6,7 +6,8 @@ internal data class SearchUiState(
     val entries: List<SearchHit> = emptyList(),
     val more: Boolean = false,
     val loading: Boolean = true,
-    val error: String = ""
+    val error: String = "",
+    val page: Int = 1
 )
 
 internal sealed interface SearchEvent {

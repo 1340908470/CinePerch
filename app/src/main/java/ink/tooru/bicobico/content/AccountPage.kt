@@ -254,7 +254,7 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     var entries by remember(target) { mutableStateOf(cache?.entries.orEmpty()) }
     var next by remember(target) { mutableStateOf(cache?.next) }
     var request by remember(target,refreshId) { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember(target,refreshId) { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(target,refreshId,request) {
@@ -312,8 +312,11 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
             message?.let { Text(it,Modifier.padding(10.dp,6.dp),color = secondary,fontSize = 15.sp) }
             Box(Modifier.weight(1f)) {
                 if (cards.isEmpty() && loading && message != null) return@Box
-                PostFeed(account,cards,loading,error,next,target.shelf == Shelf.SPACE,filter,open) {
-                    if (!loading) request++
+                PostFeed(account,cards,loading,error,next,target.shelf == Shelf.SPACE,filter,refreshId,open) {
+                    if (!loading) {
+                        loading = true
+                        request++
+                    }
                 }
             }
         }
@@ -330,7 +333,9 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
         if (entry.clip == null) !videosOnly
         else target.shelf == Shelf.LATER || (entry.clip.key !in account.hidden && "mid:${entry.clip.mid}" !in account.hidden)
     }
-    LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = refreshGrid(), verticalArrangement = Arrangement.spacedBy(18.dp),
+    val grid = refreshGrid()
+    val end = rememberPageEnd(grid, visible.size, refreshId)
+    LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = grid, verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         items(visible) { item ->
             if (item.clip != null)
@@ -371,11 +376,14 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
             when {
                 loading -> Notice("正在加载…")
                 error != null -> Notice(error!!) { request++ }
-                next != null -> Action(if (videosOnly && entries.none { it.clip != null }) "继续查找视频" else "加载更多") { request++ }
+                next != null -> end.LoadMore(request, if (videosOnly && visible.isEmpty()) "继续查找视频" else "加载更多") {
+                    loading = true
+                    request++
+                }
                 entries.isEmpty() && target.shelf == Shelf.SPACE -> Notice("还没有动态")
                 videosOnly && entries.none { it.clip != null } -> Notice("已加载的动态中没有视频")
                 visible.isEmpty() -> Notice("暂无内容")

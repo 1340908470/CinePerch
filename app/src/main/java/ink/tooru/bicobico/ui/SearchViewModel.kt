@@ -29,7 +29,7 @@ internal class SearchViewModel(private val repository: SearchRepository) : ViewM
         when (event) {
             is SearchEvent.Submit -> { active = event; page = 1; results.value = SearchUiState() }
             SearchEvent.Refresh -> page = 1
-            SearchEvent.More -> if (state.value.more && !state.value.loading) page++ else return
+            SearchEvent.More -> if (state.value.more && !state.value.loading && state.value.error.isBlank()) page++ else return
             SearchEvent.Close -> {
                 job?.cancel()
                 active = null
@@ -41,12 +41,12 @@ internal class SearchViewModel(private val repository: SearchRepository) : ViewM
         val query = active ?: return
         job?.cancel()
         val request = page
-        results.value = state.value.copy(loading = true,error = "")
+        results.value = state.value.copy(loading = true,error = "",page = request)
         job = viewModelScope.launch {
             try {
                 val response = repository.lookup(query.term,query.kind,request,query.order)
                 val items = if (request == 1) response.entries else (state.value.entries+response.entries).distinctBy { it.key }
-                results.value = SearchUiState(items,response.more,false)
+                results.value = SearchUiState(items,response.more,false,page = request)
             } catch (e: Exception) {
                 results.value = state.value.copy(loading = false,error = e.readable())
             }
