@@ -15,6 +15,10 @@ import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
+import ink.tooru.bicobico.player.SkipPolicy
+import ink.tooru.bicobico.player.TimelineOptions
+import ink.tooru.bicobico.player.TopBarMode
+import ink.tooru.bicobico.data.MarkKind
 import com.pico.spatial.ui.design.menu.Menu
 
 import androidx.compose.ui.graphics.Color
@@ -133,6 +137,51 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
 }
 
 @Composable
+private fun SkipSettings(title: String, policy: SkipPolicy, change: (SkipPolicy) -> Unit) {
+    Setting(title,policy.enabled) { change(policy.copy(enabled = it)) }
+    if (!policy.enabled) return
+    OptionGrid(listOf("自动跳过","提醒跳过"),if (policy.auto) 0 else 1,2,title) { change(policy.copy(auto = it == 0)) }
+    Setting("提前提醒",policy.early) { change(policy.copy(early = it)) }
+    if (policy.early) StepSetting("提前秒数",policy.seconds,1..15,1,"${policy.seconds} 秒") {
+        change(policy.copy(seconds = it))
+    }
+}
+
+@Composable
+private fun TimelineSettings(opts: PlaybackOptions) {
+    val options = opts.timeline
+    Group("章节与进度") {
+        Setting("视频章节",options.chapters) { opts.timeline = options.copy(chapters = it) }
+        Separator()
+        DropdownSetting("顶部进度条",options.top,TopBarMode.entries,{ it.label }) {
+            opts.timeline = options.copy(top = it)
+        }
+    }
+    Group("官方") {
+        SkipSettings("跳过片头片尾",options.official) { opts.timeline = options.copy(official = it) }
+    }
+    Group("社区标注") {
+        SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
+        if (options.community.enabled && options.official.enabled) {
+            Separator()
+            Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {
+                opts.timeline = options.copy(preferCommunity = it)
+            }
+            Text("片头和片尾分别选择，缺少时使用另一来源。",color = secondary,fontSize = 14.sp)
+        }
+        Text("开启后向 bsb.prts.cc 查询标注，不携带登录信息。",color = secondary,fontSize = 14.sp)
+    }
+    if (options.community.enabled) Group("空降助手分类") {
+        TimelineOptions().categories.forEach { kind ->
+            Setting(if (kind == MarkKind.HIGHLIGHT) "高光 · 仅定位" else kind.label,
+                kind in options.categories) { on ->
+                opts.timeline = options.copy(categories = if (on) options.categories + kind else options.categories - kind)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
@@ -196,6 +245,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 Setting("锁定播放控制",panels.locked) { panels.locked = it }
             }
             if (panels.locked) return
+            if (!live) TimelineSettings(opts)
             Group("") {
                 Setting("侧面板倾斜",opts.tiltEnabled) { opts.tiltEnabled = it }
                 if (opts.tiltEnabled) {
@@ -212,7 +262,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 OptionGrid(listOf("1.5×","2×","3×"),options.indexOf(opts.holdSpeed),3) { opts.holdSpeed = options[it] }
             }
             Text(if (live) "双击播放或暂停。左侧调亮度，右侧调音量。"
-                else "双击播放或暂停，横向拖动预览进度。左侧上下滑动或滚动调节亮度，右侧调节音量。",
+                else "单击显隐控制栏，双击播放或暂停，横向拖动预览进度。左侧上下滑动或滚动调节亮度，右侧调节音量。",
                 color = secondary,fontSize = 15.sp,lineHeight = 23.sp)
         }
         3 -> {
@@ -235,7 +285,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
             when (category) {
                 0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
                 1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
-                2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT }
+                2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
+                    if (!live) opts.timeline = TimelineOptions() }
                 3 -> { opts.amount = .25f; opts.flip = false; opts.soft = true }
             }
         },contentAlignment = Alignment.Center) {

@@ -47,6 +47,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val prefs = remember { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
     var volume by opts.volume
     var detail by remember { mutableStateOf<Detail?>(null) }
+    var cachedChapters by remember { mutableStateOf<PartChapters?>(null) }
     var infoError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val resolutionKey = if (source.live) "liveResolution" else "resolution"
@@ -93,7 +94,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         try {
             val loaded = Bili.details(detail?.clip ?: source)
             if (detail == null && !source.live) {
-                val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs)
+                val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs) { part,data ->
+                    if (opts.timeline.chapters && part.episode == 0L) {
+                        cachedChapters = PartChapters(part.bvid,part.cid,parseChapters(data))
+                    }
+                }
                 start = position
                 if (position > 0) qualityNotice = "已从 ${timeLabel(position/1000)} 继续播放"
                 detail = selected
@@ -201,7 +206,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
-        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows) {
+        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
     }
@@ -297,6 +302,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val failure = infoError ?: streamError ?: session?.error
     val active = session?.ready == true && failure == null
+    val timeline = rememberVideoTimeline(detail,input,cachedChapters,opts.timeline,session?.duration ?: 0L,reload)
+    val marks = rememberPlayerMarks(session,timeline,panels.locked,clip.key)
     LaunchedEffect(conversionFailed) { if (conversionFailed) { delay(6000); conversionFailed = false } }
 
     LaunchedEffect(qualityNotice,active) { if (active && qualityNotice.isNotBlank()) { delay(4000); qualityNotice = "" } }
@@ -344,6 +351,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
+    var showControls by remember { mutableStateOf(true) }
+    val controlsVisible = showControls || panels.locked || !active || settingsVisible || session?.ended == true
     fun setSettings(open: Boolean) {
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
     }
@@ -374,12 +383,16 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        key(maxWidth) {
+        if (controlsVisible) key(maxWidth) {
             PlayerTools(session,active,source.live,layout,settingsVisible,focused,panels.locked,
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,quality = qualityMenu,extras = extras)
+        }
+        if (active && marks != null && session.duration > 0 &&
+            opts.timeline.top.visible(controlsVisible && !panels.locked)) {
+            TopTimeline(session,timeline,marks,maxWidth,panels.locked)
         }
     }
 
@@ -388,8 +401,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val descending = panels.descending
     val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
     val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
-    val sections = listOfNotNull("简介","选集".takeIf { parts.size > 1 },"相关视频")
-    val leftTab = panels.leftTab(parts.size > 1)
+    val sections = listOfNotNull("简介","章节".takeIf { opts.timeline.chapters && !clip.live },
+        "选集".takeIf { parts.size > 1 },"相关视频")
+    val leftTab = panels.leftTab(parts.size > 1).takeIf { it in sections } ?: "简介"
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
         if (panels.settingsOpen) {
             settingsContent()
@@ -414,10 +428,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             clip.season > 0 -> "相关番剧"
                             else -> name
                         }
-                        PlayerTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
+                        PlayerTab(label,leftTab == name,Modifier.weight(if (name == "相关视频") 1.45f else 1f)) { panels.left = name } }
                 }
                 key(leftTab) {
-                    PullRefresh(refresh = { reload++ }) {
+                    if (leftTab == "章节") {
+                        ChapterList(session,timeline.chapters,panels.locked)
+                    } else PullRefresh(refresh = { reload++ }) {
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (leftTab == "简介") item {
@@ -485,7 +501,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val windowFocused = spatial.isFocused.value
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
-                        PlaybackGestures(session,clip,opts,panels.locked) {
+                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,{
+                            if (!settingsVisible) showControls = !showControls
+                        }) {
                             if (framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.aspect,aspect,framing.fit)
                                 Canvas(Modifier.fillMaxSize()) {
@@ -505,6 +523,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         }
                         // Only time links intercept input above the video gesture surface.
                         if (dan && showOverlay) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration,windowFocused)
+                        if (active && marks != null && !panels.locked) SkipNotice(session,marks)
                     }
                 }
             }

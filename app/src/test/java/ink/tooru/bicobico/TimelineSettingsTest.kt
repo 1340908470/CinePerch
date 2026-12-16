@@ -1,0 +1,66 @@
+package ink.tooru.bicobico.data
+
+import android.content.SharedPreferences
+import ink.tooru.bicobico.content.PlaybackOptions
+import ink.tooru.bicobico.player.*
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.lang.reflect.Proxy
+
+class TimelineSettingsTest {
+    // Exercise the production preference keys and defaults without loading the Android framework.
+    private fun preferences(): SharedPreferences {
+        val values = mutableMapOf<String,Any?>()
+        val editor = Proxy.newProxyInstance(javaClass.classLoader,arrayOf(SharedPreferences.Editor::class.java)) { proxy,method,args ->
+            when {
+                method.name.startsWith("put") -> values[args[0] as String] = args[1]
+                method.name == "remove" -> values.remove(args[0] as String)
+                method.name == "apply" -> return@newProxyInstance null
+                else -> error(method.name)
+            }
+            proxy
+        }
+        return Proxy.newProxyInstance(javaClass.classLoader,arrayOf(SharedPreferences::class.java)) { _,method,args ->
+            when {
+                method.name == "edit" -> editor
+                method.name.startsWith("get") -> values[args[0] as String] ?: args[1]
+                else -> error(method.name)
+            }
+        } as SharedPreferences
+    }
+
+    @Test fun everySettingRoundTripsIndependently() {
+        val prefs = preferences()
+        val options = PlaybackOptions(prefs)
+        assertEquals(TimelineOptions(),options.timeline)
+        val chosen = TimelineOptions(chapters = false,top = TopBarMode.CONTROLS,
+            official = SkipPolicy(false,false,true,2),community = SkipPolicy(true,true,false,12),
+            preferCommunity = true,categories = setOf(MarkKind.OUTRO,MarkKind.HIGHLIGHT))
+        options.timeline = chosen
+        options.save()
+        assertEquals(chosen,PlaybackOptions(prefs).timeline)
+        options.timeline = chosen.copy(top = TopBarMode.OFF,categories = emptySet())
+        options.save()
+        assertEquals(options.timeline,PlaybackOptions(prefs).timeline)
+    }
+
+    @Test fun guestOrSyncOffGetsCurrentPartAndCloudReadsAreReusedOnlyForMatchingBvAndCid() = runBlocking {
+        val first = Clip("视频","","","BVdemo",cid = 42)
+        val requests = mutableListOf<String>()
+        suspend fun load(part: Clip): JSONObject {
+            requests += part.key
+            return JSONObject("""{"view_points":[{"from":0,"to":60,"content":"${part.key}"}]}""")
+        }
+        val guest = chaptersFor(first,null,::load)
+        val cached = PartChapters(first.bvid,first.cid,guest)
+        assertSame(guest,chaptersFor(first,cached,::load))
+        val second = first.copy(cid = 43)
+        assertEquals(second.key,chaptersFor(second,cached,::load).single().title)
+        val different = first.copy(bvid = "BVother")
+        assertEquals(different.key,chaptersFor(different,cached,::load).single().title)
+        assertTrue(chaptersFor(first.copy(room = 1),null,::load).isEmpty())
+        assertEquals(listOf(first.key,second.key,different.key),requests)
+    }
+}
