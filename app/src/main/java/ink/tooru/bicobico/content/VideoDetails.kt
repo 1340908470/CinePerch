@@ -41,7 +41,8 @@ internal fun tagKeyword(tag: String) = tag.trim { it.isWhitespace() || it == '#'
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, player: Playback?, search: (String) -> Unit) {
+internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, player: Playback?,
+                          loadTags: Boolean = true, search: (String) -> Unit) {
     val title = data?.title.orEmpty().ifBlank { clip.title }
     Text(title, fontSize = 21.sp, color = primary, fontWeight = FontWeight.Bold)
     if (title != clip.title) Text(clip.title, fontSize = 18.sp, color = primary)
@@ -64,8 +65,8 @@ internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, p
     var tags by remember(clip.bvid) { mutableStateOf(emptyList<String>()) }
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(clip.bvid, retry) {
-        if (clip.bvid.isBlank()) return@LaunchedEffect
+    LaunchedEffect(clip.bvid, retry, loadTags) {
+        if (!loadTags || clip.bvid.isBlank()) return@LaunchedEffect
         failed = false
         try { tags = Bili.tags(clip.bvid) }
         catch (e: Exception) { e.readable(); failed = true }

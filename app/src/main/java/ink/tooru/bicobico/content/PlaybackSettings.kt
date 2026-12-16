@@ -24,7 +24,7 @@ import com.pico.spatial.ui.design.PicoTheme
 import kotlin.math.roundToInt
 
 @Composable
-private fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
+internal fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title.isNotEmpty()) Text(title,color = secondary,fontSize = 15.sp)
         Column(Modifier.fillMaxWidth().background(Color.White.copy(if (primary.red > .5f) .08f else .24f),
@@ -136,7 +136,7 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
 internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
-    lines: Int,setLines: (Int) -> Unit) {
+    lines: Int,setLines: (Int) -> Unit, feed: WatchFeed? = null) {
     val category = panels.settingsTab
     when (category) {
         0 -> {
@@ -166,7 +166,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 }
                 Separator()
                 Setting("评论和弹幕输入时自动暂停",opts.pauseOnInput) { opts.pauseOnInput = it }
-                if (!live) {
+                if (!live && feed == null) {
                     Separator()
                     Setting("自动播放下一条",opts.autoNext) { opts.autoNext = it }
                 }

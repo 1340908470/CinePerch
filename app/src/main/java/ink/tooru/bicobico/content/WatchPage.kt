@@ -39,7 +39,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panels: PlayerPanels, opts: PlaybackOptions, navigation: HomeNavigation, open: (Clip) -> Unit, record: (Clip) -> Unit) {
+internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panels: PlayerPanels, opts: PlaybackOptions,
+    navigation: HomeNavigation, feed: WatchFeed?, open: (Clip) -> Unit, record: (Clip) -> Unit) {
     val account = LocalAccount.current
     val ownerRevision = remember { account.revision }
     val framing = remember { VideoFraming() }
@@ -91,6 +92,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     LaunchedEffect(reload) {
         infoError = null
         try {
+            // Coalesce rapid next/previous taps before starting detail and stream requests.
+            if (feed != null && detail == null) delay(220)
             val loaded = Bili.details(detail?.clip ?: source)
             if (detail == null && !source.live) {
                 val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs)
@@ -116,8 +119,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         catch (e: Exception) { streamError = e.readable() }
     }
     var relatedRequest by remember { mutableIntStateOf(0) }
-    LaunchedEffect(detail?.clip?.key,relatedRequest,reload) {
-        if (detail == null) return@LaunchedEffect
+    val requestRelated = feed == null || panels.left == "相关视频"
+    LaunchedEffect(detail?.clip?.key,relatedRequest,reload,requestRelated) {
+        if (detail == null || !requestRelated) return@LaunchedEffect
         recError = false
         recLoading = true
         recommendations = try {
@@ -301,7 +305,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
 
     LaunchedEffect(qualityNotice,active) { if (active && qualityNotice.isNotBlank()) { delay(4000); qualityNotice = "" } }
     val sourceAspect = session?.aspect ?: previousAspect
-    val aspect = framing.ratio.resolve(sourceAspect)
+    val aspect = framing.ratio.resolve(if (feed == null) sourceAspect else 16f / 9f)
     val focused = panels.focused
     val density = LocalDensity.current
     var pictureHeight by remember(prefs) { mutableIntStateOf(prefs.getInt("windowPictureHeight",PlayerSize.DEFAULT)) }
@@ -326,11 +330,14 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val playlist = detail?.playlist
     val queue = playlist?.videos.orEmpty()
     val queueIndex = remember(queue,clip.bvid) { queue.indexOfFirst { it.bvid == clip.bvid } }
-    val nextClip = nextPart ?: queue.getOrNull(queueIndex+1)
-    LaunchedEffect(session?.ended,opts.autoNext,nextClip?.key) {
-        if (session?.ended == true && opts.autoNext && nextClip != null && !clip.live) {
+    val nextClip = if (feed != null) feed.queue.upcoming.firstOrNull() else nextPart ?: queue.getOrNull(queueIndex+1)
+    val autoNext = if (feed != null) feed.automatic && !feed.editing else opts.autoNext
+    LaunchedEffect(session,session?.ended,autoNext,nextClip?.key,feed) {
+        if (session?.ended == true && autoNext && nextClip != null && !clip.live) {
             delay(900)
-            if (session.ended) open(if (nextPart != null) nextClip.copy(explicitPart = true) else nextClip)
+            if (!session.ended) return@LaunchedEffect
+            if (feed == null) open(if (nextPart != null) nextClip.copy(explicitPart = true) else nextClip)
+            else if (feed.queue.current == source && !feed.editing && feed.automatic) feed.advance(nextClip)
         }
     }
     val qualityMenu: @Composable () -> Unit = {
@@ -358,7 +365,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             Column(Modifier.weight(1f).verticalScroll(key(panels.settingsTab) { rememberScrollState() }).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (panels.settingsTab == 0 && !clip.live && !layout.showTimeline) Timeline(session, width = 296)
-                if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
+                if (panels.settingsTab == 0 && !clip.live && (!layout.showSkips || feed != null)) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                         Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
                         Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
@@ -367,7 +374,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
-                    size,{ size = it },rows,{ rows = it })
+                    size,{ size = it },rows,{ rows = it },feed)
                 if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
                     Text(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕", color = secondary)
             }
@@ -379,7 +386,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
-                settingsContent = settingsContent,quality = qualityMenu,extras = extras)
+                settingsContent = settingsContent,feed = feed,quality = qualityMenu,extras = extras)
         }
     }
 
@@ -388,8 +395,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val descending = panels.descending
     val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
     val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
-    val sections = listOfNotNull("简介","选集".takeIf { parts.size > 1 },"相关视频")
-    val leftTab = panels.leftTab(parts.size > 1)
+    val sections = listOfNotNull(FEED_TITLE.takeIf { feed != null },"简介","选集".takeIf { parts.size > 1 },"相关视频")
+    val leftTab = panels.leftTab(parts.size > 1,feed != null)
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
         if (panels.settingsOpen) {
             settingsContent()
@@ -409,6 +416,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 Row(Modifier.fillMaxWidth().height(48.dp)) {
                     sections.forEach { name ->
                         val label = if (name != "相关视频") name else when {
+                            feed != null && parts.size > 1 -> "相关"
                             clip.live -> "相关直播"
                             clip.cinema -> "相关影视"
                             clip.season > 0 -> "相关番剧"
@@ -416,13 +424,16 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         }
                         PlayerTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
                 }
-                key(leftTab) {
+                if (feed != null && leftTab == FEED_TITLE) {
+                    if (panels.locked) Notice("解锁播放控制后可调整设置")
+                    else FeedSettings(feed,exit = { open(source) })
+                } else key(leftTab) {
                     PullRefresh(refresh = { reload++ }) {
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (leftTab == "简介") item {
                                 Column(Modifier.padding(top = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    VideoDetails(clip, detail?.info,videoActions,session) { navigation.searchTag(context,it) }
+                                    VideoDetails(clip, detail?.info,videoActions,session,loadTags = feed == null) { navigation.searchTag(context,it) }
                                     if (clip.season > 0) FollowSeason(account,clip.season,clip.cinema)
                                 }
                             }
@@ -523,8 +534,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     if (!focused) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,
-        live = source.live, hasPlaylist = playlist != null, player = session, queue = {
-            if (playlist != null) {
+        live = source.live, hasPlaylist = playlist != null || feed != null, player = session, queue = {
+            if (feed != null) {
+                FeedPlaylist(feed,panels.locked)
+            } else if (playlist != null) {
                 Section("${playlist.title} · ${queue.size} 个视频")
                 LazyColumn(Modifier.fillMaxSize(),state = androidx.compose.foundation.lazy.rememberLazyListState(queueIndex.coerceAtLeast(0)),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -557,19 +570,21 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         })
 }
 
-@Composable private fun Section(title: String) {
+@Composable internal fun Section(title: String) {
     Text(title, color = primary, fontWeight = FontWeight.Bold, fontSize = 19.sp, modifier = Modifier.padding(vertical = 5.dp))
 }
 
-@Composable private fun Related(c: Clip, click: () -> Unit) {
+@Composable internal fun Related(c: Clip, enabled: Boolean = true, click: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(16.dp)).padding(9.dp)) {
-        Row(Modifier.fillMaxWidth().target(click), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().then(if (enabled) Modifier.target(click) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AsyncImage(c.cover, null, Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),
                 contentScale = ContentScale.Crop)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(c.title, color = primary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val stats = listOfNotNull(c.views.takeIf { it > 0 }?.let { countLabel(it) + if (c.live) " 人气" else " 播放" },
+                val stats = listOfNotNull(c.duration.takeIf { it > 0 }?.let { timeLabel(it) },
+                    c.views.takeIf { it > 0 }?.let { countLabel(it) + if (c.live) " 人气" else " 播放" },
                     c.danmaku?.let { countLabel(it) + " 弹幕" }).joinToString(" · ")
                 if (stats.isNotEmpty()) Text(stats, color = secondary, fontSize = 13.sp)
             }

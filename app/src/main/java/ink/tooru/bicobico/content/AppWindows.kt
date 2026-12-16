@@ -112,7 +112,18 @@ internal class PlayerPanels {
     var descending by mutableStateOf(false)
     var newest by mutableStateOf(false)
 
-    fun leftTab(hasParts: Boolean) = if (left == "选集" && !hasParts) "简介" else left
+    fun enterFeed() {
+        left = FEED_TITLE
+        right = 0
+        locked = false
+        settingsOpen = false
+    }
+
+    fun leftTab(hasParts: Boolean, inFeed: Boolean = false) = when {
+        left == FEED_TITLE && !inFeed -> "简介"
+        left == "选集" && !hasParts -> "简介"
+        else -> left
+    }
     fun rightTab(live: Boolean, hasPlaylist: Boolean) = when {
         live -> 1
         right == 0 && !hasPlaylist -> 2
@@ -158,6 +169,12 @@ private fun SpatialNavigator.openCreator(mid: Long) {
 internal class AppWindows {
     private val navigation = HomeNavigation()
     private var watching by mutableStateOf<Clip?>(null)
+    private var browsing by mutableStateOf<WatchFeed?>(null)
+
+    private fun openSingle(clip: Clip) {
+        browsing = null
+        watching = clip
+    }
     private var viewer by mutableLongStateOf(0L)
     private var historyVersion by mutableIntStateOf(0)
     private var shared by mutableStateOf<Account?>(null)
@@ -172,9 +189,15 @@ internal class AppWindows {
                 val account = remember { shared ?: Account(context).also { shared = it } }
                 CommunityScope(account, navigator::openCreator) {
                     HomePage(account, historyVersion, navigation,
-                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") }) {
+                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") },
+                        browse = { feed ->
+                            viewer = account.user?.id ?: 0
+                            watching = null
+                            browsing = feed
+                            navigator.openWindowContainer(PLAYER_WINDOW, "active")
+                        }) {
                         viewer = account.user?.id ?: 0
-                        watching = it
+                        openSingle(it)
                         navigator.openWindowContainer(PLAYER_WINDOW, "active")
                     }
                 }
@@ -198,7 +221,7 @@ internal class AppWindows {
                 key(mid,account.revision) {
                     CreatorPage(account,mid,back = { navigator.closeWindowContainer() }) { clip ->
                         viewer = account.user?.id ?: 0
-                        watching = clip
+                        openSingle(clip)
                         navigator.openWindowContainer(PLAYER_WINDOW,"active")
                     }
                 }
@@ -225,13 +248,31 @@ internal class AppWindows {
                 prefs.edit().remove("pictureRatio").putInt("focusHeight",panels.focusHeight ?: 0)
                     .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()
             }
-            val clip = watching
-            if (clip == null) {
+            val feed = browsing
+            val account = shared
+            if (account == null || feed != null && account.revision != feed.revision) {
+                LaunchedEffect(feed) {
+                    browsing = null
+                    navigator.closeWindowContainer()
+                }
+                return@PicoTheme
+            }
+            if (feed != null) {
+                FeedUpdates(feed,account)
+                LaunchedEffect(feed) { panels.enterFeed() }
+            }
+            val clip = feed?.queue?.current ?: watching
+            if (clip == null && feed != null) {
+                WindowName(FEED_TITLE)
+                EmptyFeed(feed) {
+                    browsing = null
+                    navigator.closeWindowContainer()
+                }
+            } else if (clip == null) {
                 LaunchedEffect(Unit) { navigator.closeWindowContainer() }
             } else key(clip.key,clip.explicitPart,viewer) {
-                val account = requireNotNull(shared)
                 CommunityScope(account, navigator::openCreator) {
-                    WatchPage(clip, storage, panels, options, navigation, open = { watching = it }, record = { item ->
+                    WatchPage(clip, storage, panels, options, navigation, feed, open = ::openSingle, record = { item ->
                         prefs.recordViewing(item)
                         historyVersion++
                     })

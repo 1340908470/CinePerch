@@ -55,7 +55,7 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         quality: @Composable () -> Unit, extras: @Composable () -> Unit) {
+                         feed: WatchFeed?, quality: @Composable () -> Unit, extras: @Composable () -> Unit) {
     Toolbar(
         contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
             contentPadding = PaddingValues(0.dp), itemGap = 0.dp),
@@ -69,12 +69,14 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     return@CompositionLocalProvider
                 }
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
+                else if (feed != null) Tool(R.drawable.ic_player_previous,"上一条",feed.queue.history.size > 1) { feed.back() }
                 else if (layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
                 val playing = p?.playing == true
                 Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                     when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
                 if (!live) {
-                    if (layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                    if (feed != null) Tool(R.drawable.ic_player_next,"下一条",feed.queue.upcoming.isNotEmpty()) { feed.advance() }
+                    else if (layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
                     if (layout.showTimeline) Timeline(p, layout.timelineWidth)
                     else Text(timeLabel((p?.position ?: 0L)/1000),fontSize = 14.sp,color = secondary,maxLines = 1,
                         modifier = Modifier.padding(horizontal = 7.dp))
