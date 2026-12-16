@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BiCoBiCo · 空间时间轴</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="bico.png" width="40" alt=""><strong>BiCoBiCo</strong><i></i><span class="brand">PICO 空间播放器</span>
+    <div class="grow"></div>
+    <span class="topLabel">顶部进度条</span><div id="mode" class="pills"></div>
+    <button id="visibility"></button>
+  </header>
+  <div class="stage">
+    <aside id="panel" class="glass">
+      <nav id="tabs"></nav><section id="body"></section>
+    </aside>
+    <div class="viewer">
+      <div id="screen">
+        <div id="picture"></div>
+        <div id="shade"></div>
+        <div id="layer">
+          <div id="stack"></div>
+          <div id="line" tabindex="0" role="slider" aria-label="全片进度" aria-valuemin="0" aria-valuemax="1421"><div class="rail"><div class="fill"></div></div></div>
+          <div id="tip"></div>
+        </div>
+        <div id="preview" hidden><div></div><strong></strong></div>
+        <div id="toast" hidden></div>
+        <div id="caption" class="controls"></div>
+        <div id="osd" hidden></div>
+      </div>
+      <div id="bar" class="controls glass">
+        <button id="back" aria-label="后退 10 秒"></button>
+        <button id="play"></button>
+        <button id="forward" aria-label="前进 10 秒"></button>
+        <time id="elapsed"></time>
+        <div id="seek" tabindex="0" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="1421"><div class="rail"><div class="fill"></div></div></div>
+        <time>23:41</time>
+        <button id="speed" title="播放倍速"></button>
+        <button id="quality" title="模拟画质"></button>
+        <button id="stereo" aria-label="3D 显示模拟">3D</button>
+        <button id="volume" aria-label="模拟音量"></button>
+        <button id="dan" aria-label="弹幕">弹</button>
+        <i></i>
+        <button id="settings" aria-label="播放设置"></button>
+        <button id="focus" aria-label="聚焦模式"></button>
+        <div id="popover" class="glass" hidden></div>
+      </div>
+    </div>
+  </div>
+  <section id="demo">
+    <div class="scenes"><b id="quick">快速体验</b><div id="examples"></div></div>
+    <div class="help"><span id="guide"></span><button id="reset">返回初始画面</button></div>
+  </section>
+  <footer>鼠标悬停或键盘聚焦模拟眼动，点击或按回车确认。视线命中、空间深度与捏合手感需在 PICO 真机验证。</footer>
+</main>
+<script src="model.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
