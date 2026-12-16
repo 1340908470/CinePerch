@@ -47,6 +47,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val prefs = remember { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
     var volume by opts.volume
     var detail by remember { mutableStateOf<Detail?>(null) }
+    var cachedChapters by remember { mutableStateOf<PartChapters?>(null) }
     var infoError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val resolutionKey = if (source.live) "liveResolution" else "resolution"
@@ -93,7 +94,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         try {
             val loaded = Bili.details(detail?.clip ?: source)
             if (detail == null && !source.live) {
-                val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs)
+                val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs) { part,data ->
+                    if (opts.timeline.chapters && part.episode == 0L) {
+                        cachedChapters = PartChapters(part.bvid,part.cid,parseChapters(data))
+                    }
+                }
                 start = position
                 if (position > 0) qualityNotice = "已从 ${timeLabel(position/1000)} 继续播放"
                 detail = selected
@@ -201,7 +206,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
-        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows) {
+        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
     }
@@ -297,6 +302,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val failure = infoError ?: streamError ?: session?.error
     val active = session?.ready == true && failure == null
+    val timeline = rememberVideoTimeline(detail,input,cachedChapters,opts.timeline,opts.communitySources,
+        session?.duration ?: 0L,reload)
+    val marks = rememberPlayerMarks(session,timeline,panels.locked,clip.key)
     LaunchedEffect(conversionFailed) { if (conversionFailed) { delay(6000); conversionFailed = false } }
 
     LaunchedEffect(qualityNotice,active) { if (active && qualityNotice.isNotBlank()) { delay(4000); qualityNotice = "" } }
@@ -344,18 +352,36 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
+    var showControls by remember { mutableStateOf(true) }
+    val controlsVisible = showControls || panels.locked || !active || settingsVisible || session?.ended == true
     fun setSettings(open: Boolean) {
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
     }
     val settingsContent: @Composable () -> Unit = {
+        var communityOpen by remember(panels.settingsTab,clip.live,panels.locked,settingsVisible) { mutableStateOf(false) }
+        val settingsScroll = key(panels.settingsTab) { rememberScrollState() }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            if (communityOpen) {
+                Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
+                    BackButton { communityOpen = false }
+                    Box(Modifier.weight(1f),contentAlignment = Alignment.Center) {
+                        Text("来源与类型",color = primary,fontSize = 18.sp,fontWeight = FontWeight.Medium)
+                    }
+                    Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CommunitySettings(opts)
+                }
+                return@Column
+            }
             Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
                 listOf("播放","弹幕","其他设置","3D").forEachIndexed { i,label ->
                     PlayerTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(key(panels.settingsTab) { rememberScrollState() }).padding(bottom = 16.dp),
+            Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (panels.settingsTab == 0 && !clip.live && !layout.showTimeline) Timeline(session, width = 296)
                 if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
@@ -367,19 +393,23 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
-                    size,{ size = it },rows,{ rows = it })
+                    size,{ size = it },rows,{ rows = it },openCommunitySettings = { communityOpen = true })
                 if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
                     Text(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕", color = secondary)
             }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        key(maxWidth) {
+        if (controlsVisible) key(maxWidth) {
             PlayerTools(session,active,source.live,layout,settingsVisible,focused,panels.locked,
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,quality = qualityMenu,extras = extras)
+        }
+        if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth,controlsVisible)
+        if (active && marks != null && session.duration > 0 && timeline.showTopBar) {
+            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels,controlsVisible)
         }
     }
 
@@ -388,8 +418,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val descending = panels.descending
     val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
     val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
-    val sections = listOfNotNull("简介","选集".takeIf { parts.size > 1 },"相关视频")
-    val leftTab = panels.leftTab(parts.size > 1)
+    val sections = listOfNotNull("简介","章节".takeIf { timeline.showChapterTab },
+        "选集".takeIf { parts.size > 1 },"相关视频")
+    val leftTab = panels.leftTab(parts.size > 1).takeIf { it in sections } ?: "简介"
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
         if (panels.settingsOpen) {
             settingsContent()
@@ -414,10 +445,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             clip.season > 0 -> "相关番剧"
                             else -> name
                         }
-                        PlayerTab(label,leftTab == name,Modifier.weight(1f)) { panels.left = name } }
+                        PlayerTab(label,leftTab == name,Modifier.weight(if (name == "相关视频") 1.45f else 1f)) { panels.left = name } }
                 }
                 key(leftTab) {
-                    PullRefresh(refresh = { reload++ }) {
+                    if (leftTab == "章节") {
+                        ChapterList(session,timeline.chapters,panels.locked)
+                    } else PullRefresh(refresh = { reload++ }) {
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (leftTab == "简介") item {
@@ -485,7 +518,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val windowFocused = spatial.isFocused.value
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
-                        PlaybackGestures(session,clip,opts,panels.locked) {
+                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,{
+                            if (!settingsVisible) showControls = !showControls
+                        }) {
                             if (framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.aspect,aspect,framing.fit)
                                 Canvas(Modifier.fillMaxSize()) {

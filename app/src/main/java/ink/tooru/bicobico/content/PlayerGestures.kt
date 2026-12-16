@@ -18,6 +18,10 @@ import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
+import ink.tooru.bicobico.player.SkipPolicy
+import ink.tooru.bicobico.player.SkipMode
+import ink.tooru.bicobico.player.TimelineOptions
+import ink.tooru.bicobico.player.TopBarMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,8 +51,53 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
     val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
     var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
+    private fun readPolicy(key: String, defaults: SkipPolicy): SkipPolicy {
+        // Older builds wrote Auto=true even if the user never picked a mode.
+        val saved = prefs.getString(key+"Mode",null)
+        val mode = SkipMode.entries.find { it.name == saved }
+            ?: if (prefs.getBoolean(key+"Auto",true)) defaults.mode else SkipMode.REMIND
+        return SkipPolicy(prefs.getBoolean(key,defaults.enabled),mode,
+            prefs.getBoolean(key+"Early",true),prefs.getInt(key+"Seconds",5).coerceIn(1,15))
+    }
+
+    var communitySources by mutableStateOf(decodeSources(prefs.getString("communitySources",null),
+        upgrade = prefs.getInt("communitySourcesVersion",1) < 2))
+        private set
+
+    fun changeCommunitySources(sources: List<CommunitySource>) {
+        communitySources = sources
+        prefs.edit().putString("communitySources",encodeSources(sources)).putInt("communitySourcesVersion",2).apply()
+    }
+
+    var showTopLabels by mutableStateOf(prefs.getBoolean("showTopLabels",true))
+        private set
+    fun changeTopLabels(visible: Boolean) {
+        showTopLabels = visible
+        prefs.edit().putBoolean("showTopLabels", visible).apply()
+    }
+    var timeline by mutableStateOf(TimelineOptions(
+        chapters = prefs.getBoolean("videoChapters",true),
+        top = TopBarMode.restore(prefs.getString("topBar",null)),
+        official = readPolicy("skipOfficial",TimelineOptions().official),
+        community = readPolicy("skipCommunity",TimelineOptions().community),
+        preferCommunity = prefs.getBoolean("preferCommunity",false),
+        categories = TimelineOptions().categories.filterTo(mutableSetOf()) {
+            prefs.getBoolean("skipCategory."+it.category,true)
+        }
+    ))
+
+    private fun android.content.SharedPreferences.Editor.policy(key: String, value: SkipPolicy) =
+        putBoolean(key,value.enabled).putString(key+"Mode",value.mode.name)
+            .putBoolean(key+"Early",value.early).putInt(key+"Seconds",value.seconds)
+
     fun save() {
         prefs.edit().putBoolean("stereo",convert).putBoolean("pauseOnInput",pauseOnInput)
+            .putBoolean("videoChapters",timeline.chapters).putString("topBar",timeline.top.name)
+            .policy("skipOfficial",timeline.official).policy("skipCommunity",timeline.community)
+            .putBoolean("preferCommunity",timeline.preferCommunity)
+            .apply {
+                TimelineOptions().categories.forEach { putBoolean("skipCategory."+it.category,it in timeline.categories) }
+            }
             .putString("audioMode",audioMode.name).remove("spatialAudio")
             .putFloat("normalSpeed",normalSpeed).putBoolean("dan",dan.value).putFloat("alpha",alpha.floatValue)
             .putFloat("size",font.floatValue).putInt("rows",lines.intValue)
@@ -118,8 +167,10 @@ private class Shots(private val info: JSONObject) {
 }
 
 @Composable
-internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,content: @Composable () -> Unit) {
+internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
+                              chapters: List<VideoMark>,toggleControls: () -> Unit,content: @Composable () -> Unit) {
     val account = LocalAccount.current
+    val singleTap by rememberUpdatedState(toggleControls)
     var feedback by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Long?>(null) }
     var holding by remember { mutableStateOf(false) }
@@ -180,6 +231,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
         .pointerInput(p,locked) {
             if (locked) return@pointerInput
             var lastTap = -1000L
+            var pendingTap: Job? = null
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false,pass = PointerEventPass.Initial)
@@ -219,11 +271,20 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             } else if (gesture == VideoGesture.PENDING && step.uptimeMillis - down.uptimeMillis < 460) {
                                 if (isDoubleTap(step.uptimeMillis-lastTap,
                                         (step.position-lastPoint).getDistance(),slop)) {
+                                    pendingTap?.cancel()
                                     feedback = if (p.playing) "暂停" else "播放"
                                     p.toggle()
                                     lastTap = -1000L
                                     android.util.Log.i("BiCoBiCo","Gesture double tap")
-                                } else { lastTap = step.uptimeMillis; lastPoint = step.position }
+                                } else {
+                                    lastTap = step.uptimeMillis
+                                    lastPoint = step.position
+                                    pendingTap?.cancel()
+                                    if (!p.live) pendingTap = scope.launch {
+                                        delay(390)
+                                        if (!p.locked) singleTap()
+                                    }
+                                }
                             }
                             step.consume()
                             break
@@ -237,6 +298,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                         if (gesture == VideoGesture.SEEK && p.live) feedback = "直播暂不支持拖动进度"
                         else if (gesture == VideoGesture.SEEK && p.duration > 0) {
                             target = seekTarget(initial,delta.x/size.width,p.duration)
+                            p.previewMs = target
                             feedback = timeLabel((target ?: 0)/1000)+" / "+timeLabel(p.duration/1000)
                         } else if (gesture == VideoGesture.LEVEL) adjust(left,base-delta.y/size.height*1.5f)
                         step.consume()
@@ -249,6 +311,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                         holding = false
                         feedback = ""
                     }
+                    if (target != null) p.previewMs = null
                     target = null
                 }
             }
@@ -257,10 +320,16 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
         Box(Modifier.matchParentSize().zOffset { 18.dp.toPx() }
             .background(if (p.stereo) Color.Transparent else Color.Black.copy((1f-options.brightness).coerceAtLeast(0f))),
             contentAlignment = Alignment.Center) {
-            if (feedback.isNotEmpty()) Column(Modifier.background(Color.Black.copy(.75f),RoundedCornerShape(17.dp))
+            val previewTime = p.previewMs
+            val previewChapter = previewTime?.let { chapters.chapterAt(it) }
+            if (feedback.isNotEmpty() || previewChapter != null) Column(Modifier.background(Color.Black.copy(.75f),RoundedCornerShape(17.dp))
                 .padding(14.dp,9.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                 if (target != null) preview?.let { Image(it.asImageBitmap(),"进度预览",Modifier.size(170.dp,96.dp)) }
-                Text(feedback,color = Color.White,fontSize = 17.sp)
+                previewChapter?.let {
+                    Text(it.title,color = Color.White,fontSize = 16.sp,maxLines = 2)
+                }
+                Text(if (previewTime != null) timeLabel(previewTime/1000)+" / "+timeLabel(p.duration/1000) else feedback,
+                    color = Color.White,fontSize = 17.sp)
             }
         }
     }

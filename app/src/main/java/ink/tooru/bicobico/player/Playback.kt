@@ -87,6 +87,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
     private var native: CypressMediaPlayer? = null
+    private var pendingNativeSeekUntil = 0L
     private var source: RangeSource? = null
     private var exo: ExoPlayer? = null
     private var target: SurfaceRenderTexture? = null
@@ -106,6 +107,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var error by mutableStateOf<String?>(null)
     var duration by mutableLongStateOf(0)
     var position by mutableLongStateOf(0)
+    var previewMs by mutableStateOf<Long?>(null)
+    var onUserSeek: ((Long) -> Unit)? = null
+    var nextSkipMs: Long? = null
     var aspect by mutableFloatStateOf(16f / 9f)
     var speed by mutableFloatStateOf(1f)
     var muted by mutableStateOf(false)
@@ -165,7 +169,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 override fun onPrepared() = dispatch {
                     ready = true
                     duration = p.getDuration().coerceAtLeast(0)
-                    if (!live && start in 1 until duration) p.seekTo(start)
+                    if (!live && start in 1 until duration) {
+                        seekNative(p,start)
+                    }
                     p.setVolume(if (muted) 0f else volume)
                     if (speed != 1f && !p.setPlaybackSpeed(speed)) speed = 1f
                     if (autoplay && !inputPause.active) { if (foreground) p.play() else resumeOnStart = true }
@@ -188,7 +194,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     playing = false
                 }
                 override fun onVideoSizeChanged(width: Int, height: Int) = dispatch { videoSize(width, height) }
-                override fun onSeekToCompleted() = dispatch { tick() }
+                override fun onSeekToCompleted() = dispatch {
+                    pendingNativeSeekUntil = 0L
+                    tick()
+                }
                 override fun onError(error: CypressMediaPlayerErrorCode) = dispatch {
                     fail("PICO 播放失败 · ${error.code}")
                 }
@@ -278,8 +287,17 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         mesh = next
     }
 
+    private fun seekNative(player: CypressMediaPlayer, ms: Long) {
+        // A Cypress tick before the asynchronous seek settles can still report 0 or the old
+        // position. Do not treat that sample as a new intro or a manual rewind.
+        position = ms
+        pendingNativeSeekUntil = android.os.SystemClock.elapsedRealtime() + 1500L
+        player.seekTo(ms)
+    }
+
     fun tick() {
         if (closed || !ready || error != null) return
+        if (pendingNativeSeekUntil > android.os.SystemClock.elapsedRealtime()) return
         position = (native?.getCurrentPosition() ?: exo?.currentPosition ?: 0).coerceAtLeast(0)
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
@@ -292,11 +310,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
     var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    fun seek(ms: Long) {
+    fun seek(ms: Long, user: Boolean = true) {
         if (locked || live || duration <= 0) return
         val t = ms.coerceIn(0, duration)
+        if (user) onUserSeek?.invoke(t)
+        if (t < duration) ended = false
         renderer?.invalidateDepth()
-        native?.seekTo(t); exo?.seekTo(t); position = t; seekRevision++
+        native?.let { seekNative(it,t) }
+        exo?.seekTo(t)
+        position = t
+        seekRevision++
     }
     fun inputFocused(field: Any) {
         if (closed || ended || error != null) return
@@ -389,7 +412,9 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         do {
             session.tick()
             if (!session.playing) break
-            delay(if (windowFocused) 240L else 480L)
+            val interval = if (windowFocused) 240L else 480L
+            val untilSkip = session.nextSkipMs?.minus(session.position)?.takeIf { it > 0 }
+            delay(if (untilSkip == null) interval else (untilSkip / session.speed).toLong().coerceIn(16L,interval))
         } while (true)
     }
     LaunchedEffect(session, session.ready) {

@@ -87,7 +87,8 @@ object Bili {
                 }
                 Detail(parts.firstOrNull { source.episode == 0L || it.episode == source.episode }
                     ?: throw ServiceError("该内容尚未上线或暂不可播放"), parts,
-                    VideoInfo(tags = j.optJSONArray("styles").objects().map { it.str("name") }.filter { it.isNotBlank() }))
+                    VideoInfo(tags = j.optJSONArray("styles").objects().map { it.str("name") }.filter { it.isNotBlank() }),
+                    episodeMarks = episodes.associate { it.optLong("id") to seasonMarks(it) })
             }
             else -> {
                 val j = get("/x/web-interface/view?bvid=${source.bvid}").getJSONObject("data")
@@ -121,6 +122,7 @@ object Bili {
 
     internal suspend fun playback(c: Clip, quality: Int, account: Account, progressive: Boolean = false): Stream = withContext(Dispatchers.IO) {
         if (c.live) return@withContext account.livePlayback(c.room,quality)
+        var marks = emptyList<VideoMark>()
         if (!progressive) {
             val formats = try {
                 if (c.episode == 0L) account.videoFormats(c,quality)
@@ -131,8 +133,9 @@ object Bili {
               catch (_: Exception) { null }
             if (formats != null && !formats.optBoolean("is_drm") && formats.optInt("is_drm") == 0 &&
                 formats.optInt("is_preview") == 0 && !formats.optBoolean("is_preview")) {
+                if (c.episode > 0) marks = streamMarks(formats)
                 val dash = dashStream(formats,quality)
-                if (dash != null) return@withContext dash
+                if (dash != null) return@withContext dash.copy(marks = marks)
             }
         }
         val path = when {
@@ -146,7 +149,7 @@ object Bili {
         }
         if (body.optInt("is_preview") == 1 || body.optBoolean("is_preview") || body.optBoolean("is_drm") || body.optInt("is_drm") == 1)
             throw ServiceError("当前内容需要会员权限或受版权保护")
-        val result = stream(body, false)
+        val result = stream(body, false).copy(marks = (marks + streamMarks(body)).distinctBy { it.kind })
         if (c.episode == 0L && result.length > 0) return@withContext result
         val urls = streamCandidates(body)
         val check = client.newBuilder().callTimeout(5,TimeUnit.SECONDS).build()

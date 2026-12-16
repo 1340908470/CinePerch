@@ -57,10 +57,7 @@ internal fun heartbeat(clip: Clip, seconds: Long): Map<String,String> {
     }
 }
 
-private suspend fun Account.bookmark(clip: Clip, chooseEpisode: Boolean): Bookmark? {
-    if (chooseEpisode && clip.season > 0) {
-        return seasonBookmark(get("/pgc/view/web/season/user/status?season_id=${clip.season}"))
-    }
+internal suspend fun Account.playerData(clip: Clip): JSONObject {
     val fields = buildMap {
         put("cid",clip.cid.toString())
         if (clip.aid > 0) put("aid",clip.aid.toString())
@@ -70,7 +67,7 @@ private suspend fun Account.bookmark(clip: Clip, chooseEpisode: Boolean): Bookma
     }
     val url = webQuery(fields)?.let { "/x/player/wbi/v2?$it" }
         ?: "/x/player/v2?" + fields.entries.joinToString("&") { "${it.key}=${it.value}" }
-    return playerBookmark(get(url))
+    return read(url)
 }
 
 internal fun historyRetryDelay(failure: Exception, attempts: Int): Long? {
@@ -151,7 +148,8 @@ internal class ProgressSync(private val account: Account) {
         if (pending.size > 32) pending.remove(pending.keys.first())
         queue.trySend(item)
     }
-    suspend fun resolve(revision: Int, source: Clip, detail: Detail, prefs: SharedPreferences): Pair<Detail,Long> {
+    suspend fun resolve(revision: Int, source: Clip, detail: Detail, prefs: SharedPreferences,
+                        onPlayerData: (Clip,JSONObject) -> Unit = { _,_ -> }): Pair<Detail,Long> {
         val c = detail.clip
         val group = c.progressGroup
         val active = pending.values.lastOrNull {
@@ -164,7 +162,14 @@ internal class ProgressSync(private val account: Account) {
                 Bookmark(c.cid,prefs.getLong(c.key,source.historyMs),c.episode)
             active != null -> Bookmark(active.clip.cid,active.seconds*1000,active.clip.episode)
             else -> try {
-                account.bookmark(c,source.episode == 0L && !source.explicitPart).also {
+                val bookmark = if (source.episode == 0L && !source.explicitPart && c.season > 0) {
+                    seasonBookmark(account.get("/pgc/view/web/season/user/status?season_id=${c.season}"))
+                } else {
+                    val data = account.playerData(c)
+                    onPlayerData(c,data)
+                    playerBookmark(data)
+                }
+                bookmark.also {
                     android.util.Log.i("BiCoBiCo","Progress read succeeded season=${c.season > 0} hasBookmark=${it != null}")
                 }
             } catch (e: CancellationException) { throw e }
