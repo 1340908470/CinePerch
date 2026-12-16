@@ -156,6 +156,8 @@ private fun TimelineSettings(opts: PlaybackOptions) {
         DropdownSetting("顶部进度条",options.top,TopBarMode.entries,{ it.label }) {
             opts.timeline = options.copy(top = it)
         }
+        Separator()
+        Setting("显示顶部标签",opts.showTopLabels,change = opts::changeTopLabels)
     }
     Group("官方") {
         SkipSettings("跳过片头片尾",options.official) { opts.timeline = options.copy(official = it) }

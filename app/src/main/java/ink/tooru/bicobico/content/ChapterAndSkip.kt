@@ -10,6 +10,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.Material
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,49 +65,40 @@ internal fun ChapterList(player: Playback?, chapters: List<VideoMark>, locked: B
 }
 
 @Composable
-private fun NoticeAction(label: String, emphasized: Boolean = false, click: () -> Unit) {
-    Box(Modifier.height(42.dp).background(if (emphasized) pink else selectedSurface,CircleShape)
-        .target(CircleShape,click).padding(horizontal = 12.dp),contentAlignment = Alignment.Center) {
-        Text(label,color = if (!emphasized) primary else if (primary.red > .5f) Color.Black else Color.White,fontSize = 15.sp,fontWeight = FontWeight.Bold)
+private fun NoticeAction(label: String, click: () -> Unit) {
+    Box(Modifier.height(40.dp).widthIn(min = 40.dp).target(CircleShape,click).padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label,color = if (label == "×") secondary else pink,fontSize = if (label == "×") 19.sp else 14.sp,
+            fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
-internal fun BoxScope.SkipNotice(player: Playback, state: PlayerMarks) {
+internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp, controls: Boolean) {
     if (player.previewMs != null) return
     val prompt = state.prompt
     val last = state.receipt
     if (prompt == null && last == null) return
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val slide by animateFloatAsState(if (shown) 1f else 0f,tween(210),label = "跳过提示")
-    Column(Modifier.align(Alignment.BottomEnd).padding(14.dp).widthIn(max = 336.dp)
-        .zOffset { 26.dp.toPx() }.graphicsLayer { translationX = (1-slide)*size.width; alpha = slide }
-        .timelineSurface(RoundedCornerShape(22.dp)).padding(14.dp,10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (prompt != null) {
-            val mark = prompt.mark
-            val end = timeLabel(mark.end/1000)
-            val remaining = if (prompt.seconds > 0) " · ${prompt.seconds} 秒" else ""
-            val title = if (prompt.automatic) "即将跳过${mark.title}" else "${mark.title} · 提醒跳过"
-            Text(title + remaining,color = mark.tint(),fontSize = 18.sp,fontWeight = FontWeight.Bold)
-            Text("${mark.source.label} · ${timeLabel(mark.start/1000)} – $end",color = primary,fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!prompt.automatic) NoticeAction("跳至结束 $end",true) {
+    Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopRight,
+        offset = DpOffset3D(width * .475f,if (controls) 36.dp else (-44).dp,0.dp),enableMaterialBackground = false) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val slide by animateFloatAsState(if (shown) 1f else 0f,tween(170),label = "提示")
+        Row(Modifier.graphicsLayer { translationX = (1-slide)*8.dp.toPx(); alpha = slide }
+            .clip(CircleShape).backgroundMaterial(enable = true,style = Material.Regular)
+            .padding(start = 16.dp,end = 3.dp),verticalAlignment = Alignment.CenterVertically) {
+            if (last != null) {
+                Text("已跳过${last.mark.title} · ${last.secondsLabel} 秒",color = primary,fontSize = 14.sp)
+                NoticeAction("撤销") { if (state.receipt == last) state.undo() }
+            } else if (prompt != null) {
+                val mark = prompt.mark
+                val remaining = if (prompt.seconds > 0) " · ${prompt.seconds} 秒" else ""
+                val title = if (prompt.automatic) "即将跳过${mark.title}" else mark.title
+                Text(title + remaining,color = primary,fontSize = 14.sp)
+                if (!prompt.automatic) NoticeAction("跳至 ${timeLabel(mark.end/1000)}") {
                     if (state.prompt?.mark == mark && player.position < mark.end) state.jump(mark)
                 }
-                NoticeAction("取消本次") { if (state.prompt?.mark == mark) state.cancel() }
-            }
-        }
-        if (last != null) {
-            val mark = last.mark
-            val end = timeLabel(mark.end/1000)
-            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("已跳过${mark.title} · ${last.secondsLabel} 秒",color = mark.tint(),fontSize = 17.sp,fontWeight = FontWeight.Bold)
-                    Text("${mark.source.label} · ${timeLabel(last.from/1000)} → $end",color = primary,fontSize = 14.sp)
-                }
-                NoticeAction("撤销") { if (state.receipt == last) state.undo() }
+                NoticeAction("×") { if (state.prompt?.mark == mark) state.cancel() }
             }
         }
     }

@@ -54,6 +54,12 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         prefs.getBoolean(key,enabled),prefs.getBoolean(key+"Auto",true),
         prefs.getBoolean(key+"Early",true),prefs.getInt(key+"Seconds",5).coerceIn(1,15))
 
+    var showTopLabels by mutableStateOf(prefs.getBoolean("showTopLabels",true))
+        private set
+    fun changeTopLabels(visible: Boolean) {
+        showTopLabels = visible
+        prefs.edit().putBoolean("showTopLabels", visible).apply()
+    }
     var timeline by mutableStateOf(TimelineOptions(
         chapters = prefs.getBoolean("videoChapters",true),
         top = TopBarMode.entries.find { it.name == prefs.getString("topBar",null) } ?: TopBarMode.ALWAYS,

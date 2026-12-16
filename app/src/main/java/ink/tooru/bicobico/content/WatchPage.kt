@@ -390,9 +390,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,quality = qualityMenu,extras = extras)
         }
+        if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth,controlsVisible)
         if (active && marks != null && session.duration > 0 &&
             opts.timeline.top.visible(controlsVisible && !panels.locked)) {
-            TopTimeline(session,timeline,marks,maxWidth,panels.locked)
+            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels,controlsVisible)
         }
     }
 
@@ -523,7 +524,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         }
                         // Only time links intercept input above the video gesture surface.
                         if (dan && showOverlay) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration,windowFocused)
-                        if (active && marks != null && !panels.locked) SkipNotice(session,marks)
                     }
                 }
             }
