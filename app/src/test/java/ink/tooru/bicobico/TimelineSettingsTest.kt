@@ -85,12 +85,31 @@ class TimelineSettingsTest {
         assertFalse(custom.any { it.endpoint == primary.endpoint })
     }
 
+    @Test fun communityDefaultsToNoActionAndPersistsEachModeIndependently() {
+        val prefs = preferences()
+        assertEquals(SkipMode.NONE,PlaybackOptions(prefs).timeline.community.mode)
+        assertEquals(SkipMode.AUTO,PlaybackOptions(prefs).timeline.official.mode)
+        prefs.edit().putBoolean("skipCommunity",true).putBoolean("skipCommunityAuto",true)
+            .putBoolean("skipOfficialAuto",false).apply()
+        assertEquals(SkipMode.NONE,PlaybackOptions(prefs).timeline.community.mode)
+        prefs.edit().putBoolean("skipCommunityAuto",false).apply()
+        val options = PlaybackOptions(prefs)
+        assertEquals(SkipMode.REMIND,options.timeline.community.mode)
+        for (mode in SkipMode.entries) {
+            options.timeline = options.timeline.copy(community = SkipPolicy(true,mode,true,8))
+            options.save()
+            val saved = PlaybackOptions(prefs).timeline
+            assertEquals(options.timeline.community,saved.community)
+            assertEquals(SkipMode.REMIND,saved.official.mode)
+        }
+    }
+
     @Test fun everySettingRoundTripsIndependently() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)
         assertEquals(TimelineOptions(),options.timeline)
         val chosen = TimelineOptions(chapters = false,top = TopBarMode.ALWAYS,
-            official = SkipPolicy(false,false,true,2),community = SkipPolicy(true,true,false,12),
+            official = SkipPolicy(false,SkipMode.REMIND,true,2),community = SkipPolicy(true,SkipMode.AUTO,false,12),
             preferCommunity = true,categories = setOf(MarkKind.OUTRO,MarkKind.HIGHLIGHT))
         options.timeline = chosen
         options.save()

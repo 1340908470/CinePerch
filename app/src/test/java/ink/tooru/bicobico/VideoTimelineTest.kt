@@ -13,7 +13,7 @@ class VideoTimelineTest {
     private val otherEd = ed.copy(source = MarkSource.COMMUNITY,start = 1313000,end = 1402000)
     private val ad = VideoMark(MarkSource.COMMUNITY,MarkKind.SPONSOR,540000,570000)
     private val chapter = VideoMark(MarkSource.UP,MarkKind.CHAPTER,0,151000,"启航")
-    private val enabled = TimelineOptions(community = SkipPolicy(enabled = true))
+    private val enabled = TimelineOptions(community = SkipPolicy(enabled = true,mode = SkipMode.AUTO))
     private val all = listOf(chapter,op,ed,otherOp,otherEd,ad)
     private fun timeline(options: TimelineOptions = enabled, data: List<VideoMark> = all) =
         VideoTimeline(data,options,1421000)
@@ -110,8 +110,34 @@ class VideoTimelineTest {
         assertEquals(op,SkipControl().due(timeline(),151000,true))
     }
 
+    @Test fun defaultCommunityModeKeepsLabelsAndManualActionsButNeverPromptsOrSkips() {
+        val options = TimelineOptions(community = SkipPolicy(enabled = true),preferCommunity = true)
+        val t = timeline(options,listOf(ad,otherOp))
+        val control = SkipControl()
+        assertTrue(t.showTopBar)
+        assertEquals(listOf(otherOp,ad),t.labelMarks)
+        assertTrue(t.active.isEmpty())
+        for (ms in listOf(144000L,149000L,535000L,540000L,552000L,569999L)) {
+            assertNull(control.prompt(t,ms))
+            assertNull(control.due(t,ms,true))
+        }
+        assertEquals(18000L,control.skip(ad,552000L)?.skippedMs)
+    }
+
+    @Test fun inactiveCommunityPolicyNeverBlocksOfficialCreditsOrForgetsPriority() {
+        val options = enabled.copy(community = enabled.community.copy(mode = SkipMode.NONE),preferCommunity = true)
+        assertFalse(options.showSourcePreference)
+        val t = VideoTimeline(all,options,1421000,waitingForCommunity = true)
+        assertEquals(listOf(op,ed),t.active)
+        assertFalse(t.dim(op))
+        assertEquals(op,SkipControl().prompt(t,146000)?.mark)
+        assertEquals(ed,SkipControl().due(t,1315000,true))
+        val restored = timeline(options.copy(community = enabled.community))
+        assertEquals(listOf(otherOp,ad,otherEd),restored.active)
+    }
+
     @Test fun remindersWaitForClickAfterZeroEvenWhilePlaying() {
-        val t = timeline(enabled.copy(community = SkipPolicy(true,false,true,5)))
+        val t = timeline(enabled.copy(community = SkipPolicy(true,SkipMode.REMIND,true,5)))
         val c = SkipControl()
         assertNull(c.prompt(t,534999))
         assertEquals(5L,c.prompt(t,535000)?.seconds)
@@ -126,12 +152,12 @@ class VideoTimelineTest {
 
     @Test fun earlyOffChangesOnlyPreviewsAndPauseNeverExecutes() {
         val c = SkipControl()
-        for (auto in listOf(false,true)) {
-            val t = timeline(enabled.copy(community = SkipPolicy(true,auto,false)))
+        for (mode in listOf(SkipMode.REMIND,SkipMode.AUTO)) {
+            val t = timeline(enabled.copy(community = SkipPolicy(true,mode,false)))
             assertNull(c.prompt(t,539999))
             assertEquals(ad,c.prompt(t,540000)?.mark)
             assertNull(c.due(t,540000,false))
-            assertEquals(if (auto) ad else null,c.due(t,540000,true))
+            assertEquals(if (mode == SkipMode.AUTO) ad else null,c.due(t,540000,true))
         }
     }
 

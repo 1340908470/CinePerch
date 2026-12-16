@@ -15,25 +15,31 @@ internal enum class TopBarMode(val label: String) {
     }
 }
 
+internal enum class SkipMode(val label: String) {
+    NONE("不做处理"), AUTO("自动跳过"), REMIND("提醒跳过")
+}
+
 internal data class SkipPolicy(
     val enabled: Boolean = false,
-    val auto: Boolean = true,
+    val mode: SkipMode = SkipMode.NONE,
     val early: Boolean = true,
     val seconds: Int = 5
 ) {
-    val leadMs get() = if (early) seconds * 1000L else 0L
+    val auto get() = mode == SkipMode.AUTO
+    val leadMs get() = if (early && mode != SkipMode.NONE) seconds * 1000L else 0L
 }
 
 internal data class TimelineOptions(
     val chapters: Boolean = true,
     val top: TopBarMode = TopBarMode.AUTO,
-    val official: SkipPolicy = SkipPolicy(enabled = true),
+    val official: SkipPolicy = SkipPolicy(enabled = true,mode = SkipMode.AUTO),
     val community: SkipPolicy = SkipPolicy(),
     val preferCommunity: Boolean = false,
     val categories: Set<MarkKind> = MarkKind.entries.filter { it.category.isNotEmpty() }.toSet()
 ) {
     fun policy(mark: VideoMark) = if (mark.source == MarkSource.OFFICIAL) official else community
-    val showSourcePreference get() = community.enabled && official.enabled && categories.any { it.credits }
+    val showSourcePreference get() = community.enabled && community.mode != SkipMode.NONE &&
+        official.enabled && categories.any { it.credits }
 }
 
 internal data class MarkTrack(val source: MarkSource, val marks: List<VideoMark>)
@@ -76,14 +82,17 @@ internal class VideoTimeline(raw: List<VideoMark>, val options: TimelineOptions,
     // Full-video tags have no timestamp to draw on the top bar.
     val labelMarks = visible.filter { it.kind != MarkKind.FULL }
     val showTopBar = options.top.visible(labelMarks.isNotEmpty())
-    private val preferred = if (options.preferCommunity) MarkSource.COMMUNITY else MarkSource.OFFICIAL
+    private val preferCommunity = options.showSourcePreference && options.preferCommunity
+    private val preferred = if (preferCommunity) MarkSource.COMMUNITY else MarkSource.OFFICIAL
 
     // Hold only conflicting official decisions until the independent, bounded lookup resolves.
-    private fun awaiting(mark: VideoMark) = waitingForCommunity && options.community.enabled &&
-        options.preferCommunity && mark.source == MarkSource.OFFICIAL && mark.kind in options.categories
+    private fun awaiting(mark: VideoMark) = waitingForCommunity && preferCommunity &&
+        mark.source == MarkSource.OFFICIAL && mark.kind in options.categories
     fun dim(mark: VideoMark) = mark.kind.credits && mark.source != preferred &&
         visible.any { it.kind == mark.kind && it.source == preferred }
-    val active = visible.filter { it.skippable && !dim(it) && !awaiting(it) }.distinctBy { it.group }
+    val active = visible.filter {
+        it.skippable && options.policy(it).mode != SkipMode.NONE && !dim(it) && !awaiting(it)
+    }.distinctBy { it.group }
 }
 
 // OP and ED each have one identity across sources. Separate ads remain individually cancellable.

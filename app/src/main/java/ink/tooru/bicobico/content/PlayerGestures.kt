@@ -19,6 +19,7 @@ import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.SkipPolicy
+import ink.tooru.bicobico.player.SkipMode
 import ink.tooru.bicobico.player.TimelineOptions
 import ink.tooru.bicobico.player.TopBarMode
 import kotlinx.coroutines.*
@@ -50,9 +51,14 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
     val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
     var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
-    private fun readPolicy(key: String, enabled: Boolean) = SkipPolicy(
-        prefs.getBoolean(key,enabled),prefs.getBoolean(key+"Auto",true),
-        prefs.getBoolean(key+"Early",true),prefs.getInt(key+"Seconds",5).coerceIn(1,15))
+    private fun readPolicy(key: String, defaults: SkipPolicy): SkipPolicy {
+        // Older builds wrote Auto=true even if the user never picked a mode.
+        val saved = prefs.getString(key+"Mode",null)
+        val mode = SkipMode.entries.find { it.name == saved }
+            ?: if (prefs.getBoolean(key+"Auto",true)) defaults.mode else SkipMode.REMIND
+        return SkipPolicy(prefs.getBoolean(key,defaults.enabled),mode,
+            prefs.getBoolean(key+"Early",true),prefs.getInt(key+"Seconds",5).coerceIn(1,15))
+    }
 
     var communitySources by mutableStateOf(decodeSources(prefs.getString("communitySources",null),
         upgrade = prefs.getInt("communitySourcesVersion",1) < 2))
@@ -72,7 +78,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var timeline by mutableStateOf(TimelineOptions(
         chapters = prefs.getBoolean("videoChapters",true),
         top = TopBarMode.restore(prefs.getString("topBar",null)),
-        official = readPolicy("skipOfficial",true), community = readPolicy("skipCommunity",false),
+        official = readPolicy("skipOfficial",TimelineOptions().official),
+        community = readPolicy("skipCommunity",TimelineOptions().community),
         preferCommunity = prefs.getBoolean("preferCommunity",false),
         categories = TimelineOptions().categories.filterTo(mutableSetOf()) {
             prefs.getBoolean("skipCategory."+it.category,true)
@@ -80,7 +87,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     ))
 
     private fun android.content.SharedPreferences.Editor.policy(key: String, value: SkipPolicy) =
-        putBoolean(key,value.enabled).putBoolean(key+"Auto",value.auto)
+        putBoolean(key,value.enabled).putString(key+"Mode",value.mode.name)
             .putBoolean(key+"Early",value.early).putInt(key+"Seconds",value.seconds)
 
     fun save() {

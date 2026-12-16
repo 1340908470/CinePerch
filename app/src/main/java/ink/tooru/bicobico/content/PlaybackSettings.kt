@@ -22,6 +22,7 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.SkipPolicy
+import ink.tooru.bicobico.player.SkipMode
 import ink.tooru.bicobico.player.TimelineOptions
 import ink.tooru.bicobico.player.TopBarMode
 import ink.tooru.bicobico.data.CommunitySource
@@ -145,10 +146,18 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
 }
 
 @Composable
-private fun SkipSettings(title: String, policy: SkipPolicy, change: (SkipPolicy) -> Unit) {
+private fun SkipSettings(title: String, policy: SkipPolicy, allowNone: Boolean = false, change: (SkipPolicy) -> Unit) {
     Setting(title,policy.enabled) { change(policy.copy(enabled = it)) }
     if (!policy.enabled) return
-    OptionGrid(listOf("自动跳过","提醒跳过"),if (policy.auto) 0 else 1,2,title) { change(policy.copy(auto = it == 0)) }
+    val modes = if (allowNone) SkipMode.entries else listOf(SkipMode.AUTO,SkipMode.REMIND)
+    OptionGrid(modes.map { it.label },modes.indexOf(policy.mode),modes.size,title) {
+        change(policy.copy(mode = modes[it]))
+    }
+    if (policy.mode == SkipMode.NONE) {
+        Text("仅显示标注，可点击标签手动跳转。",color = secondary,fontSize = 14.sp,
+            modifier = Modifier.padding(horizontal = 4.dp,vertical = 8.dp))
+        return
+    }
     Setting("提前提醒",policy.early) { change(policy.copy(early = it)) }
     if (policy.early) StepSetting("提前秒数",policy.seconds,1..15,1,"${policy.seconds} 秒") {
         change(policy.copy(seconds = it))
@@ -261,7 +270,7 @@ private fun TimelineSettings(opts: PlaybackOptions, openCommunitySettings: () ->
         SkipSettings("跳过片头片尾",options.official) { opts.timeline = options.copy(official = it) }
     }
     Group("社区标注") {
-        SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
+        SkipSettings("空降助手",options.community,allowNone = true) { opts.timeline = options.copy(community = it) }
         if (options.showSourcePreference && opts.communitySources.any { it.enabled }) {
             Separator()
             Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {

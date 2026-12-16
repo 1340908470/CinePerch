@@ -10,7 +10,7 @@ class TimelineReviewTest {
     private val intro = VideoMark(MarkSource.OFFICIAL,MarkKind.INTRO,0,50000)
     private val ad = VideoMark(MarkSource.COMMUNITY,MarkKind.SPONSOR,82500,82700)
     private val chapter = VideoMark(MarkSource.UP,MarkKind.CHAPTER,0,80000,"启航")
-    private val options = TimelineOptions(community = SkipPolicy(enabled = true))
+    private val options = TimelineOptions(community = SkipPolicy(enabled = true,mode = SkipMode.AUTO))
 
     @Test fun collapsedSpatialClipAndPointerAreaCoverOnlyTheBottomCapsule() {
         for (count in 0..3) {
