@@ -21,6 +21,14 @@ class TimelineReviewTest {
                 val closed = hoverClipTop(bottom,44*density,false)
                 assertEquals(44*density,bottom-closed)
                 assertEquals(0,hoverClipTop(bottom,44*density,true))
+                assertTrue(acceptsHover(closed.toFloat(),bottom,44*density,false))
+                assertFalse(acceptsHover(closed-.5f,bottom,44*density,false))
+                assertFalse(acceptsHover(bottom.toFloat(),bottom,44*density,true))
+                if (count > 0) {
+                    assertFalse(acceptsHover(18f*density,bottom,44*density,false))
+                    assertTrue(acceptsHover(18f*density,bottom,44*density,true))
+                    assertTrue(acceptsHover(46f*density,bottom,44*density,true))
+                }
                 if (count == 3) {
                     for (distance in 50..140) assertTrue(bottom-distance*density < closed)
                 }
@@ -44,6 +52,41 @@ class TimelineReviewTest {
         assertNull(pinchTarget(emptyList(),0f,20f))
     }
 
+    @Test fun changingRowsAtTheSameXAlwaysReadsTheMarkUnderThePointer() {
+        val official = intro.copy(start = 151000,end = 241000)
+        val backup = official.copy(source = MarkSource.COMMUNITY,start = 149000,end = 239000)
+        val rows = VideoTimeline(listOf(official,backup),options,1421000).tracks.map { it.targets(747.2f,1421000) }
+        for (y in listOf(67f,18f,67f,18f,67f)) {
+            val expected = if (y == 67f) official else backup
+            assertEquals(expected,inspectedTarget(rows,127.5f,y))
+            assertEquals(expected,pinchTarget(rows,127.5f,y))
+            assertEquals(expected,inspectedTarget(rows,85f,y))
+            assertNull(pinchTarget(rows,85f,y))
+            assertEquals(expected,inspectedTarget(rows,54f,y))
+            assertNull(pinchTarget(rows,54f,y))
+        }
+        assertNull(inspectedTarget(rows,127.5f,48f))
+        assertNull(inspectedTarget(rows,127.5f,117f))
+    }
+
+    @Test fun fourSecondInteractionAndChapterAreDifferentAtRecordedSpatialCoordinates() {
+        val storm = chapter.copy(start = 632000,end = 1100000,title = "风暴之眼")
+        val interaction = VideoMark(MarkSource.COMMUNITY,MarkKind.INTERACTION,1032000,1036000)
+        val timeline = VideoTimeline(listOf(storm,interaction),options,1421000)
+        val rows = timeline.tracks.map { it.targets(747.2f,1421000) }
+        val inset = RAIL_INSET + SOURCE_WIDTH
+        assertEquals(storm,pinchTarget(rows,543f-inset,68.5f))
+        assertEquals(interaction,pinchTarget(rows,636f-inset,18f))
+        assertEquals(interaction,pinchTarget(rows,635f-inset,19.5f))
+        assertNull(pinchTarget(rows,636f-inset,47f))
+        assertTrue(storm.description(false).contains("风暴之眼"))
+        assertTrue(interaction.description(false).contains("跳至结束 17:16"))
+        val skip = SkipControl()
+        val receipt = requireNotNull(skip.skip(interaction,storm.start))
+        assertEquals(1036000L,receipt.mark.end)
+        assertEquals(632000L,skip.undo(receipt))
+    }
+
     @Test fun packedShortTargetsKeepSeparatePinchAreasAndWholeTagsNeverJump() {
         val second = ad.copy(start = 82800,end = 82900)
         val full = ad.copy(kind = MarkKind.FULL,start = 0,end = 0)
@@ -54,13 +97,13 @@ class TimelineReviewTest {
     }
 
     @Test fun compactTracksLeaveSpaceForTheKnobAndEachOther() {
-        val knobTop = 8f + 7f/2 + 12f/2
+        val knobTop = 6f + 6f/2 + 12f/2
         assertTrue(miniTrackBottom(0) > knobTop)
         for (i in 1..2) {
-            assertTrue(miniTrackBottom(i) > miniTrackBottom(i-1)+3)
+            assertTrue(miniTrackBottom(i) > miniTrackBottom(i-1)+2)
             assertTrue(miniTrackInset(i) > miniTrackInset(i-1))
         }
-        assertTrue(miniTrackBottom(2)+3 < CAPSULE_HEIGHT)
+        assertTrue(miniTrackBottom(2)+2 < CAPSULE_HEIGHT)
     }
 
     @Test fun descriptionsIdentifyBackupAndDifferentiatePoints() {

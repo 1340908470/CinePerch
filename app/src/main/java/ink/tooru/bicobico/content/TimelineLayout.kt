@@ -15,10 +15,21 @@ internal const val COLLAPSE_DELAY = 420L
 internal fun timelineHeight(rows: Int, open: Boolean) = CAPSULE_HEIGHT + if (open) rows * ROW_PITCH else 0
 internal fun hoverClipTop(heightPx: Int, capsulePx: Int, open: Boolean) =
     if (open) 0 else (heightPx - capsulePx).coerceAtLeast(0)
-internal fun miniTrackBottom(index: Int) = 21 + index * 5
+internal fun acceptsHover(y: Float, height: Int, capsule: Int, expanded: Boolean): Boolean =
+    y >= hoverClipTop(height,capsule,expanded) && y < height
+
+internal fun miniTrackBottom(index: Int) = 16 + index * 3
 internal fun miniTrackInset(index: Int) = index * 2
 
-internal data class MarkTarget(val mark: VideoMark, val left: Float, val width: Float)
+internal data class MarkTarget(
+    val mark: VideoMark, val left: Float, val width: Float,
+    val stripLeft: Float, val stripWidth: Float, val labelLeft: Float?, val labelWidth: Float
+) {
+    val name get() = if (mark.kind == MarkKind.FULL) "全片" else mark.title
+    fun hitsButton(x: Float) = x >= left && x < left + width
+    fun hitsDetail(x: Float) = (labelLeft != null && x >= labelLeft && x < labelLeft + labelWidth) ||
+        (mark.skippable && x >= stripLeft && x < stripLeft + stripWidth)
+}
 
 internal fun MarkTrack.targets(width: Float,duration: Long): List<MarkTarget> {
     val chapters = source == MarkSource.UP
@@ -27,20 +38,37 @@ internal fun MarkTrack.targets(width: Float,duration: Long): List<MarkTarget> {
         val left = starts[index]
         val next = starts.getOrNull(index+1) ?: width
         val size = if (chapters) (width*mark.end/duration-left).coerceAtLeast(22f) else 44f
-        MarkTarget(mark,left,size.coerceAtMost(next-left))
+        val button = size.coerceAtMost(next-left)
+        val stripLeft = width*mark.start/duration
+        val stripWidth = (width*(mark.end-mark.start)/duration).coerceAtLeast(3f)
+        val labelWidth = ((if (mark.kind == MarkKind.FULL) 2 else mark.title.length)*15f + 20f).coerceAtLeast(52f)
+        val previous = if (index == 0) 0f else minOf(starts[index-1]+44f,left)
+        val before = if (mark.skippable) minOf(left,stripLeft) else left
+        val labelLeft = when {
+            chapters -> null
+            before - previous >= labelWidth -> before - labelWidth
+            next - left - button >= labelWidth * (if (index == marks.lastIndex) 1 else 2) -> left + button
+            else -> null
+        }
+        MarkTarget(mark,left,button,stripLeft,stripWidth,labelLeft,labelWidth)
     }
 }
 
-// Only called for system-confirmed pinches delivered through the spatial hover clip.
-// Reuse the actual layout, including adjustments for tiny and adjacent segments.
-internal fun pinchTarget(rows: List<List<MarkTarget>>, x: Float, y: Float): VideoMark? {
+// The same row and button bounds serve a moving controller and a confirmed pinch.
+// A label or the colored interval can show details but never extends the skip button.
+private fun targetAt(rows: List<List<MarkTarget>>, x: Float, y: Float, inspect: Boolean): VideoMark? {
     if (!x.isFinite() || !y.isFinite()) return null
     val rowTop = y - (CAPSULE_HEIGHT - ROW_HEIGHT)
     if (rowTop < 0 || x < 0 || rowTop % ROW_PITCH >= ROW_HEIGHT) return null
     val index = rows.lastIndex - (rowTop / ROW_PITCH).toInt()
-    return rows.getOrNull(index)?.firstOrNull { x >= it.left && x < it.left + it.width }
-        ?.mark?.takeUnless { it.kind == MarkKind.FULL }
+    val row = rows.getOrNull(index) ?: return null
+    val button = row.firstOrNull { it.hitsButton(x) }?.mark
+    if (!inspect) return button?.takeUnless { it.kind == MarkKind.FULL }
+    return button ?: row.lastOrNull { it.hitsDetail(x) }?.mark
 }
+
+internal fun pinchTarget(rows: List<List<MarkTarget>>, x: Float, y: Float) = targetAt(rows,x,y,false)
+internal fun inspectedTarget(rows: List<List<MarkTarget>>, x: Float, y: Float) = targetAt(rows,x,y,true)
 
 internal val VideoMark.chapterLabel get() = if (kind == MarkKind.POINT) "◆ $title" else title
 

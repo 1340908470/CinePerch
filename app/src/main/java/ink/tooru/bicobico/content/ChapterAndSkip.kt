@@ -58,9 +58,9 @@ internal fun ChapterList(player: Playback?, chapters: List<VideoMark>, locked: B
 
 @Composable
 private fun NoticeAction(label: String, emphasized: Boolean = false, click: () -> Unit) {
-    Box(Modifier.height(42.dp).background(if (emphasized) Color(0xFFFF95BB) else Color.White.copy(.13f),CircleShape)
+    Box(Modifier.height(42.dp).background(if (emphasized) pink else selectedSurface,CircleShape)
         .target(CircleShape,click).padding(horizontal = 12.dp),contentAlignment = Alignment.Center) {
-        Text(label,color = if (emphasized) Color(0xFF171B2C) else Color.White,fontSize = 15.sp,fontWeight = FontWeight.Bold)
+        Text(label,color = if (!emphasized) primary else if (primary.red > .5f) Color.Black else Color.White,fontSize = 15.sp,fontWeight = FontWeight.Bold)
     }
 }
 
@@ -75,7 +75,7 @@ internal fun BoxScope.SkipNotice(player: Playback, state: PlayerMarks) {
     val slide by animateFloatAsState(if (shown) 1f else 0f,tween(210),label = "跳过提示")
     Column(Modifier.align(Alignment.BottomEnd).padding(14.dp).widthIn(max = 336.dp)
         .zOffset { 26.dp.toPx() }.graphicsLayer { translationX = (1-slide)*size.width; alpha = slide }
-        .background(Color(0xEE101C31),RoundedCornerShape(22.dp)).padding(14.dp,10.dp),
+        .timelineSurface(RoundedCornerShape(22.dp)).padding(14.dp,10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (prompt != null) {
             val mark = prompt.mark
@@ -83,7 +83,7 @@ internal fun BoxScope.SkipNotice(player: Playback, state: PlayerMarks) {
             val remaining = if (prompt.seconds > 0) " · ${prompt.seconds} 秒" else ""
             val title = if (prompt.automatic) "即将跳过${mark.title}" else "${mark.title} · 提醒跳过"
             Text(title + remaining,color = mark.tint(),fontSize = 18.sp,fontWeight = FontWeight.Bold)
-            Text("${mark.source.label} · ${timeLabel(mark.start/1000)} – $end",color = Color.White,fontSize = 14.sp)
+            Text("${mark.source.label} · ${timeLabel(mark.start/1000)} – $end",color = primary,fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!prompt.automatic) NoticeAction("跳至结束 $end",true) {
                     if (state.prompt?.mark == mark && player.position < mark.end) state.jump(mark)
@@ -97,7 +97,7 @@ internal fun BoxScope.SkipNotice(player: Playback, state: PlayerMarks) {
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("已跳过${mark.title} · ${last.secondsLabel} 秒",color = mark.tint(),fontSize = 17.sp,fontWeight = FontWeight.Bold)
-                    Text("${mark.source.label} · ${timeLabel(last.from/1000)} → $end",color = Color.White,fontSize = 14.sp)
+                    Text("${mark.source.label} · ${timeLabel(last.from/1000)} → $end",color = primary,fontSize = 14.sp)
                 }
                 NoticeAction("撤销") { if (state.receipt == last) state.undo() }
             }
