@@ -104,6 +104,16 @@ class TimelineSettingsTest {
         }
     }
 
+    @Test fun officialNoActionPersistsIndependentlyOfCommunityMode() {
+        val prefs = preferences()
+        val options = PlaybackOptions(prefs)
+        options.timeline = options.timeline.copy(
+            official = SkipPolicy(true,SkipMode.NONE,true,8),
+            community = SkipPolicy(true,SkipMode.REMIND),preferCommunity = true)
+        options.save()
+        assertEquals(options.timeline,PlaybackOptions(prefs).timeline)
+    }
+
     @Test fun everySettingRoundTripsIndependently() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)

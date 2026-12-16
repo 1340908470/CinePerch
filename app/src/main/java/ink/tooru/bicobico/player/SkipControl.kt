@@ -25,6 +25,7 @@ internal data class SkipPolicy(
     val early: Boolean = true,
     val seconds: Int = 5
 ) {
+    val handlesSkips get() = enabled && mode != SkipMode.NONE
     val auto get() = mode == SkipMode.AUTO
     val leadMs get() = if (early && mode != SkipMode.NONE) seconds * 1000L else 0L
 }
@@ -38,8 +39,7 @@ internal data class TimelineOptions(
     val categories: Set<MarkKind> = MarkKind.entries.filter { it.category.isNotEmpty() }.toSet()
 ) {
     fun policy(mark: VideoMark) = if (mark.source == MarkSource.OFFICIAL) official else community
-    val showSourcePreference get() = community.enabled && community.mode != SkipMode.NONE &&
-        official.enabled && categories.any { it.credits }
+    val showSourcePreference get() = community.handlesSkips && official.handlesSkips && categories.any { it.credits }
 }
 
 internal data class MarkTrack(val source: MarkSource, val marks: List<VideoMark>)
@@ -82,16 +82,20 @@ internal class VideoTimeline(raw: List<VideoMark>, val options: TimelineOptions,
     // Full-video tags have no timestamp to draw on the top bar.
     val labelMarks = visible.filter { it.kind != MarkKind.FULL }
     val showTopBar = options.top.visible(labelMarks.isNotEmpty())
-    private val preferCommunity = options.showSourcePreference && options.preferCommunity
-    private val preferred = if (preferCommunity) MarkSource.COMMUNITY else MarkSource.OFFICIAL
+    private val preferred = when {
+        options.showSourcePreference && options.preferCommunity -> MarkSource.COMMUNITY
+        options.official.handlesSkips -> MarkSource.OFFICIAL
+        options.community.handlesSkips -> MarkSource.COMMUNITY
+        else -> null
+    }
 
     // Hold only conflicting official decisions until the independent, bounded lookup resolves.
-    private fun awaiting(mark: VideoMark) = waitingForCommunity && preferCommunity &&
+    private fun awaiting(mark: VideoMark) = waitingForCommunity && preferred == MarkSource.COMMUNITY &&
         mark.source == MarkSource.OFFICIAL && mark.kind in options.categories
-    fun dim(mark: VideoMark) = mark.kind.credits && mark.source != preferred &&
+    fun dim(mark: VideoMark) = mark.kind.credits && preferred != null && mark.source != preferred &&
         visible.any { it.kind == mark.kind && it.source == preferred }
     val active = visible.filter {
-        it.skippable && options.policy(it).mode != SkipMode.NONE && !dim(it) && !awaiting(it)
+        it.skippable && options.policy(it).handlesSkips && !dim(it) && !awaiting(it)
     }.distinctBy { it.group }
 }
 

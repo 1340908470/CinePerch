@@ -21,6 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.foundation.tooltip
+import androidx.compose.ui.res.painterResource
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
 import kotlinx.coroutines.launch
@@ -56,7 +59,10 @@ internal fun MoreMenu(clip: Clip?, remove: (() -> Unit)? = null, post: Post? = n
     val key = if (post != null) "post:${post.id}" else requireNotNull(clip).key
     var open by remember(key) { mutableStateOf(false) }
     Box {
-        Tool(R.drawable.ic_ellipsis, when { post != null -> "动态更多"; clip?.live == true -> "直播更多"; clip?.cinema == true -> "影视更多"; else -> "视频更多" }, selected = open) { open = !open }
+        val label = when { post != null -> "动态更多"; clip?.live == true -> "直播更多"; clip?.cinema == true -> "影视更多"; else -> "视频更多" }
+        Icon(painterResource(R.drawable.ic_ellipsis),label,
+            Modifier.size(38.dp).tooltip(text = label).target(CircleShape) { open = !open }.padding(9.dp),
+            tint = if (open) pink else primary)
         if (open) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { open = false }) {
             MenuActions(clip,post?.mid ?: clip?.mid ?: 0,
                 close = { open = false },
@@ -235,7 +241,7 @@ private fun Featured(account: Account, mid: Long, open: (Clip) -> Unit) {
     if (items.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(refreshScroll())) { Notice(state) }
     else LazyVerticalGrid(GridCells.Adaptive(230.dp),state = refreshGrid(),horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(items.filterNot { it.key in account.hidden }) { clip -> CoverCard(clip) { open(clip) } }
+        items(items.filterNot { it.key in account.hidden },key = { it.key }) { clip -> CoverCard(clip) { open(clip) } }
     }
 }
 
@@ -250,6 +256,7 @@ private fun Contributions(account: Account,mid: Long,open: (Clip) -> Unit) {
         key(order) {
             var page by remember { mutableIntStateOf(1) }
             var clips by remember { mutableStateOf(emptyList<Clip>()) }
+            val pageIndex = remember { PageIndex<Clip,String> { it.key } }
             var loading by remember { mutableStateOf(true) }
             var more by remember { mutableStateOf(false) }
             var problem by remember { mutableStateOf("") }
@@ -259,7 +266,7 @@ private fun Contributions(account: Account,mid: Long,open: (Clip) -> Unit) {
                 problem = ""
                 try {
                     val incoming = account.contributions(mid,page,order)
-                    clips = (clips+incoming).distinctBy { it.key }
+                    clips = pageIndex.append(clips,incoming)
                     more = incoming.size >= 30
                 } catch (e: Exception) { problem = e.readable() }
                 finally { loading = false }
@@ -268,12 +275,13 @@ private fun Contributions(account: Account,mid: Long,open: (Clip) -> Unit) {
                 Text("投稿列表暂不可用，以下展示视频动态",color = secondary,fontSize = 15.sp)
                 LibraryContent(account,Destination(Shelf.SPACE,mid),true,open) {}
             } else {
-                val visible = clips.filterNot { it.key in account.hidden }
+                val hidden = account.hidden
+                val visible = remember(clips,hidden) { if (hidden.isEmpty()) clips else clips.filterNot { it.key in hidden } }
                 val grid = refreshGrid()
                 val end = rememberPageEnd(grid, visible.size)
                 LazyVerticalGrid(GridCells.Adaptive(215.dp),state = grid,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(visible) { clip ->
+                    items(visible,key = { it.key },contentType = { "video" }) { clip ->
                         CoverCard(clip) { open(clip) }
                     }
                     item(key = end.key, span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {

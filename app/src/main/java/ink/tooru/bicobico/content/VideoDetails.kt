@@ -8,13 +8,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
@@ -22,10 +20,12 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private val dateOnly = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+private val dateTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
 internal fun publishedAt(seconds: Long, compact: Boolean = false): String {
     if (seconds <= 0) return ""
-    val pattern = if (compact) "yyyy-MM-dd" else "yyyy-MM-dd HH:mm"
-    return Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern))
+    return Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).format(if (compact) dateOnly else dateTime)
 }
 
 @Composable
@@ -33,7 +33,7 @@ internal fun Avatar(url: String, name: String) {
     Box(Modifier.size(40.dp).clip(CircleShape).background(primary.copy(alpha = .07f)),
         contentAlignment = Alignment.Center) {
         Text(name.take(1), color = secondary, fontSize = 16.sp)
-        if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (url.isNotEmpty()) ListImage(url,Modifier.fillMaxSize(),128)
     }
 }
 

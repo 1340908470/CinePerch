@@ -247,12 +247,14 @@ private fun Login(account: Account, cancel: () -> Unit) {
 private fun LocalGrid(recent: List<Clip>, open: (Clip) -> Unit) {
     val account = LocalAccount.current
     val hidden = account.hidden
-    val cards = recent.filterNot { it.key in hidden || "mid:${it.mid}" in hidden }
+    val cards = remember(recent,hidden) {
+        recent.filterNot { it.key in hidden || "mid:${it.mid}" in hidden }.distinctBy { it.key }
+    }
     if (cards.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(refreshScroll())) {
         Notice("在这台设备上看过的视频和直播会出现在这里")
     } else LazyVerticalGrid(GridCells.Adaptive(232.dp), state = refreshGrid(), horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(cards) { c -> CoverCard(c) { open(c) } }
+        items(cards,key = { it.key }) { c -> CoverCard(c) { open(c) } }
     }
 }
 
@@ -265,6 +267,7 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     val dynamic = target.shelf == Shelf.FEED || target.shelf == Shelf.SPACE
     val cache = remember(account,target) { if (dynamic) account.dynamicPages.cached(target) else null }
     var entries by remember(target) { mutableStateOf(cache?.entries.orEmpty()) }
+    val postIndex = remember(target) { PageIndex<Entry,String> { it.post?.id } }
     var next by remember(target) { mutableStateOf(cache?.next) }
     var request by remember(target,refreshId) { mutableIntStateOf(0) }
     var loading by remember(target,refreshId) { mutableStateOf(true) }
@@ -293,11 +296,11 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 message = null
             },::fetch)
             message = page.notice
-            val combined = if (cursor == null) page.entries else entries + page.entries
+            val previous = if (cursor == null) emptyList() else entries
             entries = when (target.shelf) {
-                Shelf.SPACE -> mergeSpace(combined)
-                Shelf.FEED -> combined.distinctBy { it.post?.id }
-                else -> combined
+                Shelf.SPACE -> mergeSpace(previous + page.entries)
+                Shelf.FEED -> postIndex.append(previous,page.entries)
+                else -> if (cursor == null) page.entries else entries + page.entries
             }
             if (target.shelf == Shelf.FEED) onAuthors(page.entries.mapNotNull { it.post })
             next = page.next
@@ -346,15 +349,18 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     // Merge for display only. The next cursor and the accumulated pages always refer to the server.
     val display = if (target.shelf == Shelf.HISTORY) remember(entries,recent) { mergeViewingHistory(entries,recent) }
         else entries
-    val visible = display.filter { entry ->
-        if (entry.clip == null) !videosOnly
-        else target.shelf == Shelf.LATER || (entry.clip.key !in account.hidden && "mid:${entry.clip.mid}" !in account.hidden)
+    val hidden = account.hidden
+    val visible = remember(display,hidden,videosOnly,target.shelf) {
+        display.filter { entry ->
+            if (entry.clip == null) !videosOnly
+            else target.shelf == Shelf.LATER || (entry.clip.key !in hidden && "mid:${entry.clip.mid}" !in hidden)
+        }
     }
     val grid = refreshGrid()
     val end = rememberPageEnd(grid, visible.size, refreshId)
     LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = grid, verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(visible) { item ->
+        items(visible,contentType = { it.clip != null }) { item ->
             if (item.clip != null)
                 CoverCard(item.clip, remove = if (target.shelf == Shelf.LATER) ({
                     entries = entries.filterNot { it.clip?.aid == item.clip.aid }
@@ -366,9 +372,9 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 item.destination?.let { if (it.shelf == Shelf.SPACE) visitUser(it.id) else visit(it) }
             }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 val person = target.shelf in listOf(Shelf.FANS,Shelf.FOLLOWING,Shelf.BLOCKED)
-                if (item.image.isNotBlank()) AsyncImage(item.image, null,
+                if (item.image.isNotBlank()) ListImage(item.image,
                     if (person) Modifier.size(70.dp).clip(CircleShape) else Modifier.fillMaxWidth()
-                        .aspectRatio(16f / 9).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
+                        .aspectRatio(16f / 9).clip(RoundedCornerShape(18.dp)), if (person) 160 else 640)
                 Text(item.title, fontSize = 19.sp, color = primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(item.subtitle, fontSize = 16.sp, color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (target.shelf == Shelf.BLOCKED && item.destination != null) {

@@ -146,10 +146,10 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
 }
 
 @Composable
-private fun SkipSettings(title: String, policy: SkipPolicy, allowNone: Boolean = false, change: (SkipPolicy) -> Unit) {
+private fun SkipSettings(title: String, policy: SkipPolicy, change: (SkipPolicy) -> Unit) {
     Setting(title,policy.enabled) { change(policy.copy(enabled = it)) }
     if (!policy.enabled) return
-    val modes = if (allowNone) SkipMode.entries else listOf(SkipMode.AUTO,SkipMode.REMIND)
+    val modes = SkipMode.entries
     OptionGrid(modes.map { it.label },modes.indexOf(policy.mode),modes.size,title) {
         change(policy.copy(mode = modes[it]))
     }
@@ -270,7 +270,7 @@ private fun TimelineSettings(opts: PlaybackOptions, openCommunitySettings: () ->
         SkipSettings("跳过片头片尾",options.official) { opts.timeline = options.copy(official = it) }
     }
     Group("社区标注") {
-        SkipSettings("空降助手",options.community,allowNone = true) { opts.timeline = options.copy(community = it) }
+        SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
         if (options.showSourcePreference && opts.communitySources.any { it.enabled }) {
             Separator()
             Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {

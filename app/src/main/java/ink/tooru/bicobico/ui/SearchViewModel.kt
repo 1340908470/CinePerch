@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ink.tooru.bicobico.content.readable
 import ink.tooru.bicobico.data.SearchRepository
+import ink.tooru.bicobico.data.PageIndex
+import ink.tooru.bicobico.domain.model.SearchHit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +25,7 @@ internal class SearchViewModel(private val repository: SearchRepository) : ViewM
     val state = results.asStateFlow()
     private var active: SearchEvent.Submit? = null
     private var page = 1
+    private val pageIndex = PageIndex<SearchHit,String> { it.key }
     private var job: Job? = null
 
     fun handle(event: SearchEvent) {
@@ -45,7 +48,7 @@ internal class SearchViewModel(private val repository: SearchRepository) : ViewM
         job = viewModelScope.launch {
             try {
                 val response = repository.lookup(query.term,query.kind,request,query.order)
-                val items = if (request == 1) response.entries else (state.value.entries+response.entries).distinctBy { it.key }
+                val items = if (request == 1) response.entries else pageIndex.append(state.value.entries,response.entries)
                 results.value = SearchUiState(items,response.more,false,page = request)
             } catch (e: Exception) {
                 results.value = state.value.copy(loading = false,error = e.readable())

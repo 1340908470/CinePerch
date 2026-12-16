@@ -14,7 +14,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -84,6 +84,7 @@ internal class CommentLikes {
 
 internal class Replies(val ownerScope: CoroutineScope? = null, val likes: CommentLikes = CommentLikes()) {
     val scroll = LazyListState()
+    val pageIndex = PageIndex<Comment,Long> { it.id.takeIf { id -> id > 0 } }
     var list by mutableStateOf<List<Comment>>(emptyList())
     var total by mutableStateOf<Int?>(null)
     var newest by mutableStateOf(false)
@@ -230,7 +231,7 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
         try {
             val next = account.comments(aid, page, newest, parent?.id ?: 0, type)
             likes.sync(next.items)
-            list = if (page == 1) next.items else (list + next.items).distinctBy { it.id }
+            list = if (page == 1) next.items else pageIndex.append(list,next.items)
             total = next.total
             more = next.more
             done = page
@@ -273,7 +274,8 @@ internal fun ReplyList(aid: Long, state: Replies, parent: Comment?, type: Int = 
     }
         }
         if (parent != null) item { Reply(parent, respond = { composeReply(parent) }, likes = likes, onLike = ::like,player = player,onShare = onShare) }
-        items(list) { comment ->
+        itemsIndexed(list, key = { i, comment -> if (comment.id > 0) comment.id else "comment-$i" },
+            contentType = { _, _ -> "comment" }) { _, comment ->
             Reply(comment,player = player,likes = likes,onLike = ::like,onShare = onShare, respond = { composeReply(comment) }, open = if (parent == null && comment.id > 0)
                 ({ thread = comment }) else null)
         }

@@ -110,6 +110,33 @@ class VideoTimelineTest {
         assertEquals(op,SkipControl().due(timeline(),151000,true))
     }
 
+    @Test fun officialNoActionKeepsBothLabelsAndManualJumpsWithoutPromptsOrSkips() {
+        val options = TimelineOptions(official = SkipPolicy(enabled = true,mode = SkipMode.NONE))
+        val t = timeline(options)
+        val control = SkipControl()
+        assertEquals(listOf(chapter,op,ed),t.labelMarks)
+        assertTrue(t.active.isEmpty())
+        for (mark in listOf(op,ed)) {
+            for (ms in listOf(mark.start - 5000,mark.start,mark.end - 1)) {
+                assertNull(control.prompt(t,ms))
+                assertNull(control.due(t,ms,true))
+            }
+            assertEquals(mark,control.skip(mark,mark.start)?.mark)
+        }
+    }
+
+    @Test fun officialNoActionLeavesCommunityInControlWithoutChangingSavedPriority() {
+        val options = enabled.copy(official = enabled.official.copy(mode = SkipMode.NONE))
+        assertFalse(options.showSourcePreference)
+        val t = timeline(options)
+        assertEquals(listOf(otherOp,ad,otherEd),t.active)
+        assertFalse(t.dim(otherOp))
+        assertEquals(otherOp,SkipControl().due(t,op.start,true))
+        assertEquals(listOf(otherOp),timeline(options,listOf(op,otherOp,ed)).active)
+        val restored = timeline(options.copy(official = enabled.official))
+        assertEquals(listOf(op,ad,ed),restored.active)
+    }
+
     @Test fun defaultCommunityModeKeepsLabelsAndManualActionsButNeverPromptsOrSkips() {
         val options = TimelineOptions(community = SkipPolicy(enabled = true),preferCommunity = true)
         val t = timeline(options,listOf(ad,otherOp))

@@ -16,6 +16,12 @@ internal data class Message(val author: String, val mid: Long, val avatar: Strin
     val cards: List<MessageCard> = emptyList(), val acknowledged: Long = 0,
     val pinned: Boolean = false, val muted: Boolean = false, val withdrawn: Boolean = false)
 
+internal val Message.inboxKey: String? get() = when {
+    conversation > 0 -> "chat:$conversation"
+    key.isNotEmpty() -> "notice:$key"
+    else -> null
+}
+
 internal data class MessageCard(val title: String, val subtitle: String, val cover: String, val bvid: String)
 
 internal data class MessagePage(val items: List<Message>, val next: Long? = null)

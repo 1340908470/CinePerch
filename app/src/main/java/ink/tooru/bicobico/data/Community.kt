@@ -100,10 +100,11 @@ internal suspend fun Account.recommendations(index: Int, more: Boolean): List<Cl
     return cards
 }
 
-internal fun mergePage(channel: Channel, page: Int, previous: List<Clip>, incoming: List<Clip>): List<Clip> = when {
-    page > 1 -> (previous + incoming).distinctBy { it.key }
-    channel == Channel.HOME -> (incoming + previous).distinctBy { it.key }.take(200)
-    else -> incoming
+internal fun mergePage(channel: Channel, page: Int, previous: List<Clip>, incoming: List<Clip>,
+                       index: PageIndex<Clip,String> = PageIndex { it.key }): List<Clip> = when {
+    page > 1 -> index.append(previous,incoming)
+    channel == Channel.HOME -> (incoming.asSequence() + previous.asSequence()).distinctBy { it.key }.take(200).toList()
+    else -> incoming.distinctBy { it.key }
 }
 
 internal suspend fun Account.contributions(mid: Long,page: Int,order: String): List<Clip> =

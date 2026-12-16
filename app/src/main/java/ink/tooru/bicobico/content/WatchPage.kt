@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import androidx.compose.ui.platform.LocalDensity
@@ -22,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.platform.containers.WindowContainerScope
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
 import ink.tooru.bicobico.R
@@ -600,8 +598,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(16.dp)).padding(9.dp)) {
         Row(Modifier.fillMaxWidth().target(click), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AsyncImage(c.cover, null, Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Crop)
+            ListImage(c.cover,Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),320)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(c.title, color = primary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val stats = listOfNotNull(c.views.takeIf { it > 0 }?.let { countLabel(it) + if (c.live) " 人气" else " 播放" },

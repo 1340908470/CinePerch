@@ -268,7 +268,7 @@ private fun PostBody(post: Post, detail: Boolean, open: (Clip) -> Unit) {
         Column(Modifier.fillMaxWidth().target { open(video) }.padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp))
                 .background(primary.copy(alpha = .06f))) {
-                AsyncImage(video.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                ListImage(video.cover,Modifier.fillMaxSize(),if (detail) 1280 else 800)
                 Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).size(42.dp)
                     .background(Color.White.copy(alpha = .85f), RoundedCornerShape(13.dp)),
                     contentAlignment = Alignment.Center) {
@@ -312,14 +312,16 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
                         .then(tap).background(primary.copy(alpha = .05f)), contentAlignment = Alignment.Center) {
                         // Bound both decoded dimensions of tall strips and panoramas. The gallery
                         // still opens the original URL at full viewing resolution.
-                        val model = remember(context,picture,detail,columns) {
-                            if (!detail && picture.aspect !in .5f..3f) {
-                                ImageRequest.Builder(context).data(picture.url)
+                        val description = "$label ${index + 1} / ${images.size}"
+                        if (!detail && picture.aspect in .5f..3f) {
+                            ListImage(picture.url,Modifier.fillMaxSize(),if (columns == 1) 800 else 384,description)
+                        } else {
+                            val model = remember(context,picture,detail,columns) {
+                                if (detail) picture.url else ImageRequest.Builder(context).data(picture.url)
                                     .size(if (columns == 1) 1024 else 512).scale(Scale.FIT).build()
-                            } else picture.url
+                            }
+                            AsyncImage(model,description,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
                         }
-                        AsyncImage(model, "$label ${index + 1} / ${images.size}", Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop)
                         if (index == shown.lastIndex && images.size > shown.size)
                             Text("+${images.size - shown.size}", color = Color.White, fontSize = 21.sp,
                                 modifier = Modifier.background(Color.Black.copy(alpha = .65f)).padding(8.dp))

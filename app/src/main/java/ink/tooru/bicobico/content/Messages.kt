@@ -34,6 +34,9 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
     var selected by remember { mutableStateOf<Message?>(null) }
     val list = key(kind) { rememberLazyListState() }
     var rows by remember(kind) { mutableStateOf(emptyList<Message>()) }
+    val pageIndex = remember(kind) {
+        PageIndex<Message,String> { it.inboxKey ?: "message:${it.mid}:${it.time}:${it.text}" }
+    }
     var next by remember(kind) { mutableStateOf<Long?>(null) }
     var cursor by remember(kind,refresh) { mutableStateOf<Long?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -93,9 +96,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
         error = ""
         try {
             val page = account.inbox(kind,cursor)
-            rows = if (cursor == null) page.items else (rows + page.items).distinctBy {
-                if (it.conversation > 0) it.conversation.toString() else it.key.ifEmpty { it.time.toString() + it.text }
-            }
+            rows = pageIndex.append(if (cursor == null) emptyList() else rows,page.items)
             next = page.next
             sync()
         } catch (e: Exception) { error = e.readable() }
@@ -115,7 +116,8 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                     val end = rememberPageEnd(list, rows.size, refresh)
                     LazyColumn(Modifier.fillMaxSize(),state = list,verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)) {
-                        items(rows) { row ->
+                        itemsIndexed(rows,key = { i, row -> row.inboxKey ?: "message-$i" },
+                            contentType = { _, row -> row.conversation > 0 }) { _, row ->
                             val item = account.receipts.project(row)
                             val shape = RoundedCornerShape(20.dp)
                             val privateChat = item.conversation > 0
