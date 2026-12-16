@@ -284,6 +284,10 @@ private fun TimelineSettings(opts: PlaybackOptions, openCommunitySettings: () ->
 internal fun CommunitySettings(opts: PlaybackOptions) {
     val options = opts.timeline
     SourceSettings(opts)
+    if (opts.communitySources.any { it.enabled && it.endpoint == CommunitySource.default.endpoint } &&
+        opts.communitySources.any { it.enabled && it.endpoint == CommunitySource.backup.endpoint }) {
+        Text("主站查询失败时自动切换到备用站。其他已启用的来源独立查询。",color = secondary,fontSize = 14.sp)
+    }
     Text("空降助手开启后只查询已启用的来源，不携带登录信息。",color = secondary,fontSize = 14.sp)
     Group("类型") {
         TimelineOptions().categories.forEach { kind ->

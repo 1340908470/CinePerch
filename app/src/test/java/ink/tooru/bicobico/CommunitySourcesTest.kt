@@ -1,9 +1,43 @@
 package ink.tooru.bicobico.data
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
 class CommunitySourcesTest {
+    @Test fun defaultPairUsesOnlyOneLookupGroupAndMirrorsAreOptIn() {
+        val sources = decodeSources(null)
+        assertEquals(listOf("bsb.prts.cc","bsb.mugendaimewtype.com","120-25-171-215.sslip.io",
+            "bsb.958008.xyz","bsb.nekoha149.dpdns.org"),sources.map { it.endpoint.host })
+        assertTrue(sources.all { it.endpoint.isHttps && it.endpoint.encodedPath == "/api/skipSegments" })
+        val primary = sources[0].endpoint
+        val backup = sources[1].endpoint
+        val mirror = sources[2].endpoint
+        assertTrue(lookupGroups(enabledEndpoints(sources,false)).isEmpty())
+        assertEquals(listOf(listOf(primary,backup)),lookupGroups(enabledEndpoints(sources,true)))
+        assertEquals(listOf(listOf(backup)),lookupGroups(enabledEndpoints(sources.drop(1),true)))
+        assertEquals(listOf(listOf(primary)),lookupGroups(listOf(primary)))
+        assertEquals(listOf(listOf(primary,backup),listOf(mirror)),lookupGroups(listOf(backup,primary,mirror)))
+    }
+
+    @Test fun fallbackIsOnlyContactedAfterFailureAndNotForAnEmptyResult() = runBlocking {
+        val pair = lookupGroups(enabledEndpoints(CommunitySource.builtIns,true)).single()
+        val calls = mutableListOf<HttpUrl>()
+        val marks = listOf(VideoMark(MarkSource.COMMUNITY,MarkKind.INTRO,0,90000))
+        for (answer in listOf(marks,emptyList())) {
+            calls.clear()
+            assertEquals(answer,CommunityLookup.load(pair) { calls.add(it); answer })
+            assertEquals(pair.take(1),calls)
+        }
+        calls.clear()
+        assertEquals(marks,CommunityLookup.load(pair) { calls.add(it); if (it == pair.first()) null else marks })
+        assertEquals(pair,calls)
+        calls.clear()
+        assertTrue(CommunityLookup.load(pair) { calls.add(it); null }.isEmpty())
+        assertEquals(pair,calls)
+    }
+
     @Test fun normalizeServiceAddressesAndRejectDuplicatesWithoutReEnablingThem() {
         val original = CommunitySource.default
         for (input in listOf("https://BSB.prts.cc:443/", "https://bsb.prts.cc/api",

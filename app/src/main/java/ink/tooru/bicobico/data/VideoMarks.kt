@@ -1,6 +1,7 @@
 package ink.tooru.bicobico.data
 
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -130,21 +131,31 @@ internal object CommunityLookup {
         return Request.Builder().url(url).build()
     }
 
-    suspend fun load(clip: Clip, endpoint: HttpUrl): List<VideoMark> =
+    // Share the existing five-second lookup budget. A valid empty response is
+    // conclusive, whereas null indicates transport, HTTP or decoding failure.
+    suspend fun load(endpoints: List<HttpUrl>, query: suspend (HttpUrl) -> List<VideoMark>?): List<VideoMark> {
+        for (endpoint in endpoints) {
+            val marks = withTimeoutOrNull(5000L / endpoints.size) { query(endpoint) }
+            if (marks != null) return marks
+        }
+        return emptyList()
+    }
+
+    suspend fun query(clip: Clip, endpoint: HttpUrl): List<VideoMark>? =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request(clip.bvid,endpoint))
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = continuation.resume(emptyList())
+                override fun onFailure(call: Call, e: IOException) = continuation.resume(null)
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = try {
                         response.use {
                             val body = it.body
-                            if (!it.isSuccessful || body == null || body.source().request(MAX_RESPONSE_BYTES + 1)) emptyList()
+                            if (!it.isSuccessful || body == null || body.source().request(MAX_RESPONSE_BYTES + 1)) null
                             else communityMarks(JSONArray(body.string()),clip.bvid,clip.cid)
                         }
-                    } catch (_: Exception) { emptyList() }
+                    } catch (_: Exception) { null }
                     continuation.resume(result)
                 }
             })

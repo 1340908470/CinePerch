@@ -22,15 +22,15 @@ internal fun rememberVideoTimeline(detail: Detail?, stream: Stream?, cached: Par
         }
     }
 
-    val endpoints = remember(sources,options.community.enabled) {
-        enabledEndpoints(sources,options.community.enabled)
+    val groups = remember(sources,options.community.enabled) {
+        lookupGroups(enabledEndpoints(sources,options.community.enabled))
     }
     // Retain results from unchanged services. Removing a key cancels its own HTTP call.
     val replies = mutableListOf<List<VideoMark>?>()
     if (clip != null && clip.bvid.startsWith("BV")) {
-        for (endpoint in endpoints) key(clip.bvid,clip.cid,endpoint,reload) {
+        for (group in groups) key(clip.bvid,clip.cid,group,reload) {
             val result by produceState<List<VideoMark>?>(null) {
-                value = CommunityLookup.load(clip,endpoint)
+                value = CommunityLookup.load(group) { CommunityLookup.query(clip,it) }
             }
             replies.add(result)
         }

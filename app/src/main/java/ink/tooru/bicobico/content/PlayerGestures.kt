@@ -54,12 +54,13 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         prefs.getBoolean(key,enabled),prefs.getBoolean(key+"Auto",true),
         prefs.getBoolean(key+"Early",true),prefs.getInt(key+"Seconds",5).coerceIn(1,15))
 
-    var communitySources by mutableStateOf(decodeSources(prefs.getString("communitySources",null)))
+    var communitySources by mutableStateOf(decodeSources(prefs.getString("communitySources",null),
+        upgrade = prefs.getInt("communitySourcesVersion",1) < 2))
         private set
 
     fun changeCommunitySources(sources: List<CommunitySource>) {
         communitySources = sources
-        prefs.edit().putString("communitySources",encodeSources(sources)).apply()
+        prefs.edit().putString("communitySources",encodeSources(sources)).putInt("communitySourcesVersion",2).apply()
     }
 
     var showTopLabels by mutableStateOf(prefs.getBoolean("showTopLabels",true))

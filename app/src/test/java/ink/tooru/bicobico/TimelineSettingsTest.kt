@@ -48,11 +48,11 @@ class TimelineSettingsTest {
     @Test fun editingAndDisablingCommunitySourcesSurvivesReopeningAndMasterToggle() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)
-        assertEquals(listOf(CommunitySource.default),options.communitySources)
+        assertEquals(CommunitySource.builtIns,options.communitySources)
         val added = CommunitySource("备用",requireNotNull(sourceEndpoint("https://mirror.example.org")))
         options.changeCommunitySources(options.communitySources + added)
         val restored = PlaybackOptions(prefs)
-        assertEquals(listOf(CommunitySource.default,added),restored.communitySources)
+        assertEquals(CommunitySource.builtIns + added,restored.communitySources)
         val edited = CommunitySource("自建",requireNotNull(sourceEndpoint("https://api.example.org/private")),false)
         restored.changeCommunitySources(listOf(edited,added))
         restored.timeline = restored.timeline.copy(community = SkipPolicy(enabled = true))
@@ -63,6 +63,26 @@ class TimelineSettingsTest {
         reopened.changeCommunitySources(listOf(edited,added.copy(enabled = false)))
         assertTrue(enabledEndpoints(PlaybackOptions(prefs).communitySources,true).isEmpty())
         assertTrue(enabledEndpoints(options.communitySources,false).isEmpty())
+    }
+
+    @Test fun oldListsGetOnlyMissingNodesAndEditsAreNotRevertedOnNextLaunch() {
+        val prefs = preferences()
+        val primary = CommunitySource.default.copy(name = "原来的名称")
+        val manual = CommunitySource.backup.copy(name = "手动添加",enabled = false)
+        prefs.edit().putString("communitySources",encodeSources(listOf(primary,manual))).apply()
+        val options = PlaybackOptions(prefs)
+        assertEquals(5,options.communitySources.size)
+        assertEquals(listOf(primary,manual),options.communitySources.take(2))
+        assertEquals(listOf(primary),options.communitySources.filter { it.enabled })
+        val replacement = CommunitySource("自建",requireNotNull(sourceEndpoint("https://mine.example.org")))
+        val changed = options.communitySources.map { if (it == manual) replacement else it }
+        options.changeCommunitySources(changed)
+        assertEquals(changed,PlaybackOptions(prefs).communitySources)
+        val disabled = encodeSources(listOf(primary.copy(enabled = false)))
+        assertTrue(decodeSources(disabled,upgrade = true).none { it.enabled })
+        val custom = decodeSources(encodeSources(listOf(replacement)),upgrade = true)
+        assertEquals(listOf(replacement),custom.filter { it.enabled })
+        assertFalse(custom.any { it.endpoint == primary.endpoint })
     }
 
     @Test fun everySettingRoundTripsIndependently() {
