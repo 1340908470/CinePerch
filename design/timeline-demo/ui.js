@@ -287,7 +287,7 @@ function tracks() {
       src,
     )
   }
-  $('layer').style.setProperty('--rise', rows.length * 46 - 10 + 'px')
+  $('layer').style.setProperty('--rows', rows.length)
   $('stack').innerHTML = rows.join('')
   for (const b of $('stack').querySelectorAll('button:not(:disabled)')) {
     const c = clock.list[b.dataset.c],
@@ -296,12 +296,12 @@ function tracks() {
       expand()
       if (c)
         tip(
-          `<b>UP 主${c.start === 632 ? '看点' : '章节'} · ${c.title}</b>　${fmt(c.start)} – ${fmt(c.end)}　点击从此处播放`,
+          `<b>UP 主${c.start === 632 ? '看点' : '章节'} · ${c.title}</b>　${fmt(c.start)} – ${fmt(c.end)}<span class="detail">　点击从此处播放</span>`,
           colors.up,
         )
       else
         tip(
-          `<b>${sources[s.source]} · ${names[s.key]}</b>　${fmt(s.start)}${s.point ? '　仅定位' : ' – ' + fmt(s.end) + (s.dim ? ' · 备用' : '') + '　跳至结束 ' + fmt(s.end)}`,
+          `<b>${sources[s.source]} · ${names[s.key]}</b>　${fmt(s.start)}${s.point ? '　仅定位' : ' – ' + fmt(s.end) + (s.dim ? ' · 备用' : '') + '<span class="detail">　跳至结束 ' + fmt(s.end) + '</span>'}`,
           colors[s.source],
         )
     }
@@ -432,6 +432,7 @@ function showControls(on) {
 }
 function render(keep = false) {
   clock.refresh()
+  updateGuide()
   if (!p.chapters && tab === '章节') tab = '简介'
   $('mode').innerHTML = pills('top', topModes)
   $('caption').innerHTML =
@@ -511,7 +512,7 @@ function bindDrag(el) {
   el.onpointermove = (e) => {
     if (down) preview(e)
     else if (el === $('line')) {
-      const r = el.getBoundingClientRect()
+      const r = el.firstElementChild.getBoundingClientRect()
       tip(
         '<b>全片进度</b>　' +
           fmt(clamp((e.clientX - r.left) / r.width, 0, 1) * duration) +
@@ -632,9 +633,9 @@ const examples = [
   ['倒计时取消', 535, '播放到 09:00 前点「取消本次」，推广会继续播放。'],
   ['提醒归零', 538, '倒计时结束后仍需手动跳过，按钮保留到 09:30。', { communityAuto: false }],
   ['撤销回看', 552, '从推广中段跳到 09:30，点「撤销」返回 09:12，也可拖回这一区间。'],
-  ['双来源冲突', 146, '两轨片头只提醒一次。点播放，或在播放设置切换优先来源。'],
+  ['双来源冲突', 146, '在「其他设置」切换优先来源。'],
   ['拖动联动', 625, '拖动底栏或画面，越过 10:32，预览和左侧高亮会同步切换。'],
-  ['片尾彩蛋', 1313, '片尾跳至 23:25，播完剩余 16 秒才根据连播设置切集。'],
+  ['片尾彩蛋', 1313, '播完剩余画面后才按连播设置切集。'],
   ['零秒片头', 0, '第 2 集只有社区片头和官方片尾。点播放，从 00:00 直接跳至 01:28。', {}, 1],
   ['无标注', 535, '第 3 集没有标注，只保留全片进度。可在左侧「选集」切回。', {}, 2],
 ]
@@ -665,10 +666,32 @@ function scenario(i) {
     }, 4500)
   }
   for (const b of $('examples').children) b.classList.toggle('selected', +b.dataset.scene === i)
-  if (innerWidth <= 900) main.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  if (innerWidth <= 900 || i === 3) main.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+function updateGuide() {
+  const entry = examples.find(([label]) => label === scene)
+  const key = scene === '双来源冲突' ? 'intro' : scene === '片尾彩蛋' ? 'outro' : null
+  let message = entry?.[2]
+  if (key) {
+    const segment = clock.active.find((s) => s.key === key)
+    if (segment) {
+      const tail = key === 'outro' ? '，保留 ' + (duration - segment.end) + ' 秒' : '，只提醒一次'
+      message =
+        '当前采用' +
+        sources[segment.source] +
+        names[key] +
+        ' ' +
+        fmt(segment.start) +
+        ' 至 ' +
+        fmt(segment.end) +
+        tail +
+        '。' +
+        message
+    } else message = '当前没有启用的' + names[key] + '标记。'
+  }
   $('guide').textContent = entry
-    ? '临时示例 · ' + entry[2]
-    : '悬停顶部彩条展开各轨，点击章节或片段尾端跳转。单击画面显隐控制栏，双击播放或暂停。'
+    ? '临时示例 · ' + message
+    : '悬停播放器上方的胶囊条展开各轨，点击章节或片段尾端跳转。单击画面显隐控制栏，双击播放或暂停。'
 }
 $('examples').onclick = (e) => {
   if (e.target.dataset.scene != null) scenario(+e.target.dataset.scene)
