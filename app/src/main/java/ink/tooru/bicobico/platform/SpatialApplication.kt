@@ -7,6 +7,7 @@ import coil.decode.ImageDecoderDecoder
 import coil.memory.MemoryCache
 import com.pico.spatial.ui.foundation.dsl.launch
 import ink.tooru.bicobico.mainApp
+import ink.tooru.bicobico.data.Diagnostics
 
 class SpatialApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader() = ImageLoader.Builder(this)
@@ -18,6 +19,7 @@ class SpatialApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        Diagnostics.start(noBackupFilesDir)
         launch(::mainApp)
     }
 }

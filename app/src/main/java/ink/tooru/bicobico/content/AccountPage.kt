@@ -73,12 +73,17 @@ private fun QrLogin(account: Account, cancel: () -> Unit) {
 @Composable
 internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (Clip) -> Unit) {
     val user = account.user
+    var about by remember(user?.id, feed) { mutableStateOf(false) }
     var loggingIn by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (account.checking) { Notice("正在检查登录状态…"); return }
     LaunchedEffect(account.revision) { loggingIn = false }
     if (loggingIn) { Login(account) { loggingIn = false }; return }
     if (user == null) {
+        if (about) {
+            AboutPage(Modifier.fillMaxSize().padding(38.dp, 22.dp)) { about = false }
+            return
+        }
         Column(Modifier.fillMaxSize().padding(38.dp, 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth().background(primary.copy(alpha = .055f), RoundedCornerShape(28.dp))
                 .padding(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -88,6 +93,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         color = secondary, fontSize = 19.sp)
                 }
                 if (account.problem != null) RefreshButton("重试登录") { scope.launch { account.restore() } }
+                if (!feed) Action("关于") { about = true }
                 Action("登录", true) { loggingIn = true }
             }
             if (!feed) {
@@ -107,6 +113,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
     var back by remember { mutableStateOf<Destination?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     fun select(shelf: Shelf) {
+        about = false
         target = Destination(shelf)
         back = null
         signingOut = false
@@ -154,6 +161,10 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
             row(Shelf.SETTINGS,R.drawable.ic_playback_settings)
         }
         Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (about) {
+                AboutPage { about = false }
+                return@Column
+            }
             if (target.shelf == Shelf.PROFILE) {
                 CreatorPage(account,user.id,null,open)
                 return@Column
@@ -207,6 +218,8 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         Action("退出登录") { signingOut = true }
                     }
                 }
+                Text("应用",color = secondary,fontSize = 16.sp)
+                AboutEntry { about = true }
             }
             Shelf.MESSAGES -> Messages(account, open, refresh) { account.inboxVersion++ }
             Shelf.LOCAL -> LocalGrid(recent, open)
@@ -288,6 +301,10 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
             }
             if (target.shelf == Shelf.FEED) onAuthors(page.entries.mapNotNull { it.post })
             next = page.next
+            if (dynamic) {
+                Diagnostics.record(if (cursor == null) AppEvent.FEED_READY else AppEvent.FEED_APPEND)
+                if (next == null) Diagnostics.record(AppEvent.FEED_END)
+            }
         } catch (e: Exception) {
             error = e.readable()
             if (e is FeedLimited && entries.isEmpty()) entries = e.preview?.entries.orEmpty()

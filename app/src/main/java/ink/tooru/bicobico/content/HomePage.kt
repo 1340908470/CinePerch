@@ -115,13 +115,16 @@ internal fun Modifier.target(shape: androidx.compose.ui.graphics.Shape, click: (
 internal fun Modifier.textTarget(click: () -> Unit) =
     target(RoundedCornerShape(7.dp),click).padding(horizontal = 5.dp)
 
-internal fun Throwable.readable(): String = when (this) {
-    is CancellationException -> throw this
-    is SignedOut -> "请先在「我的」登录"
-    is FeedLimited -> message.orEmpty()
-    is ServiceError -> message.orEmpty()
-    is java.io.IOException -> "网络连接失败，请检查网络"
-    else -> "内容暂时无法加载"
+internal fun Throwable.readable(): String {
+    if (this is CancellationException) throw this
+    Diagnostics.record(AppEvent.failure(this))
+    return when (this) {
+        is SignedOut -> "请先在「我的」登录"
+        is FeedLimited -> message.orEmpty()
+        is ServiceError -> message.orEmpty()
+        is java.io.IOException -> "网络连接失败，请检查网络"
+        else -> "内容暂时无法加载"
+    }
 }
 
 @Composable
@@ -308,6 +311,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
             if (feed.page == 1) feed.state.requestScrollToItem(0)
             feed.cards = cards
             feed.loaded = feed.page
+            Diagnostics.record(AppEvent.HOME_READY)
         } catch (e: Exception) { feed.error = e.readable() }
         finally { feed.loading = false }
     }

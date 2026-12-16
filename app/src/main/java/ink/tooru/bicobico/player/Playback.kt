@@ -46,6 +46,8 @@ import com.pico.spatial.ui.foundation.layout.depth
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import ink.tooru.bicobico.data.Bili
+import ink.tooru.bicobico.data.AppEvent
+import ink.tooru.bicobico.data.Diagnostics
 import ink.tooru.bicobico.data.Stream
 import kotlinx.coroutines.delay
 
@@ -64,6 +66,7 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
                 return size
             } catch (e: IOException) {
                 http.close()
+                Diagnostics.record(AppEvent.SOURCE_ERROR)
                 Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
                     ((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: e.javaClass.simpleName))
                 if (Thread.currentThread().isInterrupted || i == locations.lastIndex) throw e
@@ -127,6 +130,11 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         material = mat
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
         Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} options=${stream.options} dash=${stream.audio != null}")
+        Diagnostics.record(when {
+            !fallback -> AppEvent.PLAYER_NATIVE
+            stereo -> AppEvent.PLAYER_3D
+            else -> AppEvent.PLAYER_COMPAT
+        })
         if (fallback) {
             val texture = if (stereo) {
                 val ratio = aspect.coerceIn(.3f,3f)
@@ -164,6 +172,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 }
                 override fun onStarted() = dispatch {
                     Log.i("BiCoBiCo","Cypress started")
+                    Diagnostics.record(AppEvent.PLAYER_READY)
                     playing = true; ended = false; error = null
                 }
                 override fun onPaused() = dispatch { playing = false }
@@ -219,7 +228,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
-                    if (!ready) Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                    if (!ready) {
+                        Diagnostics.record(AppEvent.PLAYER_READY)
+                        Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                    }
                     ready = true; tick()
                 }
                 ended = state == Player.STATE_ENDED
@@ -272,7 +284,12 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
 
-    fun fail(message: String) { Log.w("BiCoBiCo",message); error = message; playing = false }
+    fun fail(message: String) {
+        Diagnostics.record(AppEvent.PLAYER_ERROR)
+        Log.w("BiCoBiCo",message)
+        error = message
+        playing = false
+    }
     var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
     fun seek(ms: Long) {
