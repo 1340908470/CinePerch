@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png" width="112" height="112" alt="戴着空间眼镜的 BiCoBiCo 小电视">
+  <img src="design/assets/landscape-brand.jpg" width="100%" alt="BiCoBiCo 粉色封面，白色小电视图标和品牌字样">
 </p>
 
 # BiCoBiCo
@@ -7,6 +7,21 @@
 面向 **PICO Space Pro** 的非官方哔哩哔哩客户端，使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。项目独立维护，与哔哩哔哩及 PICO 官方无隶属关系。
 
 从首页打开视频，播放器会出现在独立窗口中。你可以一边看视频，一边在左侧查简介、选集，在右侧看弹幕、回复评论。点击 UP 主头像会打开新的个人空间窗口，视频继续播放。想专心看时，开启**聚焦模式**即可收起两侧面板并放大画面。
+
+## 应用截图
+
+<p align="center">
+  <a href="design/assets/screenshots/popular.jpg"><img src="design/assets/screenshots/popular.jpg" width="49%" alt="首页全站热门视频列表，显示播放量和弹幕数"></a>
+  <a href="design/assets/screenshots/chapters.jpg"><img src="design/assets/screenshots/chapters.jpg" width="49%" alt="播放器顶部显示章节和空降助手标注，左右两侧分别显示章节列表和评论"></a>
+</p>
+<p align="center">
+  <a href="design/assets/screenshots/search.jpg"><img src="design/assets/screenshots/search.jpg" width="49%" alt="搜索何同学，按视频、番剧、影视、用户或直播筛选结果"></a>
+  <a href="design/assets/screenshots/anime.jpg"><img src="design/assets/screenshots/anime.jpg" width="49%" alt="番剧页的追番时间表和人气榜"></a>
+</p>
+<p align="center">
+  <a href="design/assets/screenshots/cinema.jpg"><img src="design/assets/screenshots/cinema.jpg" width="49%" alt="影视页按类型、风格和付费类型筛选片源"></a>
+  <a href="design/assets/screenshots/focus.jpg"><img src="design/assets/screenshots/focus.jpg" width="49%" alt="聚焦模式收起两侧面板，放大视频画面"></a>
+</p>
 
 ## 功能
 

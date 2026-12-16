@@ -1,7 +1,7 @@
 app:
-  id: "7718622492969074722"
+  id: "7719219849083273226"
   name: "BiCoBiCo"
-  slogan: "把视频放在眼前，把简介和评论留在两侧"
+  slogan: "【非官方】为 PICO Space Pro 打造的第三方哔哩哔哩空间客户端"
   description: |-
     BiCoBiCo 是面向 PICO Space Pro 的非官方哔哩哔哩客户端。打开一条视频，独立的播放窗口会出现在眼前。左侧可以读简介、查看标签、切换分 P 或挑选相关视频，右侧可以看评论、跟随进度浏览弹幕。如果 UP 主整理了合集，还能在播放列表里接着看。
 
@@ -13,16 +13,16 @@ app:
   tags: [ "vibelab_server_vibe_app_tag_media_entertainment" ]
   category: "application"
   icon: "assets/icon.jpg"
-  landscape: "assets/landscape.png"
-  detail_images: [ "assets/detail-1.png", "assets/detail-2.png", "assets/detail-3.png", "assets/detail-4.png", "assets/detail-5.png" ]
+  landscape: "assets/landscape-brand.jpg"
+  detail_images: [ "assets/detail-1.jpg", "assets/detail-2.jpg", "assets/detail-3.jpg", "assets/detail-4.jpg", "assets/detail-5.jpg", "assets/detail-6.jpg" ]
   videos: []
 version:
   name: "1.1.3"
   notes: |-
-    • 新增独立播放窗口，支持同时查看视频简介、分 P、评论与弹幕。
-    • 新增聚焦模式，可收起两侧面板并放大视频画面。
-    • 支持拖动进度预览、长按加速和调整弹幕显示样式。
-    • 提供推荐、热门、直播、番剧、影视与搜索入口，登录后可查看动态和收藏。
+    • 播放器新增视频章节和空降助手，顶部进度条可显示章节与社区标注，底部控制栏保持可见。
+    • 官方片头片尾和空降助手均可选择「不做处理」，保留标注，按需手动跳转。
+    • 推荐、动态、搜索等列表滑到底部时自动加载更多内容，长列表滚动更流畅。
+    • 设置中新增「关于」和诊断信息，可查看应用版本并导出脱敏日志。
   contact_email: ""
   review_notes: "无需登录即可浏览公开内容。可从首页打开公开视频，体验独立播放窗口、侧面板及聚焦模式。账号相关功能需自行登录。"
 build:
@@ -31,5 +31,5 @@ build:
   tech_stack: "android_spatial"
   ai_tool: "Codex CLI"
   ai_model: "GPT-6"
-  features: [ "none" ]
+  features: [ "hand_tracking", "eye_tracking" ]
   teammates: []
