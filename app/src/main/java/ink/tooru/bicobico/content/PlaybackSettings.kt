@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -199,7 +200,7 @@ private fun SourceSettings(opts: PlaybackOptions) {
     fun replace(index: Int, source: CommunitySource) {
         opts.changeCommunitySources(sources.toMutableList().apply { set(index,source) })
     }
-    Group("空降助手来源") {
+    Group("来源") {
         sources.forEachIndexed { index, source ->
             if (index > 0) Separator()
             if (editing == index) {
@@ -245,7 +246,7 @@ private fun SourceSettings(opts: PlaybackOptions) {
 }
 
 @Composable
-private fun TimelineSettings(opts: PlaybackOptions) {
+private fun TimelineSettings(opts: PlaybackOptions, openCommunitySettings: () -> Unit) {
     val options = opts.timeline
     Group("章节与进度") {
         Setting("视频章节",options.chapters) { opts.timeline = options.copy(chapters = it) }
@@ -268,10 +269,23 @@ private fun TimelineSettings(opts: PlaybackOptions) {
             }
             Text("片头和片尾分别选择，缺少时使用另一来源。",color = secondary,fontSize = 14.sp)
         }
-        Text("空降助手开启后只查询已启用的来源，不携带登录信息。",color = secondary,fontSize = 14.sp)
+        Separator()
+        Row(Modifier.fillMaxWidth().height(49.dp).target { openCommunitySettings() }.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("来源与类型",Modifier.weight(1f),color = primary,fontSize = 16.sp)
+            val count = opts.communitySources.count { it.enabled }
+            Text("${count} 个来源 · ${options.categories.size} 种类型",color = secondary,fontSize = 14.sp)
+            Box(Modifier.rotate(-90f)) { DropdownArrow(false) }
+        }
     }
+}
+
+@Composable
+internal fun CommunitySettings(opts: PlaybackOptions) {
+    val options = opts.timeline
     SourceSettings(opts)
-    if (options.community.enabled) Group("空降助手分类") {
+    Text("空降助手开启后只查询已启用的来源，不携带登录信息。",color = secondary,fontSize = 14.sp)
+    Group("类型") {
         TimelineOptions().categories.forEach { kind ->
             Setting(if (kind == MarkKind.HIGHLIGHT) "高光 · 仅定位" else kind.label,
                 kind in options.categories) { on ->
@@ -285,7 +299,7 @@ private fun TimelineSettings(opts: PlaybackOptions) {
 internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
-    lines: Int,setLines: (Int) -> Unit) {
+    lines: Int,setLines: (Int) -> Unit,openCommunitySettings: () -> Unit) {
     val category = panels.settingsTab
     when (category) {
         0 -> {
@@ -345,7 +359,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 Setting("锁定播放控制",panels.locked) { panels.locked = it }
             }
             if (panels.locked) return
-            if (!live) TimelineSettings(opts)
+            if (!live) TimelineSettings(opts,openCommunitySettings)
             Group("") {
                 Setting("侧面板倾斜",opts.tiltEnabled) { opts.tiltEnabled = it }
                 if (opts.tiltEnabled) {

@@ -358,14 +358,30 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
     }
     val settingsContent: @Composable () -> Unit = {
+        var communityOpen by remember(panels.settingsTab,clip.live,panels.locked,settingsVisible) { mutableStateOf(false) }
+        val settingsScroll = key(panels.settingsTab) { rememberScrollState() }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            if (communityOpen) {
+                Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
+                    BackButton { communityOpen = false }
+                    Box(Modifier.weight(1f),contentAlignment = Alignment.Center) {
+                        Text("来源与类型",color = primary,fontSize = 18.sp,fontWeight = FontWeight.Medium)
+                    }
+                    Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CommunitySettings(opts)
+                }
+                return@Column
+            }
             Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
                 listOf("播放","弹幕","其他设置","3D").forEachIndexed { i,label ->
                     PlayerTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(key(panels.settingsTab) { rememberScrollState() }).padding(bottom = 16.dp),
+            Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (panels.settingsTab == 0 && !clip.live && !layout.showTimeline) Timeline(session, width = 296)
                 if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
@@ -377,7 +393,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
-                    size,{ size = it },rows,{ rows = it })
+                    size,{ size = it },rows,{ rows = it },openCommunitySettings = { communityOpen = true })
                 if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
                     Text(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕", color = secondary)
             }
