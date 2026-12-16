@@ -1,14 +1,18 @@
 package ink.tooru.bicobico.data
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 import kotlin.math.roundToLong
 
 enum class MarkSource(val label: String) { UP("UP 主"), OFFICIAL("官方"), COMMUNITY("空降助手") }
@@ -111,24 +115,38 @@ internal fun communityMarks(groups: JSONArray, bvid: String, cid: Long): List<Vi
 
 // No Account, Bili request headers, cookies, redirects, telemetry or vote endpoint.
 internal object CommunityLookup {
+    private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
     private val client by lazy {
         OkHttpClient.Builder().followRedirects(false).callTimeout(5,TimeUnit.SECONDS).build()
     }
 
-    fun request(bvid: String): Request {
+    fun request(bvid: String, endpoint: HttpUrl = CommunitySource.default.endpoint): Request {
         val digest = MessageDigest.getInstance("SHA-256").digest(bvid.toByteArray())
         val prefix = "%02x%02x".format(digest[0],digest[1])
         val categories = MarkKind.entries.map { it.category }.filter { it.isNotEmpty() }
-        val url = "https://bsb.prts.cc/api/skipSegments/$prefix".toHttpUrl().newBuilder()
+        val url = endpoint.newBuilder().addPathSegment(prefix)
             .addQueryParameter("categories",JSONArray(categories).toString())
             .addQueryParameter("actionTypes","[\"skip\",\"poi\",\"full\"]").build()
         return Request.Builder().url(url).build()
     }
 
-    suspend fun load(clip: Clip) = withContext(Dispatchers.IO) {
-        client.newCall(request(clip.bvid)).execute().use { response ->
-            if (!response.isSuccessful) emptyList()
-            else communityMarks(JSONArray(response.body?.string().orEmpty()),clip.bvid,clip.cid)
+    suspend fun load(clip: Clip, endpoint: HttpUrl): List<VideoMark> =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request(clip.bvid,endpoint))
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resume(emptyList())
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use {
+                            val body = it.body
+                            if (!it.isSuccessful || body == null || body.source().request(MAX_RESPONSE_BYTES + 1)) emptyList()
+                            else communityMarks(JSONArray(body.string()),clip.bvid,clip.cid)
+                        }
+                    } catch (_: Exception) { emptyList() }
+                    continuation.resume(result)
+                }
+            })
         }
-    }
 }

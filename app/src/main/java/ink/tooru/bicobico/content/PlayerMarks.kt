@@ -7,7 +7,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun rememberVideoTimeline(detail: Detail?, stream: Stream?, cached: PartChapters?,
-                                   options: TimelineOptions, duration: Long, reload: Int): VideoTimeline {
+                                   options: TimelineOptions, sources: List<CommunitySource>,
+                                   duration: Long, reload: Int): VideoTimeline {
     val account = LocalAccount.current
     val clip = detail?.clip?.takeUnless { it.live || it.cid <= 0 }
     val id = clip?.key
@@ -21,21 +22,29 @@ internal fun rememberVideoTimeline(detail: Detail?, stream: Stream?, cached: Par
         }
     }
 
-    val lookup = options.community.enabled && clip != null && clip.bvid.startsWith("BV")
-    var community by remember(id,lookup,reload) { mutableStateOf<List<VideoMark>?>(null) }
-    LaunchedEffect(id,lookup,reload) {
-        if (clip != null && lookup) community = try {
-            CommunityLookup.load(clip)
-        } catch (e: Exception) { e.readable(); emptyList() }
+    val endpoints = remember(sources,options.community.enabled) {
+        enabledEndpoints(sources,options.community.enabled)
     }
+    // Retain results from unchanged services. Removing a key cancels its own HTTP call.
+    val replies = mutableListOf<List<VideoMark>?>()
+    if (clip != null && clip.bvid.startsWith("BV")) {
+        for (endpoint in endpoints) key(clip.bvid,clip.cid,endpoint,reload) {
+            val result by produceState<List<VideoMark>?>(null) {
+                value = CommunityLookup.load(clip,endpoint)
+            }
+            replies.add(result)
+        }
+    }
+    val community = remember(replies) { mergeCommunityMarks(replies.filterNotNull()) }
+    val pending = replies.any { it == null }
     val season = detail?.episodeMarks?.get(clip?.episode).orEmpty()
     // Preserve playurl-only timings through quality and DASH-to-progressive retries.
     var previous by remember(id) { mutableStateOf(emptyList<VideoMark>()) }
     val official = stream?.marks.orEmpty().ifEmpty { previous }
     SideEffect { previous = official }
-    return remember(chapters,season,official,community,options,duration,lookup) {
-        VideoTimeline(chapters + (official + season).distinctBy { it.kind } + community.orEmpty(),
-            options,duration,waitingForCommunity = lookup && community == null)
+    return remember(chapters,season,official,community,options,duration,pending) {
+        VideoTimeline(chapters + (official + season).distinctBy { it.kind } + community,
+            options,duration,waitingForCommunity = pending)
     }
 }
 

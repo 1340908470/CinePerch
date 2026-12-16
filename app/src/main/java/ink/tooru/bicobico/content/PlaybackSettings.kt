@@ -3,14 +3,19 @@ package ink.tooru.bicobico.content
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TextField
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
@@ -18,7 +23,9 @@ import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.SkipPolicy
 import ink.tooru.bicobico.player.TimelineOptions
 import ink.tooru.bicobico.player.TopBarMode
+import ink.tooru.bicobico.data.CommunitySource
 import ink.tooru.bicobico.data.MarkKind
+import ink.tooru.bicobico.data.sourceEndpoint
 import com.pico.spatial.ui.design.menu.Menu
 
 import androidx.compose.ui.graphics.Color
@@ -148,6 +155,96 @@ private fun SkipSettings(title: String, policy: SkipPolicy, change: (SkipPolicy)
 }
 
 @Composable
+private fun SourceEditor(sources: List<CommunitySource>, index: Int, cancel: () -> Unit,
+                         save: (CommunitySource) -> Unit) {
+    val source = sources.getOrNull(index)
+    var name by remember { mutableStateOf(source?.name.orEmpty()) }
+    var address by remember { mutableStateOf(source?.endpoint?.toString().orEmpty()) }
+    var enabled by remember { mutableStateOf(source?.enabled ?: true) }
+    val focus = LocalFocusManager.current
+    val endpoint = remember(address) { sourceEndpoint(address) }
+    val duplicate = sources.indices.any { it != index && sources[it].endpoint == endpoint }
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (source == null) "添加来源" else "编辑来源",fontSize = 16.sp,color = primary)
+        TextField(value = name,onValueChange = { name = it.lineSequence().first().take(40) },
+            modifier = Modifier.fillMaxWidth(),placeholder = { Text("来源名称（可选）") })
+        TextField(value = address,onValueChange = { address = it.trim() },
+            modifier = Modifier.fillMaxWidth().heightIn(max = 108.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            placeholder = { Text("https://bsb.prts.cc") })
+        val error = when {
+            address.isNotEmpty() && endpoint == null -> "请填写 HTTPS 地址，不能包含账号、参数或片段。"
+            duplicate -> "这个地址已添加，可在来源列表中启用。"
+            else -> null
+        }
+        Text(error ?: "填写兼容空降助手的服务地址或 /api/skipSegments 接口地址。",
+            color = if (error == null) secondary else PicoTheme.colorScheme.error,fontSize = 14.sp)
+        Setting("启用此来源",enabled) { enabled = it }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp,Alignment.End)) {
+            Action("取消") { focus.clearFocus(); cancel() }
+            Action("保存",selected = true,enabled = endpoint != null && !duplicate) {
+                if (endpoint != null && !duplicate) {
+                    focus.clearFocus()
+                    save(CommunitySource(name.trim().ifBlank { endpoint.host },endpoint,enabled))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSettings(opts: PlaybackOptions) {
+    val sources = opts.communitySources
+    var editing by remember { mutableStateOf<Int?>(null) }
+    fun replace(index: Int, source: CommunitySource) {
+        opts.changeCommunitySources(sources.toMutableList().apply { set(index,source) })
+    }
+    Group("空降助手来源") {
+        sources.forEachIndexed { index, source ->
+            if (index > 0) Separator()
+            if (editing == index) {
+                key(index) {
+                    SourceEditor(sources,index,{ editing = null }) {
+                        replace(index,it)
+                        editing = null
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(source.name,color = primary,fontSize = 16.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        Text(source.endpoint.toString().removeSuffix("/api/skipSegments").removePrefix("https://"),
+                            color = secondary,fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                    }
+                    Action("编辑",enabled = editing == null,
+                        modifier = Modifier.semantics { contentDescription = "编辑来源 ${source.name}" }) { editing = index }
+                    Switch(checked = source.enabled,onCheckedChange = { replace(index,source.copy(enabled = it)) },
+                        modifier = Modifier.size(48.dp,40.dp).semantics { contentDescription = "启用来源 ${source.name}" })
+                }
+            }
+        }
+        if (sources.isNotEmpty()) Separator()
+        if (editing == -1) {
+            SourceEditor(sources,-1,{ editing = null }) {
+                opts.changeCommunitySources(sources + it)
+                editing = null
+            }
+        } else if (editing == null) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalAlignment = Alignment.CenterVertically) {
+                val status = when {
+                    !opts.timeline.community.enabled -> "空降助手已关闭"
+                    sources.none { it.enabled } -> "未启用任何来源"
+                    else -> "已启用 ${sources.count { it.enabled }} 个来源"
+                }
+                Text(status,Modifier.weight(1f),color = secondary,fontSize = 14.sp)
+                Action("添加来源",selected = true) { editing = -1 }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TimelineSettings(opts: PlaybackOptions) {
     val options = opts.timeline
     Group("章节与进度") {
@@ -164,15 +261,16 @@ private fun TimelineSettings(opts: PlaybackOptions) {
     }
     Group("社区标注") {
         SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
-        if (options.showSourcePreference) {
+        if (options.showSourcePreference && opts.communitySources.any { it.enabled }) {
             Separator()
             Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {
                 opts.timeline = options.copy(preferCommunity = it)
             }
             Text("片头和片尾分别选择，缺少时使用另一来源。",color = secondary,fontSize = 14.sp)
         }
-        Text("开启后向 bsb.prts.cc 查询标注，不携带登录信息。",color = secondary,fontSize = 14.sp)
+        Text("空降助手开启后只查询已启用的来源，不携带登录信息。",color = secondary,fontSize = 14.sp)
     }
+    SourceSettings(opts)
     if (options.community.enabled) Group("空降助手分类") {
         TimelineOptions().categories.forEach { kind ->
             Setting(if (kind == MarkKind.HIGHLIGHT) "高光 · 仅定位" else kind.label,

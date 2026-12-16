@@ -302,7 +302,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val failure = infoError ?: streamError ?: session?.error
     val active = session?.ready == true && failure == null
-    val timeline = rememberVideoTimeline(detail,input,cachedChapters,opts.timeline,session?.duration ?: 0L,reload)
+    val timeline = rememberVideoTimeline(detail,input,cachedChapters,opts.timeline,opts.communitySources,
+        session?.duration ?: 0L,reload)
     val marks = rememberPlayerMarks(session,timeline,panels.locked,clip.key)
     LaunchedEffect(conversionFailed) { if (conversionFailed) { delay(6000); conversionFailed = false } }
 

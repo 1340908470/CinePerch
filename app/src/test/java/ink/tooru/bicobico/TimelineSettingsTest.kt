@@ -45,6 +45,26 @@ class TimelineSettingsTest {
         }
     }
 
+    @Test fun editingAndDisablingCommunitySourcesSurvivesReopeningAndMasterToggle() {
+        val prefs = preferences()
+        val options = PlaybackOptions(prefs)
+        assertEquals(listOf(CommunitySource.default),options.communitySources)
+        val added = CommunitySource("备用",requireNotNull(sourceEndpoint("https://mirror.example.org")))
+        options.changeCommunitySources(options.communitySources + added)
+        val restored = PlaybackOptions(prefs)
+        assertEquals(listOf(CommunitySource.default,added),restored.communitySources)
+        val edited = CommunitySource("自建",requireNotNull(sourceEndpoint("https://api.example.org/private")),false)
+        restored.changeCommunitySources(listOf(edited,added))
+        restored.timeline = restored.timeline.copy(community = SkipPolicy(enabled = true))
+        restored.save()
+        val reopened = PlaybackOptions(prefs)
+        assertEquals(listOf(edited,added),reopened.communitySources)
+        assertEquals(listOf(added.endpoint),enabledEndpoints(reopened.communitySources,reopened.timeline.community.enabled))
+        reopened.changeCommunitySources(listOf(edited,added.copy(enabled = false)))
+        assertTrue(enabledEndpoints(PlaybackOptions(prefs).communitySources,true).isEmpty())
+        assertTrue(enabledEndpoints(options.communitySources,false).isEmpty())
+    }
+
     @Test fun everySettingRoundTripsIndependently() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)
