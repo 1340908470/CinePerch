@@ -33,10 +33,6 @@ import ink.tooru.bicobico.player.Playback
 
 @Composable
 internal fun ChapterList(player: Playback?, chapters: List<VideoMark>, locked: Boolean) {
-    if (chapters.isEmpty()) {
-        Notice(if (player?.ready == true) "此视频暂无章节" else "正在读取章节…")
-        return
-    }
     val selected by remember(chapters,player) {
         derivedStateOf { chapters.chapterAt(player?.previewMs ?: player?.position ?: 0) }
     }

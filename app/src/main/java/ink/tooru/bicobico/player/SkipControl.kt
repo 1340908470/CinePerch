@@ -72,6 +72,7 @@ internal class VideoTimeline(raw: List<VideoMark>, val options: TimelineOptions,
         }
     }
     val chapters = visible.filter { it.source == MarkSource.UP }
+    val showChapterTab = chapters.isNotEmpty()
     // Full-video tags have no timestamp to draw on the top bar.
     val labelMarks = visible.filter { it.kind != MarkKind.FULL }
     val showTopBar = options.top.visible(labelMarks.isNotEmpty())

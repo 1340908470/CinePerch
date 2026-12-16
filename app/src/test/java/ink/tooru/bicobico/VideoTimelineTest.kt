@@ -148,6 +148,15 @@ class VideoTimelineTest {
         assertEquals(ed,c.due(timeline(),1315000,true))
     }
 
+    @Test fun chapterTabRequiresVisibleCreatorChaptersOrPoints() {
+        assertFalse(timeline(data = emptyList()).showChapterTab)
+        assertFalse(timeline(data = listOf(op,ed,ad)).showChapterTab)
+        assertFalse(timeline(enabled.copy(chapters = false)).showChapterTab)
+        assertFalse(timeline(data = listOf(chapter.copy(start = 1421000,end = 1500000))).showChapterTab)
+        assertTrue(timeline(enabled.copy(top = TopBarMode.OFF),listOf(chapter)).showChapterTab)
+        assertTrue(timeline(data = listOf(chapter.copy(kind = MarkKind.POINT))).showChapterTab)
+    }
+
     @Test fun autoBarRequiresAtLeastOneEnabledTimestampedLabel() {
         assertFalse(timeline(data = emptyList()).showTopBar)
         assertFalse(timeline(data = listOf(ad.copy(kind = MarkKind.FULL,start = 0,end = 0))).showTopBar)

@@ -418,7 +418,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val descending = panels.descending
     val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
     val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
-    val sections = listOfNotNull("简介","章节".takeIf { opts.timeline.chapters && !clip.live },
+    val sections = listOfNotNull("简介","章节".takeIf { timeline.showChapterTab },
         "选集".takeIf { parts.size > 1 },"相关视频")
     val leftTab = panels.leftTab(parts.size > 1).takeIf { it in sections } ?: "简介"
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
