@@ -168,9 +168,8 @@ private class Shots(private val info: JSONObject) {
 
 @Composable
 internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
-                              chapters: List<VideoMark>,toggleControls: () -> Unit,content: @Composable () -> Unit) {
+                              chapters: List<VideoMark>,content: @Composable () -> Unit) {
     val account = LocalAccount.current
-    val singleTap by rememberUpdatedState(toggleControls)
     var feedback by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Long?>(null) }
     var holding by remember { mutableStateOf(false) }
@@ -231,7 +230,6 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
         .pointerInput(p,locked) {
             if (locked) return@pointerInput
             var lastTap = -1000L
-            var pendingTap: Job? = null
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false,pass = PointerEventPass.Initial)
@@ -271,7 +269,6 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             } else if (gesture == VideoGesture.PENDING && step.uptimeMillis - down.uptimeMillis < 460) {
                                 if (isDoubleTap(step.uptimeMillis-lastTap,
                                         (step.position-lastPoint).getDistance(),slop)) {
-                                    pendingTap?.cancel()
                                     feedback = if (p.playing) "暂停" else "播放"
                                     p.toggle()
                                     lastTap = -1000L
@@ -279,11 +276,6 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                                 } else {
                                     lastTap = step.uptimeMillis
                                     lastPoint = step.position
-                                    pendingTap?.cancel()
-                                    if (!p.live) pendingTap = scope.launch {
-                                        delay(390)
-                                        if (!p.locked) singleTap()
-                                    }
                                 }
                             }
                             step.consume()

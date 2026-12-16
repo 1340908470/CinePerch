@@ -45,6 +45,26 @@ class TimelineSettingsTest {
         }
     }
 
+    @Test fun labelSwitchPersistsIndependentlyOfTopBarMode() {
+        val prefs = preferences()
+        assertTrue(PlaybackOptions(prefs).showTopLabels)
+        val chapter = VideoMark(MarkSource.UP,MarkKind.CHAPTER,0,80000,"启航")
+        for (mode in TopBarMode.entries) {
+            val options = PlaybackOptions(prefs)
+            options.timeline = options.timeline.copy(top = mode)
+            options.save()
+            for (enabled in listOf(false,true)) {
+                options.changeTopLabels(enabled)
+                val restored = PlaybackOptions(prefs)
+                assertEquals(enabled,restored.showTopLabels)
+                assertEquals(mode,restored.timeline.top)
+                val timeline = VideoTimeline(listOf(chapter),restored.timeline,100000)
+                assertEquals(mode != TopBarMode.OFF,timeline.showTopBar)
+                assertEquals(listOf(chapter),timeline.labelMarks)
+            }
+        }
+    }
+
     @Test fun editingAndDisablingCommunitySourcesSurvivesReopeningAndMasterToggle() {
         val prefs = preferences()
         val options = PlaybackOptions(prefs)

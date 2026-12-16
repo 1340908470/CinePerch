@@ -70,13 +70,13 @@ private fun NoticeAction(label: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp, controls: Boolean) {
+internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
     if (player.previewMs != null) return
     val prompt = state.prompt
     val last = state.receipt
     if (prompt == null && last == null) return
     Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopRight,
-        offset = DpOffset3D(width * .475f,if (controls) 36.dp else (-44).dp,0.dp),enableMaterialBackground = false) {
+        offset = DpOffset3D(width * .475f,36.dp,0.dp),enableMaterialBackground = false) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val slide by animateFloatAsState(if (shown) 1f else 0f,tween(170),label = "提示")

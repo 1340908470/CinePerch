@@ -12,31 +12,6 @@ class TimelineReviewTest {
     private val chapter = VideoMark(MarkSource.UP,MarkKind.CHAPTER,0,80000,"启航")
     private val options = TimelineOptions(community = SkipPolicy(enabled = true,mode = SkipMode.AUTO))
 
-    @Test fun collapsedSpatialClipAndPointerAreaCoverOnlyTheBottomCapsule() {
-        for (count in 0..3) {
-            val height = timelineHeight(count,true)
-            assertEquals(44,timelineHeight(count,false))
-            for (density in 1..3) {
-                val bottom = height*density
-                val closed = hoverClipTop(bottom,44*density,false)
-                assertEquals(44*density,bottom-closed)
-                assertEquals(0,hoverClipTop(bottom,44*density,true))
-                assertTrue(acceptsHover(closed.toFloat(),bottom,44*density,false))
-                assertFalse(acceptsHover(closed-.5f,bottom,44*density,false))
-                assertFalse(acceptsHover(bottom.toFloat(),bottom,44*density,true))
-                if (count > 0) {
-                    assertFalse(acceptsHover(18f*density,bottom,44*density,false))
-                    assertTrue(acceptsHover(18f*density,bottom,44*density,true))
-                    assertTrue(acceptsHover(46f*density,bottom,44*density,true))
-                }
-                if (count == 3) {
-                    for (distance in 50..140) assertTrue(bottom-distance*density < closed)
-                }
-            }
-        }
-        assertEquals(420L,COLLAPSE_DELAY)
-    }
-
     @Test fun spatialConfirmationUsesPaintedRowsAndOnlyTheActionableAreas() {
         val tracks = VideoTimeline(listOf(intro,ad,chapter),options,100000).tracks
         val rows = tracks.map { it.targets(400f,100000) }

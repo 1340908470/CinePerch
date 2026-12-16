@@ -350,8 +350,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
-    var showControls by remember { mutableStateOf(true) }
-    val controlsVisible = showControls || panels.locked || !active || settingsVisible || session?.ended == true
     fun setSettings(open: Boolean) {
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
     }
@@ -398,16 +396,16 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (controlsVisible) key(maxWidth) {
+        key(maxWidth) {
             PlayerTools(session,active,source.live,layout,settingsVisible,focused,panels.locked,
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,quality = qualityMenu,extras = extras)
         }
-        if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth,controlsVisible)
+        if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (active && marks != null && session.duration > 0 && timeline.showTopBar) {
-            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels,controlsVisible)
+            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels)
         }
     }
 
@@ -516,9 +514,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val windowFocused = spatial.isFocused.value
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
-                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,{
-                            if (!settingsVisible) showControls = !showControls
-                        }) {
+                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters) {
                             if (framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.aspect,aspect,framing.fit)
                                 Canvas(Modifier.fillMaxSize()) {

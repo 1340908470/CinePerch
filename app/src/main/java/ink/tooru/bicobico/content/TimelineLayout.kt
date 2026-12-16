@@ -10,13 +10,6 @@ internal const val ROW_PITCH = 48
 internal const val ROW_HEIGHT = 42
 internal const val RAIL_INSET = 16
 internal const val SOURCE_WIDTH = 72
-internal const val COLLAPSE_DELAY = 420L
-
-internal fun timelineHeight(rows: Int, open: Boolean) = CAPSULE_HEIGHT + if (open) rows * ROW_PITCH else 0
-internal fun hoverClipTop(heightPx: Int, capsulePx: Int, open: Boolean) =
-    if (open) 0 else (heightPx - capsulePx).coerceAtLeast(0)
-internal fun acceptsHover(y: Float, height: Int, capsule: Int, expanded: Boolean): Boolean =
-    y >= hoverClipTop(height,capsule,expanded) && y < height
 
 internal fun miniTrackBottom(index: Int) = 16 + index * 3
 internal fun miniTrackInset(index: Int) = index * 2
