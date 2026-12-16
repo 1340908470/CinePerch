@@ -17,7 +17,7 @@ app:
   detail_images: [ "assets/detail-1.png", "assets/detail-2.png", "assets/detail-3.png", "assets/detail-4.png", "assets/detail-5.png" ]
   videos: []
 version:
-  name: "1.0.16"
+  name: "1.1.2"
   notes: |-
     • 新增独立播放窗口，支持同时查看视频简介、分 P、评论与弹幕。
     • 新增聚焦模式，可收起两侧面板并放大视频画面。

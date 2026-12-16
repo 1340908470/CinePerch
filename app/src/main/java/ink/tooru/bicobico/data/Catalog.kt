@@ -2,7 +2,6 @@ package ink.tooru.bicobico.data
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 
 enum class Channel(val label: String) {
     HOME("推荐"), LIVE("直播"), HOT("热门"), SERIES("番剧"), CINEMA("影视"), FEED("动态"), MINE("我的")
@@ -19,7 +18,7 @@ data class Clip(
     val linkTitles: Map<String,String> = emptyMap()
 ) {
     val live get() = room > 0
-    val key get() = when {
+    val key = when {
         live -> "room:$room"
         episode > 0 -> "ep:$episode"
         season > 0 -> "ss:$season"
@@ -191,10 +190,12 @@ internal fun danmakuFields(clip: Clip, message: String, progress: Long, now: Lon
 
 data class Bullet(val ms: Long, val text: String, val rowKey: Long = 0L,
                   val emotes: Map<String,String> = emptyMap())
-data class Detail(val clip: Clip, val parts: List<Clip> = emptyList(), val info: VideoInfo = VideoInfo(), val playlist: CreatorPlaylist? = null)
+data class Detail(val clip: Clip, val parts: List<Clip> = emptyList(), val info: VideoInfo = VideoInfo(),
+    val playlist: CreatorPlaylist? = null, val episodeMarks: Map<Long,List<VideoMark>> = emptyMap())
 data class Stream(val url: String, val quality: Int, val options: List<Int>, val length: Long,
     val audio: String? = null, val width: Int = 0, val height: Int = 0, val labels: Map<Int,String> = emptyMap(),
-    val videoBackup: List<String> = emptyList(), val audioBackup: List<String> = emptyList())
+    val videoBackup: List<String> = emptyList(), val audioBackup: List<String> = emptyList(),
+    val marks: List<VideoMark> = emptyList())
 
 internal fun qualityLabel(q: Int) = when (q) {
     127 -> "8K"
@@ -240,13 +241,24 @@ class ServiceError(message: String) : Exception(message)
 
 fun timeLabel(seconds: Long): String {
     val n = seconds.coerceAtLeast(0)
-    return if (n >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", n/3600, n/60%60, n%60)
-    else String.format(Locale.ROOT, "%02d:%02d", n/60, n%60)
+    return buildString(8) {
+        if (n >= 3600) append(n / 3600).append(':')
+        val minutes = n / 60 % 60
+        if (minutes < 10) append('0')
+        append(minutes).append(':')
+        if (n % 60 < 10) append('0')
+        append(n % 60)
+    }
+}
+
+private fun compactCount(n: Long, unit: Long, suffix: Char): String {
+    val tenths = n / (unit / 10) + if (n % (unit / 10) >= unit / 20) 1 else 0
+    return "${tenths / 10}.${tenths % 10}$suffix"
 }
 
 fun countLabel(n: Long) = when {
-    n >= 100_000_000 -> String.format(Locale.ROOT, "%.1f亿", n / 100_000_000.0)
-    n >= 10_000 -> String.format(Locale.ROOT, "%.1f万", n / 10_000.0)
+    n >= 100_000_000 -> compactCount(n,100_000_000,'亿')
+    n >= 10_000 -> compactCount(n,10_000,'万')
     else -> n.toString()
 }
 

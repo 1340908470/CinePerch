@@ -159,13 +159,14 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
         // its PICO visuals and the accessible setProgress action.
         Box(Modifier.weight(1f).height(48.dp)
             .pointerInput(p,enabled) {
-                if (!enabled || p == null) return@pointerInput
+                if (!enabled) return@pointerInput
                 val radius = 16.dp.toPx().coerceAtMost(size.width/4f)
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true,pass = PointerEventPass.Initial)
                     val base = latest
                     val widthPx = size.width.toFloat()
                     down.consume()
+                    p.previewMs = (base * currentDuration).toLong()
                     try {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -183,8 +184,9 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
                                 break
                             }
                             drag = value
+                            p.previewMs = (currentDuration * value.toDouble()).toLong()
                         }
-                    } finally { drag = null }
+                    } finally { drag = null; p.previewMs = null }
                 }
             },contentAlignment = Alignment.Center) {
             Slider(value = ratio,modifier = Modifier.fillMaxWidth().height(38.dp).semantics { contentDescription = "播放进度" },

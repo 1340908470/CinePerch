@@ -115,13 +115,16 @@ internal fun Modifier.target(shape: androidx.compose.ui.graphics.Shape, click: (
 internal fun Modifier.textTarget(click: () -> Unit) =
     target(RoundedCornerShape(7.dp),click).padding(horizontal = 5.dp)
 
-internal fun Throwable.readable(): String = when (this) {
-    is CancellationException -> throw this
-    is SignedOut -> "请先在「我的」登录"
-    is FeedLimited -> message.orEmpty()
-    is ServiceError -> message.orEmpty()
-    is java.io.IOException -> "网络连接失败，请检查网络"
-    else -> "内容暂时无法加载"
+internal fun Throwable.readable(): String {
+    if (this is CancellationException) throw this
+    Diagnostics.record(AppEvent.failure(this))
+    return when (this) {
+        is SignedOut -> "请先在「我的」登录"
+        is FeedLimited -> message.orEmpty()
+        is ServiceError -> message.orEmpty()
+        is java.io.IOException -> "网络连接失败，请检查网络"
+        else -> "内容暂时无法加载"
+    }
 }
 
 @Composable
@@ -144,6 +147,7 @@ private class Feed {
     var days by mutableStateOf(emptyList<AirDay>())
     var date by mutableStateOf("")
     val state = LazyGridState()
+    val pageIndex = PageIndex<Clip,String> { it.key }
     var cards by mutableStateOf<List<Clip>>(emptyList())
     var page by mutableIntStateOf(1)
     var refresh by mutableIntStateOf(0)
@@ -307,12 +311,13 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 }
                 else -> Bili.catalog(channel,feed.page,feed.sort)
             }
-            val cards = mergePage(channel,feed.page,feed.cards,items)
-            feed.finished = items.isEmpty() || (feed.page > 1 && cards.size == feed.cards.size) ||
+            val cards = mergePage(channel,feed.page,feed.cards,items,feed.pageIndex)
+            feed.finished = items.isEmpty() || (channel != Channel.HOME && feed.page > 1 && cards.size == feed.cards.size) ||
                 (live && (!followed || items.size < 30)) || (cinema && items.size < 24)
             if (feed.page == 1) feed.state.requestScrollToItem(0)
             feed.cards = cards
             feed.loaded = feed.page
+            Diagnostics.record(AppEvent.HOME_READY)
         } catch (e: Exception) { feed.error = e.readable() }
         finally { feed.loading = false }
     }
@@ -324,7 +329,12 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
         feed.finished = false
         refresh()
     }
-    val cards = feed.cards.filterNot { it.hiddenFromFeed(account.hidden,account.feedback) }
+    val hidden = account.hidden
+    val feedback = account.feedback
+    val cards = remember(feed.cards,hidden,feedback) {
+        if (hidden.isEmpty() && feedback.isEmpty()) feed.cards
+        else feed.cards.filterNot { it.hiddenFromFeed(hidden,feedback) }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -391,7 +401,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
             CinemaFilters(account,feed.cinema,feed.filters,feed.refresh) { feed.filters = it; reset() }
         PullRefresh(enabled = !feed.loading,control = control,refreshing = feed.loading && feed.page == 1 && feed.refresh > 0,
             refresh = ::refresh) {
-            if (cards.isEmpty()) {
+            if (cards.isEmpty() && (feed.cards.isEmpty() || feed.finished)) {
                 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
                     Notice(feed.error ?: when {
                             feed.loading -> "正在获取内容…"
@@ -404,6 +414,7 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 }
             } else {
                 RefreshViewport(feed.state)
+                val end = rememberPageEnd(feed.state, cards.size, feed.refresh)
                 val cardWidth = when (channel) {
                     Channel.SERIES, Channel.CINEMA -> 147.dp
                     Channel.HOT -> 430.dp
@@ -422,16 +433,19 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                     if (timetable && feed.days.isNotEmpty()) item(key = "calendar", span = { GridItemSpan(maxLineSpan) }) {
                         SeriesCalendar(feed.days, feed.date, { feed.date = it }, open)
                     }
-                    items(cards, key = { it.key }) { c ->
+                    items(cards, key = { it.key }, contentType = { channel }) { c ->
                         if (channel == Channel.HOT) PopularCard(c) { open(c) }
                         else CoverCard(c) { open(c) }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        if (feed.error != null && feed.page > 1) Notice(feed.error.orEmpty()) { feed.refresh++ }
-                        else if (!feed.finished) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Action(if (feed.loading) "正在加载…" else "加载更多", enabled = !feed.loading) { feed.page++ }
-                            }
+                    item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
+                        when {
+                            feed.error != null && feed.page > 1 -> Notice(feed.error.orEmpty()) { feed.refresh++ }
+                            feed.loading && feed.page > 1 -> Notice("正在加载…")
+                            !feed.finished && !feed.loading && feed.error == null && feed.loaded == feed.page ->
+                                end.LoadMore(feed.page) {
+                                    feed.loading = true
+                                    feed.page++
+                                }
                         }
                     }
                 }
@@ -445,8 +459,7 @@ private fun PopularCard(c: Clip, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(122.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxHeight().aspectRatio(16f/9).target(open)
             .background(primary.copy(.06f),RoundedCornerShape(14.dp))) {
-            AsyncImage(c.cover,null,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
-                contentScale = ContentScale.Crop)
+            ListImage(c.cover,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
             if (c.duration > 0) Text(timeLabel(c.duration),Modifier.align(Alignment.BottomEnd).padding(7.dp)
                 .background(Color.Black.copy(.68f),RoundedCornerShape(7.dp)).padding(6.dp,2.dp),
                 color = Color.White,fontSize = 14.sp)
@@ -467,72 +480,83 @@ private fun PopularCard(c: Clip, open: () -> Unit) {
     }
 }
 
-private fun videoCounts(c: Clip) = listOfNotNull("${countLabel(c.views)} 播放",
-    c.danmaku?.let { "${countLabel(it)} 弹幕" }).joinToString("   ·   ")
+private fun videoCounts(c: Clip) = buildString {
+    append(countLabel(c.views)).append(" 播放")
+    c.danmaku?.let { append("   ·   ").append(countLabel(it)).append(" 弹幕") }
+}
+
+private val coverShadow = Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color.Black.copy(0.72f))
 
 @Composable
 internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit) {
-    val history = c.localHistory || c.historyMs != null
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(primary.copy(.045f))) {
-        Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).target(RoundedCornerShape(13.dp),click)
-            .background(primary.copy(alpha = 0.07f))) {
-            AsyncImage(c.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color.Black.copy(0.72f))))
-            if (c.localHistory) {
-                Text("本机",color = Color.White,fontSize = 13.sp,
-                    modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
-                        .background(Color.Black.copy(.56f),RoundedCornerShape(9.dp)).padding(8.dp,3.dp))
-            }
-            val progress = c.historyMs
-            if (progress != null && c.duration > 0 && !c.live && progress != 0L) {
-                val fraction = if (progress < 0L) 1f else (progress / (1000f*c.duration)).coerceIn(0f,1f)
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White.copy(.32f))) {
-                    Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(pink))
-                }
-            }
-            if (c.season > 0 && c.badge.isNotBlank()) {
-                Text(c.badge, color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-                        .background(Color(0xE6BC3A66), RoundedCornerShape(7.dp)).padding(7.dp,3.dp)) // design-style: fixed-figma-color BiCoBiCo screenshot seriesPadFinal.png · selected filter and cover badge
-            }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp,7.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (c.live && !history) Text(c.audience.takeIf { it.isNotBlank() }?.let { "$it 人看过" } ?: "${countLabel(c.views)} 人气", color = Color.White, fontSize = 14.sp, maxLines = 1)
-                if (progress != null && progress != 0L && !c.live)
-                    Text(if (progress < 0) "已看完" else "看到 ${timeLabel(progress/1000)}",
-                        color = Color.White,fontSize = 14.sp,maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                Text(when {
-                    history && c.live -> "直播间"
-                    history && c.duration > 0 -> timeLabel(c.duration)
-                    history -> ""
-                    c.season > 0 -> c.tag
-                    c.duration == 0L && !c.live && c.episode == 0L -> ""
-                    c.live -> "● 直播中"
-                    c.episode > 0 -> c.author
-                    else -> timeLabel(c.duration)
-                }, color = if (c.live) Color(0xFFFFB3CA) else Color.White, fontSize = 14.sp, maxLines = 1) // design-style: fixed-figma-color BiCoBiCo screenshot livecheck.png · live status
-            }
-        }
-        Column(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 2.dp)) {
+        // Cover, title and counters open the same video. Keep the author and menu separate.
+        Column(Modifier.fillMaxWidth().target(RoundedCornerShape(13.dp),click)) {
+            CoverArtwork(c)
+            val text = Modifier.fillMaxWidth().padding(start = 13.dp,end = 9.dp)
             Text(c.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = primary,
-                maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(44.dp).textTarget(click))
+                maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis, modifier = text.padding(top = 6.dp).height(44.dp))
             if (!c.live && c.season == 0L && (c.views > 0 || c.danmaku != null)) {
                 Text(videoCounts(c), fontSize = 13.sp, color = secondary, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().textTarget(click))
+                    overflow = TextOverflow.Ellipsis, modifier = text)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).author(c.mid),verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (c.live && c.face.isNotBlank()) AsyncImage(c.face,null,Modifier.size(25.dp).clip(CircleShape))
-                    val byline = if (c.cinema && c.author.endsWith("上映")) c.author.removeSuffix("上映")
-                        .replace("年",".").replace("月",".").removeSuffix("日") else c.author
-                    Text(byline,Modifier.weight(1f,fill = false),color = secondary,maxLines = 1,fontSize = 14.sp,overflow = TextOverflow.Ellipsis)
-                    if (c.live && c.tag.isNotBlank()) Text(c.tag,Modifier.widthIn(max = 88.dp),color = secondary,
-                        fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                }
-                MoreMenu(c,remove)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp,end = 4.dp,bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).author(c.mid),verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (c.live && c.face.isNotBlank()) ListImage(c.face,Modifier.size(25.dp).clip(CircleShape),128)
+                val byline = if (c.cinema && c.author.endsWith("上映")) c.author.removeSuffix("上映")
+                    .replace("年",".").replace("月",".").removeSuffix("日") else c.author
+                Text(byline,Modifier.weight(1f,fill = false),color = secondary,maxLines = 1,fontSize = 14.sp,overflow = TextOverflow.Ellipsis)
+                if (c.live && c.tag.isNotBlank()) Text(c.tag,Modifier.widthIn(max = 88.dp),color = secondary,
+                    fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
+            MoreMenu(c,remove)
+        }
+    }
+}
+
+@Composable
+private fun CoverArtwork(c: Clip) {
+    val history = c.localHistory || c.historyMs != null
+    Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).clip(RoundedCornerShape(13.dp))
+        .background(primary.copy(alpha = 0.07f))) {
+        ListImage(c.cover,Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(coverShadow))
+        if (c.localHistory) {
+            Text("本机",color = Color.White,fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+                    .background(Color.Black.copy(.56f),RoundedCornerShape(9.dp)).padding(8.dp,3.dp))
+        }
+        val progress = c.historyMs
+        if (progress != null && c.duration > 0 && !c.live && progress != 0L) {
+            val fraction = if (progress < 0L) 1f else (progress / (1000f*c.duration)).coerceIn(0f,1f)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color.White.copy(.32f))) {
+                Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(pink))
+            }
+        }
+        if (c.season > 0 && c.badge.isNotBlank()) {
+            Text(c.badge, color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+                    .background(Color(0xE6BC3A66), RoundedCornerShape(7.dp)).padding(7.dp,3.dp)) // design-style: fixed-figma-color BiCoBiCo screenshot seriesPadFinal.png · selected filter and cover badge
+        }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp,7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (c.live && !history) Text(c.audience.takeIf { it.isNotBlank() }?.let { "$it 人看过" } ?: "${countLabel(c.views)} 人气", color = Color.White, fontSize = 14.sp, maxLines = 1)
+            if (progress != null && progress != 0L && !c.live)
+                Text(if (progress < 0) "已看完" else "看到 ${timeLabel(progress/1000)}",
+                    color = Color.White,fontSize = 14.sp,maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(when {
+                history && c.live -> "直播间"
+                history && c.duration > 0 -> timeLabel(c.duration)
+                history -> ""
+                c.season > 0 -> c.tag
+                c.duration == 0L && !c.live && c.episode == 0L -> ""
+                c.live -> "● 直播中"
+                c.episode > 0 -> c.author
+                else -> timeLabel(c.duration)
+            }, color = if (c.live) Color(0xFFFFB3CA) else Color.White, fontSize = 14.sp, maxLines = 1) // design-style: fixed-figma-color BiCoBiCo screenshot livecheck.png · live status
         }
     }
 }
@@ -558,7 +582,7 @@ private fun SeriesCalendar(days: List<AirDay>, date: String, select: (String) ->
                     val surface = Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(.045f))
                     Column(if (entry.released) surface.target { open(clip) } else surface) {
                         Box(Modifier.fillMaxWidth().aspectRatio(.76f).clip(RoundedCornerShape(13.dp))) {
-                            AsyncImage(clip.cover,null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
+                            ListImage(clip.cover,Modifier.fillMaxSize(),384)
                             if ("中配" in clip.title || "中文配音" in clip.title || "国语" in clip.title)
                                 Text("中配",Modifier.align(Alignment.TopEnd).padding(6.dp)
                                     .background(Color.Black.copy(.72f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),

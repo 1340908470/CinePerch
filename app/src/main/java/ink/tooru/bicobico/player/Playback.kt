@@ -46,6 +46,8 @@ import com.pico.spatial.ui.foundation.layout.depth
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import ink.tooru.bicobico.data.Bili
+import ink.tooru.bicobico.data.AppEvent
+import ink.tooru.bicobico.data.Diagnostics
 import ink.tooru.bicobico.data.Stream
 import kotlinx.coroutines.delay
 
@@ -64,6 +66,7 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
                 return size
             } catch (e: IOException) {
                 http.close()
+                Diagnostics.record(AppEvent.SOURCE_ERROR)
                 Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
                     ((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: e.javaClass.simpleName))
                 if (Thread.currentThread().isInterrupted || i == locations.lastIndex) throw e
@@ -84,6 +87,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
     private var native: CypressMediaPlayer? = null
+    private var pendingNativeSeekUntil = 0L
     private var source: RangeSource? = null
     private var exo: ExoPlayer? = null
     private var target: SurfaceRenderTexture? = null
@@ -103,6 +107,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var error by mutableStateOf<String?>(null)
     var duration by mutableLongStateOf(0)
     var position by mutableLongStateOf(0)
+    var previewMs by mutableStateOf<Long?>(null)
+    var onUserSeek: ((Long) -> Unit)? = null
+    var nextSkipMs: Long? = null
     var aspect by mutableFloatStateOf(16f / 9f)
     var speed by mutableFloatStateOf(1f)
     var muted by mutableStateOf(false)
@@ -127,6 +134,11 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         material = mat
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
         Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} options=${stream.options} dash=${stream.audio != null}")
+        Diagnostics.record(when {
+            !fallback -> AppEvent.PLAYER_NATIVE
+            stereo -> AppEvent.PLAYER_3D
+            else -> AppEvent.PLAYER_COMPAT
+        })
         if (fallback) {
             val texture = if (stereo) {
                 val ratio = aspect.coerceIn(.3f,3f)
@@ -157,13 +169,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 override fun onPrepared() = dispatch {
                     ready = true
                     duration = p.getDuration().coerceAtLeast(0)
-                    if (!live && start in 1 until duration) p.seekTo(start)
+                    if (!live && start in 1 until duration) {
+                        seekNative(p,start)
+                    }
                     p.setVolume(if (muted) 0f else volume)
                     if (speed != 1f && !p.setPlaybackSpeed(speed)) speed = 1f
                     if (autoplay && !inputPause.active) { if (foreground) p.play() else resumeOnStart = true }
                 }
                 override fun onStarted() = dispatch {
                     Log.i("BiCoBiCo","Cypress started")
+                    Diagnostics.record(AppEvent.PLAYER_READY)
                     playing = true; ended = false; error = null
                 }
                 override fun onPaused() = dispatch { playing = false }
@@ -179,7 +194,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     playing = false
                 }
                 override fun onVideoSizeChanged(width: Int, height: Int) = dispatch { videoSize(width, height) }
-                override fun onSeekToCompleted() = dispatch { tick() }
+                override fun onSeekToCompleted() = dispatch {
+                    pendingNativeSeekUntil = 0L
+                    tick()
+                }
                 override fun onError(error: CypressMediaPlayerErrorCode) = dispatch {
                     fail("PICO 播放失败 · ${error.code}")
                 }
@@ -219,7 +237,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
-                    if (!ready) Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                    if (!ready) {
+                        Diagnostics.record(AppEvent.PLAYER_READY)
+                        Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                    }
                     ready = true; tick()
                 }
                 ended = state == Player.STATE_ENDED
@@ -266,20 +287,39 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         mesh = next
     }
 
+    private fun seekNative(player: CypressMediaPlayer, ms: Long) {
+        // A Cypress tick before the asynchronous seek settles can still report 0 or the old
+        // position. Do not treat that sample as a new intro or a manual rewind.
+        position = ms
+        pendingNativeSeekUntil = android.os.SystemClock.elapsedRealtime() + 1500L
+        player.seekTo(ms)
+    }
+
     fun tick() {
         if (closed || !ready || error != null) return
+        if (pendingNativeSeekUntil > android.os.SystemClock.elapsedRealtime()) return
         position = (native?.getCurrentPosition() ?: exo?.currentPosition ?: 0).coerceAtLeast(0)
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
 
-    fun fail(message: String) { Log.w("BiCoBiCo",message); error = message; playing = false }
+    fun fail(message: String) {
+        Diagnostics.record(AppEvent.PLAYER_ERROR)
+        Log.w("BiCoBiCo",message)
+        error = message
+        playing = false
+    }
     var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    fun seek(ms: Long) {
+    fun seek(ms: Long, user: Boolean = true) {
         if (locked || live || duration <= 0) return
         val t = ms.coerceIn(0, duration)
+        if (user) onUserSeek?.invoke(t)
+        if (t < duration) ended = false
         renderer?.invalidateDepth()
-        native?.seekTo(t); exo?.seekTo(t); position = t; seekRevision++
+        native?.let { seekNative(it,t) }
+        exo?.seekTo(t)
+        position = t
+        seekRevision++
     }
     fun inputFocused(field: Any) {
         if (closed || ended || error != null) return
@@ -372,7 +412,9 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         do {
             session.tick()
             if (!session.playing) break
-            delay(if (windowFocused) 240L else 480L)
+            val interval = if (windowFocused) 240L else 480L
+            val untilSkip = session.nextSkipMs?.minus(session.position)?.takeIf { it > 0 }
+            delay(if (untilSkip == null) interval else (untilSkip / session.speed).toLong().coerceIn(16L,interval))
         } while (true)
     }
     LaunchedEffect(session, session.ready) {

@@ -8,11 +8,9 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.SearchField
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.R
@@ -32,34 +30,39 @@ internal fun SearchScreen(account: Account,query: String,kind: SearchKind,order:
     LaunchedEffect(query,kind,order) { vm.handle(SearchEvent.Submit(query,kind,order)) }
     DisposableEffect(vm) { onDispose { vm.handle(SearchEvent.Close) } }
     val (entries,more,loading,error) = state
-    val visible = entries.filterNot { it.key in account.hidden || "mid:${it.clip?.mid ?: it.mid}" in account.hidden }
-    PullRefresh(enabled = !loading,refreshing = loading && entries.isNotEmpty(),refresh = { vm.handle(SearchEvent.Refresh) }) {
+    val hidden = account.hidden
+    val visible = remember(entries,hidden) {
+        if (hidden.isEmpty()) entries else entries.filterNot { it.key in hidden || "mid:${it.clip?.mid ?: it.mid}" in hidden }
+    }
+    PullRefresh(enabled = !loading,refreshing = loading && state.page == 1 && entries.isNotEmpty(),refresh = { vm.handle(SearchEvent.Refresh) }) {
+        val grid = refreshGrid()
+        val end = rememberPageEnd(grid, visible.size, loading && state.page == 1)
         LazyVerticalGrid(GridCells.Adaptive(when(kind) {
             SearchKind.USER -> 310.dp
             SearchKind.FILM,SearchKind.SERIES -> 152.dp
             else -> 230.dp
-        }),state = refreshGrid(),horizontalArrangement = Arrangement.spacedBy(12.dp),
+        }),state = grid,horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),contentPadding = PaddingValues(bottom = 30.dp)) {
-            items(visible,key = { it.key }) { hit ->
+            items(visible,key = { it.key },contentType = { it.clip != null }) { hit ->
                 if (hit.clip != null) CoverCard(hit.clip) {
                     open(hit.clip)
                 } else Row(Modifier.fillMaxWidth().background(primary.copy(.05f),RoundedCornerShape(18.dp))
                     .target { visit(hit.mid) }.padding(15.dp),verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    AsyncImage(hit.face,null,Modifier.size(62.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                    ListImage(hit.face,Modifier.size(62.dp).clip(CircleShape),160)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(hit.name,color = primary,fontSize = 18.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
                         Text(hit.label,color = secondary,fontSize = 14.sp)
                     }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth(),contentAlignment = Alignment.Center) {
                     when {
                         loading -> Notice("正在查找…")
                         error.isNotBlank() -> Notice(error) { vm.handle(SearchEvent.Retry) }
+                        more -> end.LoadMore(state.page) { vm.handle(SearchEvent.More) }
                         visible.isEmpty() -> Notice("没有找到相关内容")
-                        more -> Action("加载更多") { vm.handle(SearchEvent.More) }
                     }
                 }
             }

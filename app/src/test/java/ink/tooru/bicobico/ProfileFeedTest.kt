@@ -64,6 +64,27 @@ class ProfileFeedTest {
         }
     }
 
+    @Test fun followingFeedAdvancesByOffsetAndStopsAtTheLastPage() = runBlocking {
+        val calls = mutableListOf<String>()
+        suspend fun load(cursor: String) = readPostPages(0L,cursor,false) { offset ->
+            calls += offset
+            val id = when (offset) {
+                "" -> "1"
+                "after-1" -> "2"
+                "after-2" -> "3"
+                else -> error("unexpected offset")
+            }
+            JSONObject().put("items",JSONArray().put(card(id = id)))
+                .put("has_more",id != "3").put("offset","after-$id")
+        }
+        val first = load("")
+        val second = load(requireNotNull(first.next))
+        val last = load(requireNotNull(second.next))
+        assertEquals(listOf("","after-1","after-2"),calls)
+        assertEquals(listOf("1","2","3"),listOf(first,second,last).map { it.entries.single().post?.id })
+        assertNull(last.next)
+    }
+
     @Test fun missingPayloadOrACursorCycleCannotBecomeACachedEmptyProfile() = runBlocking {
         for (payload in listOf(JSONObject(),JSONObject().put("items",JSONArray().put(JSONObject())),
                 JSONObject().put("items",JSONArray()).put("has_more",true).put("offset","repeat"))) {

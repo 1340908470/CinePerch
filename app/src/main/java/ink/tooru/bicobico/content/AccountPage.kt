@@ -73,12 +73,17 @@ private fun QrLogin(account: Account, cancel: () -> Unit) {
 @Composable
 internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (Clip) -> Unit) {
     val user = account.user
+    var about by remember(user?.id, feed) { mutableStateOf(false) }
     var loggingIn by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (account.checking) { Notice("正在检查登录状态…"); return }
     LaunchedEffect(account.revision) { loggingIn = false }
     if (loggingIn) { Login(account) { loggingIn = false }; return }
     if (user == null) {
+        if (about) {
+            AboutPage(Modifier.fillMaxSize().padding(38.dp, 22.dp)) { about = false }
+            return
+        }
         Column(Modifier.fillMaxSize().padding(38.dp, 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(Modifier.fillMaxWidth().background(primary.copy(alpha = .055f), RoundedCornerShape(28.dp))
                 .padding(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -88,6 +93,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         color = secondary, fontSize = 19.sp)
                 }
                 if (account.problem != null) RefreshButton("重试登录") { scope.launch { account.restore() } }
+                if (!feed) Action("关于") { about = true }
                 Action("登录", true) { loggingIn = true }
             }
             if (!feed) {
@@ -107,6 +113,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
     var back by remember { mutableStateOf<Destination?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     fun select(shelf: Shelf) {
+        about = false
         target = Destination(shelf)
         back = null
         signingOut = false
@@ -154,6 +161,10 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
             row(Shelf.SETTINGS,R.drawable.ic_playback_settings)
         }
         Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (about) {
+                AboutPage { about = false }
+                return@Column
+            }
             if (target.shelf == Shelf.PROFILE) {
                 CreatorPage(account,user.id,null,open)
                 return@Column
@@ -207,6 +218,8 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         Action("退出登录") { signingOut = true }
                     }
                 }
+                Text("应用",color = secondary,fontSize = 16.sp)
+                AboutEntry { about = true }
             }
             Shelf.MESSAGES -> Messages(account, open, refresh) { account.inboxVersion++ }
             Shelf.LOCAL -> LocalGrid(recent, open)
@@ -234,12 +247,14 @@ private fun Login(account: Account, cancel: () -> Unit) {
 private fun LocalGrid(recent: List<Clip>, open: (Clip) -> Unit) {
     val account = LocalAccount.current
     val hidden = account.hidden
-    val cards = recent.filterNot { it.key in hidden || "mid:${it.mid}" in hidden }
+    val cards = remember(recent,hidden) {
+        recent.filterNot { it.key in hidden || "mid:${it.mid}" in hidden }.distinctBy { it.key }
+    }
     if (cards.isEmpty()) Column(Modifier.fillMaxSize().verticalScroll(refreshScroll())) {
         Notice("在这台设备上看过的视频和直播会出现在这里")
     } else LazyVerticalGrid(GridCells.Adaptive(232.dp), state = refreshGrid(), horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(cards) { c -> CoverCard(c) { open(c) } }
+        items(cards,key = { it.key }) { c -> CoverCard(c) { open(c) } }
     }
 }
 
@@ -252,9 +267,10 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     val dynamic = target.shelf == Shelf.FEED || target.shelf == Shelf.SPACE
     val cache = remember(account,target) { if (dynamic) account.dynamicPages.cached(target) else null }
     var entries by remember(target) { mutableStateOf(cache?.entries.orEmpty()) }
+    val postIndex = remember(target) { PageIndex<Entry,String> { it.post?.id } }
     var next by remember(target) { mutableStateOf(cache?.next) }
     var request by remember(target,refreshId) { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember(target,refreshId) { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(target,refreshId,request) {
@@ -280,14 +296,18 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 message = null
             },::fetch)
             message = page.notice
-            val combined = if (cursor == null) page.entries else entries + page.entries
+            val previous = if (cursor == null) emptyList() else entries
             entries = when (target.shelf) {
-                Shelf.SPACE -> mergeSpace(combined)
-                Shelf.FEED -> combined.distinctBy { it.post?.id }
-                else -> combined
+                Shelf.SPACE -> mergeSpace(previous + page.entries)
+                Shelf.FEED -> postIndex.append(previous,page.entries)
+                else -> if (cursor == null) page.entries else entries + page.entries
             }
             if (target.shelf == Shelf.FEED) onAuthors(page.entries.mapNotNull { it.post })
             next = page.next
+            if (dynamic) {
+                Diagnostics.record(if (cursor == null) AppEvent.FEED_READY else AppEvent.FEED_APPEND)
+                if (next == null) Diagnostics.record(AppEvent.FEED_END)
+            }
         } catch (e: Exception) {
             error = e.readable()
             if (e is FeedLimited && entries.isEmpty()) entries = e.preview?.entries.orEmpty()
@@ -312,8 +332,11 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
             message?.let { Text(it,Modifier.padding(10.dp,6.dp),color = secondary,fontSize = 15.sp) }
             Box(Modifier.weight(1f)) {
                 if (cards.isEmpty() && loading && message != null) return@Box
-                PostFeed(account,cards,loading,error,next,target.shelf == Shelf.SPACE,filter,open) {
-                    if (!loading) request++
+                PostFeed(account,cards,loading,error,next,target.shelf == Shelf.SPACE,filter,refreshId,open) {
+                    if (!loading) {
+                        loading = true
+                        request++
+                    }
                 }
             }
         }
@@ -326,13 +349,18 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     // Merge for display only. The next cursor and the accumulated pages always refer to the server.
     val display = if (target.shelf == Shelf.HISTORY) remember(entries,recent) { mergeViewingHistory(entries,recent) }
         else entries
-    val visible = display.filter { entry ->
-        if (entry.clip == null) !videosOnly
-        else target.shelf == Shelf.LATER || (entry.clip.key !in account.hidden && "mid:${entry.clip.mid}" !in account.hidden)
+    val hidden = account.hidden
+    val visible = remember(display,hidden,videosOnly,target.shelf) {
+        display.filter { entry ->
+            if (entry.clip == null) !videosOnly
+            else target.shelf == Shelf.LATER || (entry.clip.key !in hidden && "mid:${entry.clip.mid}" !in hidden)
+        }
     }
-    LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = refreshGrid(), verticalArrangement = Arrangement.spacedBy(18.dp),
+    val grid = refreshGrid()
+    val end = rememberPageEnd(grid, visible.size, refreshId)
+    LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = grid, verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(visible) { item ->
+        items(visible,contentType = { it.clip != null }) { item ->
             if (item.clip != null)
                 CoverCard(item.clip, remove = if (target.shelf == Shelf.LATER) ({
                     entries = entries.filterNot { it.clip?.aid == item.clip.aid }
@@ -344,9 +372,9 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 item.destination?.let { if (it.shelf == Shelf.SPACE) visitUser(it.id) else visit(it) }
             }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 val person = target.shelf in listOf(Shelf.FANS,Shelf.FOLLOWING,Shelf.BLOCKED)
-                if (item.image.isNotBlank()) AsyncImage(item.image, null,
+                if (item.image.isNotBlank()) ListImage(item.image,
                     if (person) Modifier.size(70.dp).clip(CircleShape) else Modifier.fillMaxWidth()
-                        .aspectRatio(16f / 9).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
+                        .aspectRatio(16f / 9).clip(RoundedCornerShape(18.dp)), if (person) 160 else 640)
                 Text(item.title, fontSize = 19.sp, color = primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(item.subtitle, fontSize = 16.sp, color = secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (target.shelf == Shelf.BLOCKED && item.destination != null) {
@@ -371,11 +399,14 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(key = end.key, span = { GridItemSpan(maxLineSpan) }) {
             when {
                 loading -> Notice("正在加载…")
                 error != null -> Notice(error!!) { request++ }
-                next != null -> Action(if (videosOnly && entries.none { it.clip != null }) "继续查找视频" else "加载更多") { request++ }
+                next != null -> end.LoadMore(request, if (videosOnly && visible.isEmpty()) "继续查找视频" else "加载更多") {
+                    loading = true
+                    request++
+                }
                 entries.isEmpty() && target.shelf == Shelf.SPACE -> Notice("还没有动态")
                 videosOnly && entries.none { it.clip != null } -> Notice("已加载的动态中没有视频")
                 visible.isEmpty() -> Notice("暂无内容")
