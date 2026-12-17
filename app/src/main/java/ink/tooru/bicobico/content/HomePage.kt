@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
@@ -46,6 +47,7 @@ import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.disableSpatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
@@ -237,7 +239,12 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
         }
     }
     Box(Modifier.fillMaxSize()) {
-        val backdrop = if (maskClip == null) Modifier else Modifier.blur(16.dp).clearAndSetSemantics {}
+        // PICO resolves spatial hover separately from Compose pointer hit testing.
+        val backdrop = if (maskClip == null) Modifier else Modifier
+            .disableSpatialHoverEffect(true)
+            .focusProperties { canFocus = false }
+            .blur(16.dp)
+            .clearAndSetSemantics {}
         Box(Modifier.fillMaxSize().then(backdrop)) {
             if (search != null) key(account.revision,search) {
                 SearchPage(account,prefs,open,search.term) { navigation.search = null }
@@ -260,27 +267,27 @@ private fun PlaybackMask(clip: Clip, showPlayer: () -> Unit, dismiss: () -> Unit
             .pointerInput(Unit) { awaitPointerEventScope {
                 while (true) awaitPointerEvent().changes.forEach { it.consume() }
             } })
-        Row(Modifier.width(896.dp).background(panelBacking,RoundedCornerShape(36.dp)).padding(24.dp),
-            verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            Box(Modifier.size(432.dp,243.dp).clip(RoundedCornerShape(20.dp)).background(primary.copy(.07f)),
+        Column(Modifier.width(372.dp).background(panelBacking,RoundedCornerShape(30.dp)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.fillMaxWidth().height(189.dp).clip(RoundedCornerShape(16.dp)).background(primary.copy(.07f)),
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(54.dp),tint = primary.copy(.18f))
                 if (clip.cover.isNotBlank()) ListImage(clip.cover,Modifier.fillMaxSize(),960)
             }
-            Column(Modifier.weight(1f).height(243.dp).padding(top = 10.dp,bottom = 10.dp,end = 12.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Spacer(Modifier.size(9.dp).background(pink,CircleShape))
                     Text(if (clip.live) "正在直播" else "正在播放",color = pink,fontSize = 17.sp,fontWeight = FontWeight.Medium)
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(clip.title,color = primary,fontWeight = FontWeight.Bold,fontSize = 26.sp,lineHeight = 34.sp,
+                Spacer(Modifier.height(8.dp))
+                Text(clip.title,color = primary,fontWeight = FontWeight.Bold,fontSize = 23.sp,lineHeight = 29.sp,
                     maxLines = 2,overflow = TextOverflow.Ellipsis)
                 if (clip.author.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(clip.author,color = secondary,fontSize = 17.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
                     Button(onClick = showPlayer,shape = CircleShape,
                         size = ButtonDefaults.buttonSize(minWidth = 168.dp,height = 52.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = pink,contentColor = panelBacking.copy(alpha = 1f))) {
