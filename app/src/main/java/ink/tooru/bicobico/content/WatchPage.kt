@@ -342,8 +342,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val qualityMenu: @Composable () -> Unit = {
         QualityMenu(input,active,source.live) { retry(it) }
     }
-    val extras: @Composable () -> Unit = {
+    val stereoTool: @Composable () -> Unit = {
         StereoMenu(active,stereo,opts) { switchStereo(it) }
+    }
+    val audioAndDan: @Composable () -> Unit = {
         ExtraTools(session, active, dan) {
             dan = !dan
             prefs.edit().putBoolean("dan", dan).apply()
@@ -379,14 +381,14 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
             Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (panels.settingsTab == 0 && !clip.live && !layout.showTimeline) Timeline(session, width = 296)
+                if (panels.settingsTab == 0 && !clip.live && !opts.multiLineControls && !layout.showTimeline) Timeline(session, width = 296)
                 if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                         Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
                         Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
                     }
                 }
-                if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { extras() }
+                if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { stereoTool(); audioAndDan() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
                     size,{ size = it },rows,{ rows = it },openCommunitySettings = { communityOpen = true })
@@ -397,11 +399,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         key(maxWidth) {
-            PlayerTools(session,active,source.live,layout,settingsVisible,focused,panels.locked,
+            PlayerTools(session,active,source.live,layout,settings = settingsVisible,focused = focused,locked = panels.locked,
+                multiLine = opts.multiLineControls,
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
-                settingsContent = settingsContent,quality = qualityMenu,extras = extras)
+                settingsContent = settingsContent,quality = qualityMenu,stereoTool = stereoTool,audioAndDan = audioAndDan)
         }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (active && marks != null && session.duration > 0 && timeline.showTopBar) {

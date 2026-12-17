@@ -317,6 +317,9 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
     when (category) {
         0 -> {
             Group("画面与声音") {
+                DropdownSetting("播放控制样式",opts.multiLineControls,listOf(false,true),
+                    { if (it) "多行" else "单行" },opts::changeControlStyle)
+                Separator()
                 DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
                 Separator()
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
