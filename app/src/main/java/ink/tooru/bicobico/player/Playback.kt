@@ -225,6 +225,11 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         }
         val p = builder.setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         exo = p
+        renderer?.let { stereoRenderer ->
+            p.setVideoFrameMetadataListener { _, _, format, _ ->
+                stereoRenderer.sourceTransfer = format.colorInfo?.colorTransfer
+            }
+        }
         p.setVideoSurface(input)
         p.volume = if (muted) 0f else volume
         p.setPlaybackSpeed(speed)

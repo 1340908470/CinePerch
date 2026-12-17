@@ -72,6 +72,9 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private var softLoc = -1
     private var eyeSizeLoc = -1
     private var brightnessLoc = -1
+    private var transferLoc = -1
+    private var appliedTransfer = -1
+    @Volatile var sourceTransfer: Int? = null
     private var testLoc = -1
     private var checked = false
     @Volatile var paused = false
@@ -154,6 +157,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         softLoc = glGetUniformLocation(program,"softEdge")
         eyeSizeLoc = glGetUniformLocation(program,"eyeSize")
         brightnessLoc = glGetUniformLocation(program,"brightness")
+        transferLoc = glGetUniformLocation(program,"hdrTransfer")
         testLoc = glGetUniformLocation(program,"testMode")
         // 0 decoder, 1/2 displayed depth ping-pong, 3 latest estimate, 4 isolated preview.
         glGenFramebuffers(1,framebuffer,0)
@@ -212,6 +216,13 @@ internal class StereoRenderer(private val context: Context, private val output: 
         try {
             glActiveTexture(GL_TEXTURE0)
             texture.updateTexImage()
+            val dataSpace = texture.dataSpace
+            val transfer = stereoTransfer(dataSpace,sourceTransfer)
+            if (transfer != appliedTransfer) {
+                glUniform1i(transferLoc,transfer)
+                appliedTransfer = transfer
+                Log.i("BiCoBiCo","Stereo color dataspace=$dataSpace source=$sourceTransfer mapping=$transfer")
+            }
             texture.getTransformMatrix(transform)
             glUniformMatrix4fv(matrix,1,false,transform,0)
             val now = SystemClock.uptimeMillis()
@@ -387,7 +398,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         const val FRAGMENT = """
             #extension GL_OES_EGL_image_external : require
             precision highp float;
-            uniform samplerExternalOES video;
+            uniform highp samplerExternalOES video;
             uniform highp sampler2D depthMap;
             uniform mat4 matrix;
             uniform bool preview;
@@ -404,6 +415,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             }
             uniform float brightness;
             varying vec2 uv;
+            $STEREO_COLOR_GLSL
             vec3 sampleVideo(vec2 q) {
                 return texture2D(video,(matrix*vec4(clamp(q,0.,1.),0.,1.)).xy).rgb;
             }
@@ -419,7 +431,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 }
                 // glReadPixels starts at the bottom. Flip only the model pass and depth lookup.
                 if (preview) {
-                    gl_FragColor=vec4(sampleVideo(vec2(uv.x,1.-uv.y)),1.);
+                    gl_FragColor=vec4(toStereoSdr(sampleVideo(vec2(uv.x,1.-uv.y))),1.);
                     return;
                 }
                 vec2 p=vec2(fract(uv.x*2.),uv.y);
@@ -456,7 +468,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                     rgb=mix(rgb,blur,1.-alpha);
                 }
                 // Dim the video only. The space behind transparent pixels retains its own brightness.
-                gl_FragColor=vec4(rgb*brightness,alpha);
+                gl_FragColor=vec4(toStereoSdr(rgb)*brightness,alpha);
             }
         """
     }
