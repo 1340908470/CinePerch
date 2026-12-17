@@ -333,6 +333,20 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val currentIndex = parts.indexOfFirst { it.key == clip.key }
     val nextPart = if (currentIndex >= 0) parts.getOrNull(currentIndex+1) else null
 
+    val previousPart = parts.getOrNull(currentIndex - 1)
+    val showParts = parts.size > 1 && currentIndex >= 0
+    val navigationButtons = when {
+        clip.live || !opts.multiLineControls -> null
+        feed != null -> PlayerNavigation(
+            previous = if (feed.queue.history.size > 1) feed::back else null,
+            next = if (feed.queue.upcoming.isNotEmpty()) ({ feed.advance() }) else null
+        )
+        showParts -> PlayerNavigation(
+            previous = previousPart?.let { part -> { open(part.copy(explicitPart = true)) } },
+            next = nextPart?.let { part -> { open(part.copy(explicitPart = true)) } }
+        )
+        else -> null
+    }
     val playlist = detail?.playlist
     val queue = playlist?.videos.orEmpty()
     val queueIndex = remember(queue,clip.bvid) { queue.indexOfFirst { it.bvid == clip.bvid } }
@@ -389,7 +403,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (panels.settingsTab == 0 && !clip.live && !opts.multiLineControls && !layout.showTimeline) Timeline(session, width = 296)
-                if (panels.settingsTab == 0 && !clip.live && (!layout.showSkips || feed != null)) {
+                if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                         Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
                         Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
@@ -411,7 +425,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
-                settingsContent = settingsContent,feed = feed,quality = qualityMenu,stereoTool = stereoTool,audioAndDan = audioAndDan)
+                settingsContent = settingsContent,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,audioAndDan = audioAndDan)
         }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (active && marks != null && session.duration > 0 && timeline.showTopBar) {

@@ -43,6 +43,8 @@ import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.PlayerSize
 
+internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
+
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
 
 @Composable
@@ -63,7 +65,7 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
                          multiLine: Boolean, settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         feed: WatchFeed?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, audioAndDan: @Composable () -> Unit) {
+                         navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, audioAndDan: @Composable () -> Unit) {
     val stacked = multiLine && !locked
     PlayerBarWindow(stacked, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
@@ -71,15 +73,15 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                 .backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp)
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
-                else if (feed != null) Tool(R.drawable.ic_player_previous,"上一条",feed.queue.history.size > 1) { feed.back() }
-                else if (layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
+                else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
+                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
                 val playing = p?.playing == true
                 Box(if (stacked) Modifier.background(primary.copy(alpha = .10f),CircleShape) else Modifier) {
                     Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                         when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
                 }
-                if (!live && feed != null) Tool(R.drawable.ic_player_next,"下一条",feed.queue.upcoming.isNotEmpty()) { feed.advance() }
-                else if (!live && layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
             }
             val actions: @Composable () -> Unit = {
                 Box {
@@ -96,7 +98,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     if (focused) "退出聚焦模式" else "聚焦模式",selected = focused,click = toggleFocus)
             }
             if (stacked) {
-                val width = (layout.windowWidth - 24).coerceAtMost(802)
+                val width = (layout.windowWidth - 24).coerceIn(312,802)
                 Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
@@ -104,7 +106,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                             if (layout.showExtras) audioAndDan()
                         }
                         transport()
-                        Row(Modifier.weight(1f),horizontalArrangement = Arrangement.End,
+                        Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically) {
                             if (layout.showExtras) stereoTool()
                             actions()
