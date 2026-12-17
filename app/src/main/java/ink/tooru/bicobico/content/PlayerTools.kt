@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.design.windows.*
 import com.pico.spatial.ui.foundation.tooltip
+import com.pico.spatial.ui.graphics.TooltipDirection
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.window.Augment
@@ -48,10 +49,12 @@ import ink.tooru.bicobico.player.PlayerSize
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
 
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
+private val LocalToolTipDirection = staticCompositionLocalOf { TooltipDirection.Bottom }
 
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit) {
-    IconButton(onClick = click, shape = CircleShape, enabled = enabled, modifier = Modifier.clip(CircleShape).tooltip(text = label),
+    IconButton(onClick = click, shape = CircleShape, enabled = enabled,
+        modifier = Modifier.clip(CircleShape).tooltip(text = label,direction = LocalToolTipDirection.current),
         size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent, contentColor = when {
@@ -102,20 +105,24 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
             if (stacked) {
                 val width = (layout.windowWidth - 24).coerceIn(312,802)
                 Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
-                            quality()
-                            if (layout.showExtras) {
-                                VolumeTool(p,active)
-                                if (live) danTool()
+                    // Keep hints outside the two rows so they never cover the timeline controls.
+                    val direction = if (live) TooltipDirection.Bottom else TooltipDirection.Top
+                    CompositionLocalProvider(LocalToolTipDirection provides direction) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
+                                quality()
+                                if (layout.showExtras) {
+                                    VolumeTool(p,active)
+                                    if (live) danTool()
+                                }
                             }
-                        }
-                        transport()
-                        Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (live && layout.showExtras) stereoTool()
-                            actions()
+                            transport()
+                            Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (live && layout.showExtras) stereoTool()
+                                actions()
+                            }
                         }
                     }
                     if (!live && layout.showExtras) {
@@ -291,7 +298,7 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, change:
             quality == 74 -> "720P60"
             else -> qualityLabel(quality)
         }
-        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "选择画质")
+        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "选择画质",direction = LocalToolTipDirection.current)
             .then(if (active) Modifier.target(CircleShape) { expanded = true } else Modifier).padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center) {
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
