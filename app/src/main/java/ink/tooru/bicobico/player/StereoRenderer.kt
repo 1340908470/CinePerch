@@ -436,7 +436,9 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 // Keep the screen plane fixed. Compress distant disparities and ease
                 // small fluctuations around zero, where captions and faces often sit.
                 float z=nearZ-.5;
-                z*=smoothstep(0.,.11,abs(z))*(z<0. ? .65 : 1.);
+                // Soft knee around the screen plane. The bounded derivative avoids
+                // amplifying small depth steps at the edge of the old dead zone.
+                z*=abs(z)/(abs(z)+.045)*1.09*(z<0. ? .65 : 1.);
                 vec2 q=p+vec2(z*shift,0.);
                 // Screen-space coverage is independent of depth, eye order and decoder crop.
                 float alpha=1.;

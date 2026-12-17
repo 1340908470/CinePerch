@@ -1,19 +1,19 @@
 package ink.tooru.bicobico.player
 
 import android.content.Context
-import org.tensorflow.lite.Interpreter
-import java.io.FileInputStream
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
+import java.nio.FloatBuffer
 
 internal const val SIDE = 256
 internal fun direct(bytes: Int): ByteBuffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
 
-/** MiDaS v2.1 small produces relative inverse depth. Nearer pixels have higher values. */
+/** ZipDepth Base produces relative inverse depth. Nearer pixels have higher values. */
 internal class DepthEstimator(context: Context) : AutoCloseable {
-    private val input = direct(SIDE * SIDE * 3 * 4)
-    private val output = direct(SIDE * SIDE * 4)
+    private val input = direct(SIDE * SIDE * 3 * 4).asFloatBuffer()
     private val values = FloatArray(SIDE * SIDE)
     private val normalized = FloatArray(values.size)
     private val luma = ByteArray(values.size)
@@ -21,39 +21,50 @@ internal class DepthEstimator(context: Context) : AutoCloseable {
     private val comparison = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
         DepthComparison() else null
     private val bins = IntArray(256)
-    private val model = context.assets.openFd("midas.tflite").use { fd ->
-        FileInputStream(fd.fileDescriptor).channel.use {
-            it.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
-        }
+    private val env = OrtEnvironment.getEnvironment()
+    private val session = OrtSession.SessionOptions().use { options ->
+        options.setIntraOpNumThreads(2)
+        options.setInterOpNumThreads(1)
+        context.assets.open("zipdepth.onnx").use { env.createSession(it.readBytes(), options) }
     }
-    private val interpreter = Interpreter(model, Interpreter.Options().setNumThreads(2))
-    init {
-        check(interpreter.getInputTensor(0).shape().contentEquals(intArrayOf(1,SIDE,SIDE,3)))
-        check(interpreter.getOutputTensor(0).shape().contentEquals(intArrayOf(1,SIDE,SIDE,1)))
+    private val tensor = try {
+        OnnxTensor.createTensor(env, input, longArrayOf(1, 3, SIDE.toLong(), SIDE.toLong()))
+    } catch (error: Throwable) {
+        session.close()
+        throw error
     }
+    private val feeds = mapOf("pixel_values" to tensor)
+
     fun estimate(rgba: ByteBuffer, map: ByteBuffer, epoch: Int) {
-        rgba.rewind()
-        input.clear()
-        repeat(values.size) {
-            val r = rgba.get().toInt() and 255
-            val g = rgba.get().toInt() and 255
-            val b = rgba.get().toInt() and 255
-            rgba.get()
-            luma[it] = ((77*r+150*g+29*b) shr 8).toByte()
-            input.putFloat((r/255f-.485f)/.229f)
-            input.putFloat((g/255f-.456f)/.224f)
-            input.putFloat((b/255f-.406f)/.225f)
+        packZipDepth(rgba, input, luma)
+        session.run(feeds).use { result ->
+            val depth = (result[0] as OnnxTensor).floatBuffer
+            check(depth.remaining() == values.size)
+            depth.get(values)
         }
-        input.rewind()
-        output.clear()
-        interpreter.run(input,output)
-        output.rewind()
-        output.asFloatBuffer().get(values)
         normalizeDepth(values,normalized,false,null,bins)
         stabilizer.update(normalized,luma,epoch,map)
         comparison?.record(normalized,luma,epoch,map)
     }
-    override fun close() = interpreter.close()
+    override fun close() {
+        try { tensor.close() } finally { session.close() }
+    }
+}
+
+// The exported graph normalizes RGB internally. It reads planar NCHW, without alpha.
+internal fun packZipDepth(rgba: ByteBuffer, input: FloatBuffer, luma: ByteArray) {
+    rgba.rewind()
+    val pixels = luma.size
+    repeat(pixels) { i ->
+        val r = rgba.get().toInt() and 255
+        val g = rgba.get().toInt() and 255
+        val b = rgba.get().toInt() and 255
+        rgba.get()
+        luma[i] = ((77*r + 150*g + 29*b) shr 8).toByte()
+        input.put(i, r / 255f)
+        input.put(i + pixels, g / 255f)
+        input.put(i + 2*pixels, b / 255f)
+    }
 }
 
 internal fun normalizeDepth(values: FloatArray, history: FloatArray, smooth: Boolean, map: ByteBuffer?, bins: IntArray = IntArray(256)) {

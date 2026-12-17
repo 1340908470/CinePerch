@@ -14,6 +14,7 @@ internal class DepthStabilizer(private val side: Int = SIDE) {
     private val history = FloatArray(side*side)
     private val upper = FloatArray(side)
     private val lower = FloatArray(side)
+    private val slopes = FloatArray(side)
     private var epoch = -1
 
     fun update(target: FloatArray, luma: ByteArray, sampleEpoch: Int, map: ByteBuffer) {
@@ -69,16 +70,27 @@ internal class DepthStabilizer(private val side: Int = SIDE) {
         map.clear()
         // Horizontal disparity gradients cause local magnification. The midpoint of
         // two slope-limited envelopes preserves planes and softens only steep edges.
-        val slope = .024f
         for (base in history.indices step side) {
+            // Allow a narrower disparity transition only where the video and the
+            // stabilized depth agree on a contour. Both eyes use this same map.
+            for (x in 1 until side) {
+                val left = base + maxOf(0, x - 4)
+                val right = base + minOf(side - 1, x + 3)
+                val contrast = abs((luma[left].toInt() and 255) - (luma[right].toInt() and 255))
+                val edge = ((contrast - 12) / 64f).coerceIn(0f, 1f)
+                val depthEdge = ((abs(history[right] - history[left]) - .08f) / .24f).coerceIn(0f, 1f)
+                slopes[x] = .024f + .036f * edge * depthEdge
+            }
             upper[0] = history[base]
             lower[0] = history[base]
             for (x in 1 until side) {
+                val slope = slopes[x]
                 val z = history[base+x]
                 upper[x] = maxOf(z,upper[x-1]-slope)
                 lower[x] = minOf(z,lower[x-1]+slope)
             }
             for (x in side-2 downTo 0) {
+                val slope = slopes[x+1]
                 upper[x] = maxOf(upper[x],upper[x+1]-slope)
                 lower[x] = minOf(lower[x],lower[x+1]+slope)
             }

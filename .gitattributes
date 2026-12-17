@@ -3,5 +3,5 @@
 *.bat text eol=crlf
 *.jar binary
 *.png binary
-*.tflite binary
+*.onnx binary
 *.usdz binary
