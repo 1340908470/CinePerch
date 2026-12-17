@@ -23,6 +23,10 @@ import ink.tooru.bicobico.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -159,7 +163,7 @@ private class Feed {
 
 @Composable
 internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNavigation,
-                      showPlayer: () -> Unit, open: (Clip) -> Unit) {
+                      showPlayer: () -> Unit, browse: (WatchFeed) -> Unit, open: (Clip) -> Unit) {
     val context = LocalContext.current
     val storage = viewingPreferences(account.user?.id ?: 0)
     val prefs = remember(storage) { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
@@ -193,7 +197,8 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     val tabs = remember { Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT } }
     val density = LocalDensity.current
     var tabWidth by remember(density) { mutableStateOf(64.dp) }
-    TabBar {
+    val maskClip = navigation.playingClip?.takeIf { account.autoBlurHome && !navigation.homeMaskDismissed }
+    if (maskClip == null) TabBar {
         item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
             modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
                 .width(60.dp).navSelection(searching),
@@ -213,7 +218,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     // SDK 6.3.4 gives all tabs equal widths, with 4dp gaps and two 4dp padding layers.
     val barWidth = tabWidth * (tabs.size + 1) + 4.dp * tabs.size + 16.dp
     val mine = !searching && channel == Channel.MINE
-    Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
+    if (maskClip == null) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
         enableMaterialBackground = true, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
@@ -233,9 +238,68 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
         }
     }
     Box(Modifier.fillMaxSize()) {
-        if (search != null) key(account.revision,search) {
-            SearchPage(account,prefs,open,search.term) { navigation.search = null }
-        } else HomeSection(section,feed,control,account,recent,open,navigation.playerTitle,showPlayer) { recommendationTab = it }
+        val backdrop = if (maskClip == null) Modifier else Modifier.blur(16.dp).clearAndSetSemantics {}
+        Box(Modifier.fillMaxSize().then(backdrop)) {
+            if (search != null) key(account.revision,search) {
+                SearchPage(account,prefs,open,search.term) { navigation.search = null }
+            } else HomeSection(section,feed,control,account,recent,open,navigation.playingClip?.title,showPlayer,
+                browse = { cards ->
+                    val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
+                    val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
+                    browse(WatchFeed(section,account.revision,cursor,cards.drop(first),prefs))
+                }) { recommendationTab = it }
+        }
+        if (maskClip != null) PlaybackMask(maskClip,showPlayer) { navigation.homeMaskDismissed = true }
+    }
+}
+
+@Composable
+private fun PlaybackMask(clip: Clip, showPlayer: () -> Unit, dismiss: () -> Unit) {
+    Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
+        // Block input to the grid without making the whole window a dismissal target.
+        Box(Modifier.matchParentSize().background(panelBacking.copy(alpha = .55f))
+            .pointerInput(Unit) { awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            } })
+        // Keep the card from peeking out around a narrow player in front of this window.
+        if (!LocalSpatialContainerStateManager.current.isFocused.value) return@Box
+        Row(Modifier.width(896.dp).background(panelBacking,RoundedCornerShape(36.dp)).padding(24.dp),
+            verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Box(Modifier.size(432.dp,243.dp).clip(RoundedCornerShape(20.dp)).background(primary.copy(.07f)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(54.dp),tint = primary.copy(.18f))
+                if (clip.cover.isNotBlank()) ListImage(clip.cover,Modifier.fillMaxSize(),960)
+            }
+            Column(Modifier.weight(1f).height(243.dp).padding(top = 10.dp,bottom = 10.dp,end = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.size(9.dp).background(pink,CircleShape))
+                    Text(if (clip.live) "正在直播" else "正在播放",color = pink,fontSize = 17.sp,fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(clip.title,color = primary,fontWeight = FontWeight.Bold,fontSize = 26.sp,lineHeight = 34.sp,
+                    maxLines = 2,overflow = TextOverflow.Ellipsis)
+                if (clip.author.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(clip.author,color = secondary,fontSize = 17.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Button(onClick = showPlayer,shape = CircleShape,
+                        size = ButtonDefaults.buttonSize(minWidth = 168.dp,height = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = pink,contentColor = panelBacking.copy(alpha = 1f))) {
+                        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(20.dp))
+                            Text("继续观看",fontSize = 18.sp,fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    Button(onClick = dismiss,shape = CircleShape,
+                        size = ButtonDefaults.buttonSize(minWidth = 148.dp,height = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary.copy(.08f),contentColor = primary)) {
+                        Text("继续浏览",fontSize = 18.sp,fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -257,7 +321,7 @@ private fun NowPlaying(title: String,showPlayer: () -> Unit) {
 @Composable
 private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,account: Account,
                         recent: List<Clip>,open: (Clip) -> Unit,playerTitle: String?,showPlayer: () -> Unit,
-                        selectRecommendation: (Channel) -> Unit) {
+                        browse: (List<Clip>) -> Unit, selectRecommendation: (Channel) -> Unit) {
     if (channel == Channel.MINE || channel == Channel.FEED) {
         CompositionLocalProvider(LocalRefresh provides control) {
             key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, open) }
@@ -327,11 +391,8 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
     val hidden = account.hidden
     val feedback = account.feedback
     val cards = remember(feed.cards,hidden,feedback) {
-        if (hidden.isEmpty() && feedback.isEmpty()) feed.cards else feed.cards.filterNot {
-            val author = "mid:${it.mid}"
-            it.key in hidden || author in hidden ||
-                it.recommendationTrack != null && (it.key in feedback || author in feedback)
-        }
+        if (hidden.isEmpty() && feedback.isEmpty()) feed.cards
+        else feed.cards.filterNot { it.hiddenFromFeed(hidden,feedback) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically,
@@ -382,6 +443,17 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 else -> Spacer(Modifier.weight(1f))
             }
             if (playerTitle != null) NowPlaying(playerTitle,showPlayer)
+            if (channel == Channel.HOME || channel == Channel.HOT) {
+                val ready = cards.isNotEmpty() && !feed.loading
+                val tint = if (ready) primary else secondary
+                Row(Modifier.height(40.dp).background(primary.copy(.10f),CircleShape)
+                    .then(if (ready) Modifier.target(CircleShape) { browse(cards) } else Modifier)
+                    .padding(horizontal = 14.dp),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(painterResource(R.drawable.ic_playlist_play),null,Modifier.size(20.dp),tint = tint)
+                    Text(FEED_TITLE,color = tint,fontSize = 16.sp,fontWeight = FontWeight.Medium)
+                }
+            }
             RefreshButton(enabled = !feed.loading, onClick = control::refresh)
         }
         if (cinema && feed.cinema != CinemaCategory.FOLLOW)

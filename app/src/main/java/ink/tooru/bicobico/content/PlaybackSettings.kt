@@ -37,7 +37,7 @@ import com.pico.spatial.ui.design.PicoTheme
 import kotlin.math.roundToInt
 
 @Composable
-private fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
+internal fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title.isNotEmpty()) Text(title,color = secondary,fontSize = 15.sp)
         Column(Modifier.fillMaxWidth().background(Color.White.copy(if (primary.red > .5f) .08f else .24f),
@@ -312,11 +312,14 @@ internal fun CommunitySettings(opts: PlaybackOptions) {
 internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
-    lines: Int,setLines: (Int) -> Unit,openCommunitySettings: () -> Unit) {
+    lines: Int,setLines: (Int) -> Unit,feed: WatchFeed?,openCommunitySettings: () -> Unit) {
     val category = panels.settingsTab
     when (category) {
         0 -> {
             Group("画面与声音") {
+                DropdownSetting("播放控制样式",opts.multiLineControls,listOf(false,true),
+                    { if (it) "多行" else "单行" },opts::changeControlStyle)
+                Separator()
                 DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
                 Separator()
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -342,7 +345,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 }
                 Separator()
                 Setting("评论和弹幕输入时自动暂停",opts.pauseOnInput) { opts.pauseOnInput = it }
-                if (!live) {
+                if (!live && feed == null) {
                     Separator()
                     Setting("自动播放下一条",opts.autoNext) { opts.autoNext = it }
                 }

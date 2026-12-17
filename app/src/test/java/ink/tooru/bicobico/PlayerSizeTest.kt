@@ -1,6 +1,7 @@
 package ink.tooru.bicobico
 
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.PlayerHeightProfile
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.content.PlayerPanels
 import ink.tooru.bicobico.content.panelRotation
@@ -12,6 +13,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerSizeTest {
+    @Test fun sideWindowsStopAboveOverhangingControlsAndOtherwiseReachTheirBottom() {
+        val layout = PlayerSize(504,896)
+        assertEquals(504,layout.sideHeight(897,104,true))
+        assertEquals(616,layout.sideHeight(896,104,true))
+        assertEquals(596,layout.sideHeight(810,56,false))
+        assertEquals(504,layout.sideHeight(0,0,false))
+        assertEquals(504,PlayerSize.fit(504,9f/16).sideHeight(740,56,true))
+    }
+
+    @Test fun playbackModesRememberIndependentHeights() {
+        val saved = mutableMapOf("windowPictureHeight" to 580)
+        fun height(aspect: Float, feed: Boolean = false) = PlayerHeightProfile.select(aspect,feed).let {
+            saved[it.key] ?: it.defaultHeight
+        }
+        assertEquals(504,PlayerHeightProfile.LANDSCAPE.defaultHeight)
+        assertEquals(768,height(9f/16))
+        assertEquals(432,PlayerSize.fit(height(9f/16),9f/16).width)
+        assertEquals(720,height(16f/9,true))
+        saved[PlayerHeightProfile.PORTRAIT.key] = 820
+        saved[PlayerHeightProfile.FEED.key] = 660
+        assertEquals(580,height(16f/9))
+        assertEquals(820,height(3f/4))
+        assertEquals(660,height(9f/16,true))
+        assertEquals(580,height(1f))
+    }
+
+    @Test fun portraitControlsUseTheirOwnWidth() {
+        val picture = PlayerSize.fit(504,9f/16)
+        val controls = picture.controlsFor(portrait = true)
+        assertEquals(320,picture.windowWidth)
+        assertEquals(picture.height,controls.height)
+        assertTrue(controls.showSkips && controls.showTimeline && controls.showExtras)
+        val landscape = PlayerSize.fit(504,16f/9)
+        assertSame(landscape,landscape.controlsFor(portrait = false))
+    }
+
     @Test fun tiltUsesMirroredAxesAndInnerHinges() {
         for (degrees in listOf(0,panelTiltRange.first,DEFAULT_PANEL_TILT,panelTiltRange.last)) {
             val left = panelRotation(SubwindowPlacement.Left,degrees.toFloat())
@@ -70,6 +107,21 @@ class PlayerSizeTest {
             assertEquals(width >= 476,layout.showTimeline)
             if (layout.showTimeline) assertTrue(layout.timelineWidth >= 190)
         }
+    }
+
+    @Test fun feedShowsControlsOnLeftAndPlaylistOnRightWithoutLeakingAnInvalidTab() {
+        val panels = PlayerPanels().apply { left = "相关视频"; right = 2; settingsOpen = true }
+        panels.enterFeed()
+        assertEquals("随心看",panels.leftTab(hasParts = true,inFeed = true))
+        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
+        assertEquals(0,panels.rightTab(live = false,hasPlaylist = true))
+        assertFalse(panels.settingsOpen)
+        panels.right = 1
+        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
+        assertEquals("简介",panels.leftTab(hasParts = true))
+        panels.left = "选集"
+        assertEquals("选集",panels.leftTab(hasParts = true,inFeed = true))
+        assertEquals("简介",panels.leftTab(hasParts = false,inFeed = true))
     }
 
     @Test fun windowPreservesTabsWhenSomeAreTemporarilyUnavailable() {

@@ -2,7 +2,15 @@ package ink.tooru.bicobico.content
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import com.pico.spatial.ui.design.windows.Subwindow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.Material
+import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.geometry.Rotation3D
@@ -51,11 +59,18 @@ internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {
 }
 
 @Composable
-internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, content: @Composable () -> Unit) {
+internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: Int, content: @Composable () -> Unit) {
     val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
-    Subwindow(placement = side,rotation3D = panelRotation(side,angle)) {
+    val leftSide = side == SubwindowPlacement.Left
+    Augment(
+        anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
+        alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft,
+        offset = DpOffset3D(if (leftSide) (-24).dp else 24.dp,0.dp,0.dp),
+        rotation3D = panelRotation(side,angle), enableMaterialBackground = false
+    ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
-        Box(Modifier.fillMaxSize().onGloballyPositioned {
+        Box(Modifier.size(360.dp,sideHeight.dp).clip(RoundedCornerShape(32.dp))
+            .backgroundMaterial(enable = true,style = Material.Regular).onGloballyPositioned {
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
         }) {
@@ -112,7 +127,18 @@ internal class PlayerPanels {
     var descending by mutableStateOf(false)
     var newest by mutableStateOf(false)
 
-    fun leftTab(hasParts: Boolean) = if (left == "选集" && !hasParts) "简介" else left
+    fun enterFeed() {
+        left = FEED_TITLE
+        right = 0
+        locked = false
+        settingsOpen = false
+    }
+
+    fun leftTab(hasParts: Boolean, inFeed: Boolean = false) = when {
+        left == FEED_TITLE && !inFeed -> "简介"
+        left == "选集" && !hasParts -> "简介"
+        else -> left
+    }
     fun rightTab(live: Boolean, hasPlaylist: Boolean) = when {
         live -> 1
         right == 0 && !hasPlaylist -> 2
@@ -125,7 +151,8 @@ internal class SearchRequest(val term: String = "")
 
 internal class HomeNavigation {
     var search by mutableStateOf<SearchRequest?>(null)
-    var playerTitle by mutableStateOf<String?>(null)
+    var playingClip by mutableStateOf<Clip?>(null)
+    var homeMaskDismissed by mutableStateOf(false)
 
     fun searchTag(context: Context, tag: String) {
         val term = tagKeyword(tag)
@@ -158,6 +185,12 @@ private fun SpatialNavigator.openCreator(mid: Long) {
 internal class AppWindows {
     private val navigation = HomeNavigation()
     private var watching by mutableStateOf<Clip?>(null)
+    private var browsing by mutableStateOf<WatchFeed?>(null)
+
+    private fun openSingle(clip: Clip) {
+        browsing = null
+        watching = clip
+    }
     private var viewer by mutableLongStateOf(0L)
     private var historyVersion by mutableIntStateOf(0)
     private var shared by mutableStateOf<Account?>(null)
@@ -172,9 +205,15 @@ internal class AppWindows {
                 val account = remember { shared ?: Account(context).also { shared = it } }
                 CommunityScope(account, navigator::openCreator) {
                     HomePage(account, historyVersion, navigation,
-                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") }) {
+                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") },
+                        browse = { feed ->
+                            viewer = account.user?.id ?: 0
+                            watching = null
+                            browsing = feed
+                            navigator.openWindowContainer(PLAYER_WINDOW, "active")
+                        }) {
                         viewer = account.user?.id ?: 0
-                        watching = it
+                        openSingle(it)
                         navigator.openWindowContainer(PLAYER_WINDOW, "active")
                     }
                 }
@@ -198,7 +237,7 @@ internal class AppWindows {
                 key(mid,account.revision) {
                     CreatorPage(account,mid,back = { navigator.closeWindowContainer() }) { clip ->
                         viewer = account.user?.id ?: 0
-                        watching = clip
+                        openSingle(clip)
                         navigator.openWindowContainer(PLAYER_WINDOW,"active")
                     }
                 }
@@ -211,6 +250,11 @@ internal class AppWindows {
         PicoTheme {
             val context = LocalContext.current
             val navigator = LocalSpatialNavigator.current
+            // Observe the player window itself, not individual clips or focus changes in other apps.
+            val playerFocused = LocalSpatialContainerStateManager.current.isFocused.value
+            LaunchedEffect(playerFocused) {
+                if (playerFocused) navigation.homeMaskDismissed = false
+            }
             val storage = viewingPreferences(viewer)
             val prefs = remember(storage) { context.getSharedPreferences(storage,0) }
             val options = remember(prefs) { PlaybackOptions(prefs) }
@@ -225,13 +269,31 @@ internal class AppWindows {
                 prefs.edit().remove("pictureRatio").putInt("focusHeight",panels.focusHeight ?: 0)
                     .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()
             }
-            val clip = watching
-            if (clip == null) {
+            val feed = browsing
+            val account = shared
+            if (account == null || feed != null && account.revision != feed.revision) {
+                LaunchedEffect(feed) {
+                    browsing = null
+                    navigator.closeWindowContainer()
+                }
+                return@PicoTheme
+            }
+            if (feed != null) {
+                FeedUpdates(feed,account)
+                LaunchedEffect(feed) { panels.enterFeed() }
+            }
+            val clip = feed?.queue?.current ?: watching
+            if (clip == null && feed != null) {
+                WindowName(FEED_TITLE)
+                EmptyFeed(feed) {
+                    browsing = null
+                    navigator.closeWindowContainer()
+                }
+            } else if (clip == null) {
                 LaunchedEffect(Unit) { navigator.closeWindowContainer() }
             } else key(clip.key,clip.explicitPart,viewer) {
-                val account = requireNotNull(shared)
                 CommunityScope(account, navigator::openCreator) {
-                    WatchPage(clip, storage, panels, options, navigation, open = { watching = it }, record = { item ->
+                    WatchPage(clip, storage, panels, options, navigation, feed, open = ::openSingle, record = { item ->
                         prefs.recordViewing(item)
                         historyVersion++
                     })

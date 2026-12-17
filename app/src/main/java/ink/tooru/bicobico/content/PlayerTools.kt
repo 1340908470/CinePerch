@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -32,12 +34,18 @@ import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.design.windows.*
 import com.pico.spatial.ui.foundation.tooltip
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.Material
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.PlayerSize
+
+internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
 
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
 
@@ -46,44 +54,40 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
     IconButton(onClick = click, shape = CircleShape, enabled = enabled, modifier = Modifier.clip(CircleShape).tooltip(text = label),
         size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = Color.Transparent,contentColor = if (selected) pink else primary)) {
+            containerColor = Color.Transparent, contentColor = when {
+                selected -> pink
+                enabled && LocalPlayerBar.current && primary.red < .5f -> primary.copy(alpha = primary.alpha * .80f)
+                else -> primary
+            })) {
         Icon(painterResource(icon), label, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
     }
 }
 
 @Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
+                         stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         quality: @Composable () -> Unit, extras: @Composable () -> Unit) {
-    Toolbar(
-        contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
-            contentPadding = PaddingValues(0.dp), itemGap = 0.dp),
-    ) {
-        // Keep the native toolbar anchor, but fit the glass to the controls inside its 64 dp slot.
-        Row(Modifier.clip(CircleShape).backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            CompositionLocalProvider(LocalPlayerBar provides true) {
-                if (locked) {
-                    Tool(R.drawable.ic_lock,"解锁播放控制",selected = true,click = unlock)
-                    return@CompositionLocalProvider
-                }
+                         navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, audioAndDan: @Composable () -> Unit) {
+    PlayerBarWindow(belowPicture, layout) {
+        CompositionLocalProvider(LocalPlayerBar provides true) {
+            val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
+                .backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp)
+            val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
-                else if (layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
+                else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
+                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
                 val playing = p?.playing == true
-                Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                    when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
-                if (!live) {
-                    if (layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
-                    if (layout.showTimeline) Timeline(p, layout.timelineWidth)
-                    else Text(timeLabel((p?.position ?: 0L)/1000),fontSize = 14.sp,color = secondary,maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 7.dp))
+                Box(if (stacked) Modifier.background(primary.copy(alpha = .10f),CircleShape) else Modifier) {
+                    Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                        when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
                 }
-                quality()
-                if (layout.showExtras) extras()
-                Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
+                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
+            }
+            val actions: @Composable () -> Unit = {
                 Box {
-                    Tool(R.drawable.ic_playback_settings,"播放与弹幕设置",selected = settings,click = toggleSettings)
+                    Tool(R.drawable.ic_player_gear,"播放与弹幕设置",selected = settings,click = toggleSettings)
                     if (focused && settings) SpatialPopup(
                         popupPositionProvider = rememberSpatialPopupPositionProvider(
                             horizontalPlacement = HorizontalPlacement.alignEnd(),
@@ -92,10 +96,64 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                         Box(Modifier.size(356.dp,446.dp)) { settingsContent() }
                     }
                 }
-                Tool(if (focused) R.drawable.ic_collapse_diagonal_square else R.drawable.ic_expand_diagonal_square,
+                Tool(if (focused) R.drawable.ic_player_focus_exit else R.drawable.ic_player_focus_enter,
                     if (focused) "退出聚焦模式" else "聚焦模式",selected = focused,click = toggleFocus)
             }
+            if (stacked) {
+                val width = (layout.windowWidth - 24).coerceIn(312,802)
+                Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
+                            quality()
+                            if (layout.showExtras) audioAndDan()
+                        }
+                        transport()
+                        Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (layout.showExtras) stereoTool()
+                            actions()
+                        }
+                    }
+                    if (!live) Timeline(p,width - 24)
+                }
+            } else {
+                Row(surface,verticalAlignment = Alignment.CenterVertically) {
+                    if (locked) {
+                        Tool(R.drawable.ic_lock,"解锁播放控制",selected = true,click = unlock)
+                        return@Row
+                    }
+                    transport()
+                    if (!live) {
+                        if (layout.showTimeline) Timeline(p, layout.timelineWidth)
+                        else Text(timeLabel((p?.position ?: 0L)/1000),fontSize = 14.sp,color = secondary,maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp))
+                    }
+                    quality()
+                    if (layout.showExtras) {
+                        stereoTool()
+                        audioAndDan()
+                    }
+                    Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
+                    actions()
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: @Composable () -> Unit) {
+    if (belowPicture) {
+        // Anchor below the picture without resizing the video.
+        val clearance = layout.windowHeight - layout.height
+        Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
+            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,0.dp),enableMaterialBackground = false) {
+            content()
+        }
+    } else {
+        Toolbar(contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
+            contentPadding = PaddingValues(0.dp), itemGap = 0.dp)) { content() }
     }
 }
 
@@ -263,7 +321,7 @@ internal fun DepthSteps(opts: PlaybackOptions) {
 internal fun StereoMenu(active: Boolean, stereo: Boolean, opts: PlaybackOptions, change: (Boolean) -> Unit) {
     var opened by remember { mutableStateOf(false) }
     Box {
-        Tool(R.drawable.ic_camera_3d,"实时 2D 转 3D",active,stereo || opened) { opened = true }
+        Tool(R.drawable.ic_player_cube,"实时 2D 转 3D",active,stereo || opened) { opened = true }
         if (opened) Menu(positionProvider = aboveBar(),onDismissRequest = { opened = false }) {
             Column(Modifier.width(244.dp).padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Setting("实时转换",stereo) { if (active) change(it) }

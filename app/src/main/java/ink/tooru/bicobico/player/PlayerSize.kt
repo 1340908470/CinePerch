@@ -9,10 +9,34 @@ internal enum class PictureRatio(val label: String, private val ratio: Float? = 
     fun resolve(source: Float) = ratio ?: source.takeIf { it.isFinite() && it > 0 } ?: (16f/9)
 }
 
+internal enum class PlayerHeightProfile(val key: String, val defaultHeight: Int) {
+    LANDSCAPE("windowPictureHeight",PlayerSize.DEFAULT),
+    PORTRAIT("portraitPictureHeight",768),
+    FEED("feedPictureHeight",720);
+
+    companion object {
+        fun select(aspect: Float, feed: Boolean) = when {
+            feed -> FEED
+            aspect < 1f -> PORTRAIT
+            else -> LANDSCAPE
+        }
+    }
+}
+
 /** PICO scales the full window, including its transparent toolbar clearance. */
 internal data class PlayerSize(val height: Int, val width: Int) {
     val windowWidth get() = width.coerceAtLeast(320)
     val windowHeight get() = (height * (568f / DEFAULT)).roundToInt()
+    // A portrait toolbar can extend under the side panels without widening the video.
+    fun controlsFor(portrait: Boolean) = if (portrait) copy(width = width.coerceAtLeast(812)) else this
+
+    fun sideHeight(barWidth: Int, barHeight: Int, belowPicture: Boolean): Int = when {
+        barWidth > windowWidth || barHeight <= 0 -> height
+        belowPicture -> height + BAR_GAP + barHeight
+        // The native single-row toolbar is centered on the bottom edge of the container.
+        else -> windowHeight + barHeight / 2
+    }
+
     val showSkips get() = windowWidth >= 572
     val showExtras get() = windowWidth >= 716
     val showTimeline get() = timelineWidth >= 190
@@ -23,6 +47,7 @@ internal data class PlayerSize(val height: Int, val width: Int) {
     }
 
     companion object {
+        const val BAR_GAP = 8
         const val DEFAULT = 504
         const val MIN = 360
         const val MAX = 1512

@@ -30,6 +30,12 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
+    var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",false))
+        private set
+    fun changeControlStyle(multiLine: Boolean) {
+        multiLineControls = multiLine
+        prefs.edit().putBoolean("multiLineControls",multiLine).apply()
+    }
     var convert by mutableStateOf(prefs.getBoolean("stereo",false))
     var audioMode by mutableStateOf(AudioMode.restore(
         prefs.getString("audioMode",null), prefs.getBoolean("spatialAudio",false)))
