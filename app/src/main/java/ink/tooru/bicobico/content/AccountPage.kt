@@ -97,6 +97,10 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 Action("登录", true) { loggingIn = true }
             }
             if (!feed) {
+                Row(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp))
+                    .padding(horizontal = 18.dp,vertical = 6.dp)) {
+                    Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
+                }
                 Text("本机历史", fontSize = 23.sp, color = primary, fontWeight = FontWeight.Bold)
                 var revision by remember { mutableIntStateOf(0) }
                 PullRefresh(refresh = { revision++ }) { key(revision) { LocalGrid(recent, open) } }
@@ -194,6 +198,8 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                     Setting("同步播放进度",account.syncProgress,change = account::enableProgress)
                     Text(account.syncIssue ?: if (account.syncProgress) "使用哔哩哔哩账号跨设备续播" else "仅在本机记录新进度",
                         color = secondary,fontSize = 15.sp)
+                    Spacer(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
+                    Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
                     Spacer(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
                     Setting("我的消息角标",account.showBadge,change = account::setBadge)
                 }

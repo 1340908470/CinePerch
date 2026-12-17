@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.platform.containers.WindowContainerScope
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
@@ -31,6 +32,7 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.videoRect
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.PlayerHeightProfile
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.player.VideoPanel
 import kotlinx.coroutines.delay
@@ -83,9 +85,13 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val playingTitle = listOfNotNull(detail?.info?.title,clip.title)
         .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
     WindowName(if (clip.live) "直播" else "播放器",playingTitle)
-    DisposableEffect(navigation,playingTitle) {
-        navigation.playerTitle = playingTitle.ifEmpty { if (clip.live) "直播" else "视频" }
-        onDispose { navigation.playerTitle = null }
+    DisposableEffect(navigation,clip,playingTitle,source) {
+        navigation.playingClip = clip.copy(
+            title = playingTitle.ifEmpty { if (clip.live) "直播" else "视频" },
+            cover = clip.cover.ifBlank { source.cover },
+            author = clip.author.ifBlank { source.author }
+        )
+        onDispose { navigation.playingClip = null }
     }
 
     LaunchedEffect(reload) {
@@ -314,16 +320,28 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val aspect = framing.ratio.resolve(if (feed == null) sourceAspect else 16f / 9f)
     val focused = panels.focused
     val density = LocalDensity.current
-    var pictureHeight by remember(prefs) { mutableIntStateOf(prefs.getInt("windowPictureHeight",PlayerSize.DEFAULT)) }
+    val profile = PlayerHeightProfile.select(aspect,feed != null)
+    var pictureHeight by remember(prefs,profile.key) {
+        mutableIntStateOf(prefs.getInt(profile.key,profile.defaultHeight))
+    }
     val layout = PlayerSize.fit(panels.focusHeight ?: pictureHeight,aspect)
+    val portrait = sourceAspect < 1f || aspect < 1f
+    val multiLine = opts.multiLineControls && !portrait
+    val controls = layout.controlsFor(portrait)
+    val stacked = multiLine && !panels.locked
+    val belowPicture = stacked || (portrait && !panels.locked)
+    var barSize by remember { mutableStateOf(IntSize.Zero) }
+    val sideHeight = with(density) {
+        layout.sideHeight(barSize.width.toDp().value.roundToInt(),barSize.height.toDp().value.roundToInt(),belowPicture)
+    }
     // Persist the last accepted size even when another clip is opened immediately after a drag.
-    DisposableEffect(prefs) {
-        onDispose { prefs.edit().putInt("windowPictureHeight",pictureHeight).apply() }
+    DisposableEffect(prefs,profile.key) {
+        onDispose { prefs.edit().putInt(profile.key,pictureHeight).apply() }
     }
     val minimum = PlayerSize.fit(PlayerSize.MIN,aspect)
     val maximum = PlayerSize.fit(PlayerSize.MAX,aspect)
     // System drags are observed below. Only explicit mode or aspect changes request a resize.
-    LaunchedEffect(aspect,focused) {
+    LaunchedEffect(aspect,focused,profile) {
         val sent = with(density) {
             SpatialContainerUtils.resizeCurrentWindowContainer(context,layout.windowWidth.dp.roundToPx(),layout.windowHeight.dp.roundToPx())
         }
@@ -336,7 +354,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val previousPart = parts.getOrNull(currentIndex - 1)
     val showParts = parts.size > 1 && currentIndex >= 0
     val navigationButtons = when {
-        clip.live || !opts.multiLineControls -> null
+        clip.live || !multiLine -> null
         feed != null -> PlayerNavigation(
             previous = if (feed.queue.history.size > 1) feed::back else null,
             next = if (feed.queue.upcoming.isNotEmpty()) ({ feed.advance() }) else null
@@ -402,14 +420,14 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
             Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (panels.settingsTab == 0 && !clip.live && !opts.multiLineControls && !layout.showTimeline) Timeline(session, width = 296)
-                if (panels.settingsTab == 0 && !clip.live && !layout.showSkips) {
+                if (panels.settingsTab == 0 && !clip.live && !multiLine && !controls.showTimeline) Timeline(session, width = 296)
+                if (panels.settingsTab == 0 && !clip.live && !controls.showSkips) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                         Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
                         Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
                     }
                 }
-                if (panels.settingsTab == 0 && !layout.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { stereoTool(); audioAndDan() }
+                if (panels.settingsTab == 0 && !controls.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { stereoTool(); audioAndDan() }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
                     size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
@@ -420,8 +438,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         key(maxWidth) {
-            PlayerTools(session,active,source.live,layout,settings = settingsVisible,focused = focused,locked = panels.locked,
-                multiLine = opts.multiLineControls,
+            PlayerTools(session,active,source.live,controls,settings = settingsVisible,focused = focused,locked = panels.locked,
+                stacked = stacked, belowPicture = belowPicture, onBarSize = { barSize = it },
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
@@ -441,7 +459,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val sections = listOfNotNull(FEED_TITLE.takeIf { feed != null },"简介","章节".takeIf { timeline.showChapterTab },
         "选集".takeIf { parts.size > 1 },"相关视频")
     val leftTab = panels.leftTab(parts.size > 1,feed != null).takeIf { it in sections } ?: "简介"
-    if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt) {
+    if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt,sideHeight) {
         if (panels.settingsOpen) {
             settingsContent()
         } else if (videoActions.previewCard) {
@@ -525,7 +543,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         maxWidth = maximum.windowWidth.dp, maxHeight = maximum.windowHeight.dp)
     BoxWithConstraints(bounds.fillMaxSize()) {
         val measured = PlayerSize.fit(PlayerSize.pictureHeight(maxHeight.value.roundToInt()),aspect)
-        LaunchedEffect(aspect, maxWidth, maxHeight) {
+        LaunchedEffect(aspect,profile,maxWidth,maxHeight) {
             // Ignore intermediate dimensions from the previous video while PICO changes the aspect.
             val windowWidth = maxWidth.value.roundToInt()
             val windowHeight = maxHeight.value.roundToInt()
@@ -535,7 +553,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                  (measured.width <= windowWidth && aspect < 1f && windowWidth <= windowHeight))) {
                 if (focused) panels.focusHeight = measured.height else pictureHeight = measured.height
                 delay(250)
-                if (!focused) prefs.edit().putInt("windowPictureHeight",measured.height).putFloat("lastAspect",sourceAspect).apply()
+                if (!focused) prefs.edit().putInt(profile.key,measured.height).putFloat("lastAspect",sourceAspect).apply()
                 android.util.Log.i("BiCoBiCo","Player measured ${measured.width}x${measured.height} dp, window ${windowWidth}x${windowHeight}")
             }
         }
@@ -585,7 +603,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 color = Color.White, fontSize = 20.sp)
         }
     }
-    if (!focused) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,
+    if (!focused) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,sideHeight = sideHeight,
         live = source.live, hasPlaylist = playlist != null || feed != null, player = session, queue = {
             if (feed != null) {
                 FeedPlaylist(feed,panels.locked)

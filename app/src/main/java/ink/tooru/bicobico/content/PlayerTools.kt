@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -63,13 +65,13 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
 
 @Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
-                         multiLine: Boolean, settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
+                         stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
+                         settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
                          navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, audioAndDan: @Composable () -> Unit) {
-    val stacked = multiLine && !locked
-    PlayerBarWindow(stacked, layout) {
+    PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
-            val surface = Modifier.clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
+            val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
                 .backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp)
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
@@ -141,12 +143,12 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
 }
 
 @Composable
-private fun PlayerBarWindow(stacked: Boolean, layout: PlayerSize, content: @Composable () -> Unit) {
-    if (stacked) {
-        // Anchor below the picture without resizing the video or either side window.
+private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: @Composable () -> Unit) {
+    if (belowPicture) {
+        // Anchor below the picture without resizing the video.
         val clearance = layout.windowHeight - layout.height
         Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
-            offset = DpOffset3D(0.dp,(8 - clearance).dp,0.dp),enableMaterialBackground = false) {
+            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,0.dp),enableMaterialBackground = false) {
             content()
         }
     } else {

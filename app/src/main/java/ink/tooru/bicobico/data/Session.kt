@@ -90,6 +90,12 @@ internal fun profile(data: JSONObject): Profile {
 internal class Account(context: Context) {
     val dynamicPages = DynamicPages()
     private val preferences = context.applicationContext.getSharedPreferences("presentation",0)
+    var autoBlurHome by mutableStateOf(preferences.getBoolean("autoBlurHome",true))
+        private set
+    fun updateAutoBlurHome(enabled: Boolean) {
+        autoBlurHome = enabled
+        preferences.edit().putBoolean("autoBlurHome",enabled).apply()
+    }
     var showBadge by mutableStateOf(preferences.getBoolean("badge", true))
         private set
     var unreadCount by mutableIntStateOf(0)
