@@ -159,7 +159,7 @@ private class Feed {
 
 @Composable
 internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNavigation,
-                      showPlayer: () -> Unit, open: (Clip) -> Unit) {
+                      showPlayer: () -> Unit, browse: (WatchFeed) -> Unit, open: (Clip) -> Unit) {
     val context = LocalContext.current
     val storage = viewingPreferences(account.user?.id ?: 0)
     val prefs = remember(storage) { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
@@ -235,7 +235,12 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     Box(Modifier.fillMaxSize()) {
         if (search != null) key(account.revision,search) {
             SearchPage(account,prefs,open,search.term) { navigation.search = null }
-        } else HomeSection(section,feed,control,account,recent,open,navigation.playerTitle,showPlayer) { recommendationTab = it }
+        } else HomeSection(section,feed,control,account,recent,open,navigation.playerTitle,showPlayer,
+            browse = { cards ->
+                val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
+                val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
+                browse(WatchFeed(section,account.revision,cursor,cards.drop(first),prefs))
+            }) { recommendationTab = it }
     }
 }
 
@@ -257,7 +262,7 @@ private fun NowPlaying(title: String,showPlayer: () -> Unit) {
 @Composable
 private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,account: Account,
                         recent: List<Clip>,open: (Clip) -> Unit,playerTitle: String?,showPlayer: () -> Unit,
-                        selectRecommendation: (Channel) -> Unit) {
+                        browse: (List<Clip>) -> Unit, selectRecommendation: (Channel) -> Unit) {
     if (channel == Channel.MINE || channel == Channel.FEED) {
         CompositionLocalProvider(LocalRefresh provides control) {
             key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, open) }
@@ -327,11 +332,8 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
     val hidden = account.hidden
     val feedback = account.feedback
     val cards = remember(feed.cards,hidden,feedback) {
-        if (hidden.isEmpty() && feedback.isEmpty()) feed.cards else feed.cards.filterNot {
-            val author = "mid:${it.mid}"
-            it.key in hidden || author in hidden ||
-                it.recommendationTrack != null && (it.key in feedback || author in feedback)
-        }
+        if (hidden.isEmpty() && feedback.isEmpty()) feed.cards
+        else feed.cards.filterNot { it.hiddenFromFeed(hidden,feedback) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically,
@@ -382,6 +384,17 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                 else -> Spacer(Modifier.weight(1f))
             }
             if (playerTitle != null) NowPlaying(playerTitle,showPlayer)
+            if (channel == Channel.HOME || channel == Channel.HOT) {
+                val ready = cards.isNotEmpty() && !feed.loading
+                val tint = if (ready) primary else secondary
+                Row(Modifier.height(40.dp).background(primary.copy(.10f),CircleShape)
+                    .then(if (ready) Modifier.target(CircleShape) { browse(cards) } else Modifier)
+                    .padding(horizontal = 14.dp),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(painterResource(R.drawable.ic_playlist_play),null,Modifier.size(20.dp),tint = tint)
+                    Text(FEED_TITLE,color = tint,fontSize = 16.sp,fontWeight = FontWeight.Medium)
+                }
+            }
             RefreshButton(enabled = !feed.loading, onClick = control::refresh)
         }
         if (cinema && feed.cinema != CinemaCategory.FOLLOW)

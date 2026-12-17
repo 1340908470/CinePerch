@@ -72,6 +72,21 @@ class PlayerSizeTest {
         }
     }
 
+    @Test fun feedShowsControlsOnLeftAndPlaylistOnRightWithoutLeakingAnInvalidTab() {
+        val panels = PlayerPanels().apply { left = "相关视频"; right = 2; settingsOpen = true }
+        panels.enterFeed()
+        assertEquals("随心看",panels.leftTab(hasParts = true,inFeed = true))
+        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
+        assertEquals(0,panels.rightTab(live = false,hasPlaylist = true))
+        assertFalse(panels.settingsOpen)
+        panels.right = 1
+        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
+        assertEquals("简介",panels.leftTab(hasParts = true))
+        panels.left = "选集"
+        assertEquals("选集",panels.leftTab(hasParts = true,inFeed = true))
+        assertEquals("简介",panels.leftTab(hasParts = false,inFeed = true))
+    }
+
     @Test fun windowPreservesTabsWhenSomeAreTemporarilyUnavailable() {
         val panels = PlayerPanels()
         panels.settingsOpen = true
