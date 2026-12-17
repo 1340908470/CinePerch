@@ -24,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
@@ -261,8 +260,6 @@ private fun PlaybackMask(clip: Clip, showPlayer: () -> Unit, dismiss: () -> Unit
             .pointerInput(Unit) { awaitPointerEventScope {
                 while (true) awaitPointerEvent().changes.forEach { it.consume() }
             } })
-        // Keep the card from peeking out around a narrow player in front of this window.
-        if (!LocalSpatialContainerStateManager.current.isFocused.value) return@Box
         Row(Modifier.width(896.dp).background(panelBacking,RoundedCornerShape(36.dp)).padding(24.dp),
             verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             Box(Modifier.size(432.dp,243.dp).clip(RoundedCornerShape(20.dp)).background(primary.copy(.07f)),
