@@ -131,12 +131,12 @@ internal val accent @Composable get() = if (primary.red > .5f) Color(0xFFAFC8FF)
 @Composable
 internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: PlayerPanels, tilt: Int, sideHeight: Int, live: Boolean,
                           hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
-                          danmaku: @Composable () -> Unit) = with(state) {
+                          feedSettings: (@Composable () -> Unit)?, danmaku: @Composable () -> Unit) = with(state) {
     PlayerSideWindow(SubwindowPlacement.Right,tilt,sideHeight) {
         GalleryHost(compact = true) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 val parent = thread
-                val tab = panels.rightTab(live,hasPlaylist)
+                val tab = panels.rightTab(live,hasPlaylist,feedSettings != null)
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (parent != null) {
                         BackButton { thread = null }
@@ -144,16 +144,18 @@ internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: Play
                     } else {
                         val number = total?.toLong() ?: count
                         if (hasPlaylist) PlayerTab("播放列表",tab == 0,Modifier.weight(1.18f)) { panels.right = 0 }
+                        if (feedSettings != null) PlayerTab(FEED_TITLE,tab == 3,Modifier.weight(.92f)) { panels.right = 3 }
                         PlayerTab(if (live) "直播弹幕" else "弹幕",tab == 1,
                             Modifier.weight(if (hasPlaylist) .75f else 1.18f)) { if (!live) panels.right = 1 }
                         if (!live) PlayerTab("评论"+(number?.let { " "+countLabel(it) } ?: ""),
-                            tab == 2,Modifier.weight(1.18f)) { panels.right = 2 }
+                            tab == 2,Modifier.weight(if (feedSettings != null) 1.4f else 1.18f)) { panels.right = 2 }
                     }
                 }
                 Rule()
                 when {
                     tab == 0 -> queue()
                     tab == 1 -> danmaku()
+                    tab == 3 && feedSettings != null -> feedSettings()
                     parent != null -> key(parent.id) { ReplyList(clip.aid,state.repliesFor(parent),parent,player = player,clip = clip) }
                     else -> ReplyList(clip.aid,state,null,player = player,clip = clip,sortChanged = { panels.newest = it })
                 }

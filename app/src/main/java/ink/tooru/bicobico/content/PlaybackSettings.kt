@@ -82,7 +82,7 @@ internal fun OptionGrid(labels: List<String>,current: Int,columns: Int,group: St
 }
 
 @Composable
-private fun <T> DropdownSetting(name: String, current: T, options: List<T>, label: (T) -> String, change: (T) -> Unit) {
+internal fun <T> DropdownSetting(name: String, current: T, options: List<T>, label: (T) -> String, change: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(50.dp).padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -317,9 +317,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
     when (category) {
         0 -> {
             Group("画面与声音") {
-                DropdownSetting("播放控制样式",opts.multiLineControls,listOf(false,true),
-                    { if (it) "多行" else "单行" },opts::changeControlStyle)
-                Separator()
+                if (feed == null) {
+                    DropdownSetting("播放控制样式",opts.multiLineControls,listOf(false,true),
+                        { if (it) "多行" else "单行" },opts::changeControlStyle)
+                    Separator()
+                }
                 DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
                 Separator()
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {

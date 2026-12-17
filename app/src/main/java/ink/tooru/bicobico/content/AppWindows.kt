@@ -128,19 +128,19 @@ internal class PlayerPanels {
     var newest by mutableStateOf(false)
 
     fun enterFeed() {
-        left = FEED_TITLE
+        left = "简介"
         right = 0
         locked = false
         settingsOpen = false
     }
 
-    fun leftTab(hasParts: Boolean, inFeed: Boolean = false) = when {
-        left == FEED_TITLE && !inFeed -> "简介"
+    fun leftTab(hasParts: Boolean) = when {
         left == "选集" && !hasParts -> "简介"
         else -> left
     }
-    fun rightTab(live: Boolean, hasPlaylist: Boolean) = when {
+    fun rightTab(live: Boolean, hasPlaylist: Boolean, inFeed: Boolean = false) = when {
         live -> 1
+        right == 3 && !inFeed -> if (hasPlaylist) 0 else 2
         right == 0 && !hasPlaylist -> 2
         else -> right
     }

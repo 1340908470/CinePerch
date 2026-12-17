@@ -223,25 +223,33 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val bullets = archive.items
     val bulletError = archive.failed
     val progress = remember(session) { ProgressClock() }
+    val watchTime = remember(feed,source.key) { feed?.let { FeedWatchTime() } }
+    // Exiting the feed can keep the same session and its disposal callback.
+    val currentWatchTime by rememberUpdatedState(watchTime)
+    val historySeconds by rememberUpdatedState(feed?.historySeconds ?: 0)
     fun localRecord(ms: Long?) {
         record(clip.copy(historyMs = ms,viewedAt = System.currentTimeMillis()/1000))
     }
-    fun checkpoint(force: Boolean) {
-        if (session == null || !session.ready || clip.live) return
-        progress.update(session.playing,session.ended,session.position,android.os.SystemClock.elapsedRealtime(),force,
+    fun checkpoint(force: Boolean, closing: Boolean = false) {
+        if (session == null || clip.live) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val playing = session.ready && session.playing && !session.ended && !closing
+        val enabled = currentWatchTime?.allows(historySeconds,playing,now) != false
+        if (!session.ready) return
+        progress.update(session.playing,session.ended,session.position,now,force,
             { ms -> localRecord(if (session.ended) -1L else ms) },
-            { seconds -> account.progress.report(ownerRevision,clip,seconds) })
+            { seconds -> account.progress.report(ownerRevision,clip,seconds) },enabled = enabled)
     }
     DisposableEffect(session) {
         onDispose {
-            checkpoint(true)
+            checkpoint(true,closing = true)
             session?.close()
         }
     }
-    LaunchedEffect(session,session?.playing,session?.ended,session?.ready,session?.seekRevision) {
+    LaunchedEffect(session,session?.playing,session?.ended,session?.ready,session?.seekRevision,feed,historySeconds) {
         if (session?.playing == true && clip.live) localRecord(null)
-        if (session == null || clip.live || !session.ready) return@LaunchedEffect
-        if (!session.playing || session.ended) {
+        if (session == null || clip.live) return@LaunchedEffect
+        if (!session.ready || !session.playing || session.ended) {
             checkpoint(true)
         } else while (true) {
             checkpoint(false)
@@ -317,7 +325,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
 
     LaunchedEffect(qualityNotice,active) { if (active && qualityNotice.isNotBlank()) { delay(4000); qualityNotice = "" } }
     val sourceAspect = session?.aspect ?: previousAspect
-    val aspect = framing.ratio.resolve(if (feed == null) sourceAspect else 16f / 9f)
+    val aspect = framing.ratio.resolve(sourceAspect)
     val focused = panels.focused
     val density = LocalDensity.current
     val profile = PlayerHeightProfile.select(aspect,feed != null)
@@ -326,7 +334,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val layout = PlayerSize.fit(panels.focusHeight ?: pictureHeight,aspect)
     val portrait = sourceAspect < 1f || aspect < 1f
-    val multiLine = opts.multiLineControls && !portrait
+    val multiLine = feed != null || (opts.multiLineControls && !portrait)
     val controls = layout.controlsFor(portrait)
     val stacked = multiLine && !panels.locked
     val belowPicture = stacked || (portrait && !panels.locked)
@@ -384,8 +392,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val stereoTool: @Composable () -> Unit = {
         StereoMenu(active,stereo,opts) { switchStereo(it) }
     }
-    val audioAndDan: @Composable () -> Unit = {
-        ExtraTools(session, active, dan) {
+    val danTool: @Composable () -> Unit = {
+        Tool(if (dan) R.drawable.ic_danmaku_on else R.drawable.ic_danmaku_off,
+            if (dan) "关闭弹幕" else "开启弹幕", selected = dan) {
             dan = !dan
             prefs.edit().putBoolean("dan", dan).apply()
         }
@@ -427,7 +436,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
                     }
                 }
-                if (panels.settingsTab == 0 && !controls.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) { stereoTool(); audioAndDan() }
+                if (panels.settingsTab == 0 && !controls.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
+                    stereoTool()
+                    VolumeTool(session,active)
+                    danTool()
+                }
                 if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
                     size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
@@ -443,7 +456,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 unlock = { panels.locked = false },
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
-                settingsContent = settingsContent,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,audioAndDan = audioAndDan)
+                settingsContent = settingsContent,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,danTool = danTool)
         }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (active && marks != null && session.duration > 0 && timeline.showTopBar) {
@@ -456,9 +469,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val descending = panels.descending
     val ordered = remember(parts,descending) { if (descending) parts.asReversed() else parts }
     val suggestions = recommendations.filterNot { it.key in account.hidden || "mid:${it.mid}" in account.hidden }
-    val sections = listOfNotNull(FEED_TITLE.takeIf { feed != null },"简介","章节".takeIf { timeline.showChapterTab },
+    val sections = listOfNotNull("简介","章节".takeIf { timeline.showChapterTab },
         "选集".takeIf { parts.size > 1 },"相关视频")
-    val leftTab = panels.leftTab(parts.size > 1,feed != null).takeIf { it in sections } ?: "简介"
+    val leftTab = panels.leftTab(parts.size > 1).takeIf { it in sections } ?: "简介"
     if (!focused) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt,sideHeight) {
         if (panels.settingsOpen) {
             settingsContent()
@@ -485,7 +498,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             else -> name
                         }
                         val weight = when {
-                            name == FEED_TITLE -> 1.35f
                             name == "相关视频" && label != "相关" -> 1.45f
                             else -> 1f
                         }
@@ -493,10 +505,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     }
                 }
                 key(leftTab) {
-                    if (feed != null && leftTab == FEED_TITLE) {
-                        if (panels.locked) Notice("解锁播放控制后可调整设置")
-                        else FeedSettings(feed,exit = { open(source) })
-                    } else if (leftTab == "章节") {
+                    if (leftTab == "章节") {
                         ChapterList(session,timeline.chapters,panels.locked)
                     } else PullRefresh(refresh = { reload++ }) {
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
@@ -617,7 +626,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     }
                 }
             }
-        },danmaku = {
+        },feedSettings = if (feed == null) null else ({
+            if (panels.locked) Notice("解锁播放控制后可调整设置")
+            else FeedSettings(feed,exit = { open(source) })
+        }),danmaku = {
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                     if (source.live) {

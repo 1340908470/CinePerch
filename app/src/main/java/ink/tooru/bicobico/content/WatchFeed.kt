@@ -21,6 +21,14 @@ internal class WatchFeed(
     var editing by mutableStateOf(false)
     var automatic by mutableStateOf(prefs.getBoolean("feedAuto",true))
         private set
+    // -1 disables history, 0 follows normal playback, positive values delay recording.
+    var historySeconds by mutableIntStateOf(prefs.getInt("feedHistorySeconds",5))
+        private set
+
+    fun changeHistory(seconds: Int) {
+        historySeconds = seconds
+        prefs.edit().putInt("feedHistorySeconds",seconds).apply()
+    }
     var loading by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)

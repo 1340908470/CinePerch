@@ -109,19 +109,23 @@ class PlayerSizeTest {
         }
     }
 
-    @Test fun feedShowsControlsOnLeftAndPlaylistOnRightWithoutLeakingAnInvalidTab() {
+    @Test fun feedStartsWithIntroductionAndPlaylistAndKeepsSettingsInItsOwnTab() {
         val panels = PlayerPanels().apply { left = "相关视频"; right = 2; settingsOpen = true }
         panels.enterFeed()
-        assertEquals("随心看",panels.leftTab(hasParts = true,inFeed = true))
-        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
-        assertEquals(0,panels.rightTab(live = false,hasPlaylist = true))
+        assertEquals("简介",panels.leftTab(hasParts = true))
+        assertEquals("简介",panels.leftTab(hasParts = false))
+        assertEquals(0,panels.rightTab(live = false,hasPlaylist = true,inFeed = true))
+        panels.right = 3
+        assertEquals(3,panels.rightTab(false,true,inFeed = true))
+        assertEquals(0,panels.rightTab(false,true))
+        assertEquals(2,panels.rightTab(false,false))
+        assertEquals(1,panels.rightTab(true,false))
         assertFalse(panels.settingsOpen)
         panels.right = 1
-        assertEquals("随心看",panels.leftTab(hasParts = false,inFeed = true))
-        assertEquals("简介",panels.leftTab(hasParts = true))
+        assertEquals("简介",panels.leftTab(hasParts = false))
         panels.left = "选集"
-        assertEquals("选集",panels.leftTab(hasParts = true,inFeed = true))
-        assertEquals("简介",panels.leftTab(hasParts = false,inFeed = true))
+        assertEquals("选集",panels.leftTab(hasParts = true))
+        assertEquals("简介",panels.leftTab(hasParts = false))
     }
 
     @Test fun windowPreservesTabsWhenSomeAreTemporarilyUnavailable() {

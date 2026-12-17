@@ -62,7 +62,7 @@ internal fun FeedPlaylist(feed: WatchFeed, locked: Boolean) {
 }
 
 @Composable
-private fun MinuteInput(label: String, value: String, modifier: Modifier, change: (String) -> Unit) {
+private fun NumberInput(label: String, value: String, modifier: Modifier, change: (String) -> Unit) {
     TextField(value = value,onValueChange = { next ->
         if (next.length <= 5 && next.all { it in '0'..'9' }) change(next)
     },modifier = modifier.semantics { contentDescription = label },
@@ -79,6 +79,8 @@ internal fun FeedSettings(feed: WatchFeed, exit: (() -> Unit)? = null) {
     var draft by remember(saved) { mutableStateOf(saved) }
     val filter = if (exit == null) draft else saved
     var custom by remember { mutableStateOf(false) }
+    var customHistory by remember { mutableStateOf(false) }
+    var seconds by remember { mutableStateOf("") }
     var low by remember { mutableStateOf("") }
     var high by remember { mutableStateOf("") }
     val index = durations.indexOf(filter.minMinutes to filter.maxMinutes)
@@ -88,14 +90,40 @@ internal fun FeedSettings(feed: WatchFeed, exit: (() -> Unit)? = null) {
         else if (next != saved) feed.applyFilter(next)
     }
     // Don't auto-advance while a keyboard edit is in progress. Manual navigation stays available.
-    if (exit != null) DisposableEffect(feed,custom) {
-        feed.editing = custom
+    if (exit != null) DisposableEffect(feed,custom,customHistory) {
+        feed.editing = custom || customHistory
         onDispose { feed.editing = false }
     }
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (exit != null) Group("") {
+            if (exit != null) Group("随心看设置") {
                 Setting("自动播放下一条",feed.automatic,change = feed::autoplay)
+                val options = listOf(0,5,10,30,-1,-2)
+                DropdownSetting("观看历史",feed.historySeconds,options,{ value ->
+                    when (value) {
+                        -2 -> "自定义秒数"
+                        -1 -> "不记录"
+                        0 -> "正常记录"
+                        else -> "看满 ${value} 秒记录"
+                    }
+                }) { value ->
+                    customHistory = value == -2
+                    if (customHistory) seconds = feed.historySeconds.takeIf { it > 0 }?.toString().orEmpty()
+                    else feed.changeHistory(value)
+                }
+                if (customHistory) {
+                    val threshold = seconds.toIntOrNull() ?: 0
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NumberInput("观看秒数",seconds,Modifier.weight(1f)) { seconds = it }
+                        Text("秒",color = secondary,fontSize = 15.sp)
+                        Action("取消") { customHistory = false }
+                        Action("确定",selected = true,enabled = threshold > 0) {
+                            feed.changeHistory(threshold)
+                            customHistory = false
+                        }
+                    }
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("视频时长",color = secondary,fontSize = 15.sp)
@@ -113,9 +141,9 @@ internal fun FeedSettings(feed: WatchFeed, exit: (() -> Unit)? = null) {
                 }
                 if (custom) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MinuteInput("最短",low,Modifier.weight(1f)) { low = it }
+                        NumberInput("最短",low,Modifier.weight(1f)) { low = it }
                         Text("至",color = secondary)
-                        MinuteInput("最长",high,Modifier.weight(1f)) { high = it }
+                        NumberInput("最长",high,Modifier.weight(1f)) { high = it }
                         Text("分钟",color = secondary,fontSize = 15.sp)
                     }
                     if (!customFilter.valid) Text("最长时长需大于零，且不小于最短时长",color = pink,fontSize = 14.sp)

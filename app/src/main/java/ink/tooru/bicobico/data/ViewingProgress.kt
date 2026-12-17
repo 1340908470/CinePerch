@@ -187,6 +187,18 @@ internal class ProgressSync(private val account: Account) {
     }
 }
 
+// Count elapsed playing time across seeks and player rebuilds, never media position.
+internal class FeedWatchTime {
+    private var since: Long? = null
+    private var elapsed = 0L
+
+    fun allows(minSeconds: Int, playing: Boolean, now: Long): Boolean {
+        since?.let { elapsed += now - it }
+        since = if (playing) now else null
+        return minSeconds >= 0 && elapsed >= minSeconds * 1000L
+    }
+}
+
 internal class ProgressClock {
     private var lastLocal = Long.MIN_VALUE
     private var lastSavedPosition = Long.MIN_VALUE
@@ -195,9 +207,9 @@ internal class ProgressClock {
     private var started = false
 
     fun update(playing: Boolean,ended: Boolean,position: Long,now: Long,force: Boolean,
-               save: (Long) -> Unit, send: (Long) -> Unit) {
+               save: (Long) -> Unit, send: (Long) -> Unit, enabled: Boolean = true) {
         if (playing) started = true
-        if (!started || position <= 0 && !ended && (!force || lastLocal == Long.MIN_VALUE)) return
+        if (!enabled || !started || position <= 0 && !ended && (!force || lastLocal == Long.MIN_VALUE)) return
         val second = if (ended) -1L else position / 1000
         // Closing an already paused window must not date the old bookmark as a new view.
         val savePosition = if (ended) -1L else position

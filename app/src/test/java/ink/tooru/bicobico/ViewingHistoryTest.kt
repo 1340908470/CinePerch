@@ -6,6 +6,37 @@ import org.junit.Test
 import java.io.IOException
 
 class ViewingHistoryTest {
+    @Test fun feedRequiresActualPlayTimeAcrossPauseAndSeek() {
+        val time = FeedWatchTime()
+        val clock = ProgressClock()
+        val saved = mutableListOf<Long>()
+        val sent = mutableListOf<Long>()
+        fun checkpoint(now: Long, playing: Boolean, position: Long) {
+            clock.update(playing,false,position,now,!playing,{ saved.add(it) },{ sent.add(it) },
+                enabled = time.allows(5,playing,now))
+        }
+        checkpoint(0,true,62000)
+        checkpoint(2000,false,99000)
+        checkpoint(30000,true,99000)
+        checkpoint(32999,true,101999)
+        assertTrue(saved.isEmpty() && sent.isEmpty())
+        checkpoint(33000,false,102000)
+        assertEquals(listOf(102000L),saved)
+        assertEquals(listOf(102L),sent)
+    }
+
+    @Test fun feedSuppressionCoversEndAndCloseForBothHistoryDestinations() {
+        for (minimum in listOf(-1,5)) {
+            val time = FeedWatchTime()
+            val clock = ProgressClock()
+            val failWrite: (Long) -> Unit = { fail("Unexpected history write") }
+            clock.update(true,false,1000,0,false,failWrite,failWrite,time.allows(minimum,true,0))
+            val end = if (minimum < 0) 60000L else 4999L
+            clock.update(false,true,end,end,true,failWrite,failWrite,time.allows(minimum,false,end))
+        }
+        assertTrue(FeedWatchTime().allows(0,true,0))
+    }
+
     private val video = Clip("测试","作者","","BVabc",aid=12,cid=34,duration=130,
         historyMs=61500,viewedAt=100)
     private fun cloud(clip: Clip) = Entry(clip.title,clip.author,clip.cover,clip)

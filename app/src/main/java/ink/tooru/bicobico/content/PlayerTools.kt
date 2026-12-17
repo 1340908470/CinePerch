@@ -68,7 +68,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                          stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, audioAndDan: @Composable () -> Unit) {
+                         navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
     PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
@@ -105,17 +105,28 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
                             quality()
-                            if (layout.showExtras) audioAndDan()
+                            if (layout.showExtras) {
+                                VolumeTool(p,active)
+                                if (live) danTool()
+                            }
                         }
                         transport()
                         Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (layout.showExtras) stereoTool()
+                            if (live && layout.showExtras) stereoTool()
                             actions()
                         }
                     }
-                    if (!live) Timeline(p,width - 24)
+                    if (!live && layout.showExtras) {
+                        val gap = 8
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
+                            stereoTool()
+                            Timeline(p,width - 2 * (48 + gap))
+                            danTool()
+                        }
+                    } else if (!live) Timeline(p,width - 24)
                 }
             } else {
                 Row(surface,verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +143,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     quality()
                     if (layout.showExtras) {
                         stereoTool()
-                        audioAndDan()
+                        VolumeTool(p,active)
+                        danTool()
                     }
                     Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
                     actions()
@@ -158,8 +170,7 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: 
 }
 
 @Composable
-internal fun ExtraTools(p: Playback?, active: Boolean, dan: Boolean,
-                        toggleDan: () -> Unit) {
+internal fun VolumeTool(p: Playback?, active: Boolean) {
     var expanded by remember(p) { mutableStateOf(false) }
     val muted = p?.muted == true
     val toolbar = LocalPlayerBar.current
@@ -191,9 +202,6 @@ internal fun ExtraTools(p: Playback?, active: Boolean, dan: Boolean,
                     progressHighColor = track,thumbColor = Color.White,thumbHighColor = Color.White))
         }
     }
-    Tool(if (dan) R.drawable.ic_danmaku_on else R.drawable.ic_danmaku_off,
-        if (dan) "关闭弹幕" else "开启弹幕", selected = dan, click = toggleDan)
-
 }
 
 @Composable
