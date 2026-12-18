@@ -66,11 +66,14 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
    .\gradlew.bat assembleDebug testDebugUnitTest --console=plain
    ```
 
-   macOS 或 Linux 使用 `./gradlew assembleDebug testDebugUnitTest --console=plain`。调试包输出至 `app/build/outputs/apk/debug/app-debug.apk`。
+   macOS 或 Linux 使用 `./gradlew assembleDebug testDebugUnitTest --console=plain`。调试包输出至 `app/build/outputs/apk/debug/app-debug.apk`。默认构建 ARM64 真机包，QNN 仅保留 B3110 使用的 HTP V81 版本库。其他 HTP 版本的设备可能回退到 CPU。
+
+   Debug 和 Release 都压缩 DEX。运行 `./gradlew assembleRelease` 可生成启用 R8 和资源裁剪的未签名 APK，安装前需签名。
 
 3. 安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，启动 PICO 模拟器。确认目标序列号后，在 PowerShell 中执行以下命令。多台设备同时连接时，请核对目标，避免覆盖其他设备上的应用。
 
    ```powershell
+   .\gradlew.bat assembleDebug -PpicoEmulator=true
    $serial = Read-Host "请输入目标 PICO 模拟器的 ADB 序列号"
    pico-cli app install app/build/outputs/apk/debug/app-debug.apk --device $serial --replace
    pico-cli app launch ink.tooru.bicobico --device $serial

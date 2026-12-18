@@ -1,3 +1,6 @@
+# ONNX Runtime JNI looks up TensorInfo and other result types by their Java names.
+-keep class ai.onnxruntime.** { *; }
+
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.

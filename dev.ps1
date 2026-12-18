@@ -10,7 +10,8 @@ try {
     $env:TEMP = "$PSScriptRoot\.local\temp"
     $env:TMP = $env:TEMP
     if ($env:BICOBICO_JDK) { $env:JAVA_HOME = $env:BICOBICO_JDK }
-    .\gradlew.bat assembleDebug testDebugUnitTest --console=plain
+    $emulatorBuild = if ($Install) { 'true' } else { 'false' }
+    .\gradlew.bat assembleDebug testDebugUnitTest "-PpicoEmulator=$emulatorBuild" --console=plain
     if ($LASTEXITCODE) { throw 'Build or tests failed' }
     if ($Install) {
         $serial = 'emulator-5554'

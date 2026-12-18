@@ -7,6 +7,18 @@ plugins {
 android {
     namespace = "ink.tooru.bicobico"
     compileSdk = 35
+    packaging {
+        dex { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            // ZipDepth uses the B3110's HTP V81 backend, never the QNN GPU backend.
+            excludes += "**/libQnnGpu.so"
+            excludes += "**/libQnnDsp*.so"
+            for (version in listOf(68, 69, 73, 75, 79, 85)) {
+                excludes += "**/libQnnHtpV${version}*.so"
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "ink.tooru.bicobico"
@@ -16,12 +28,15 @@ android {
         versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
+        ndk {
+            abiFilters += if (providers.gradleProperty("picoEmulator").orNull == "true") "x86_64" else "arm64-v8a"
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -58,7 +73,7 @@ dependencies {
     implementation(libs.spatial.ui.design)
     implementation(libs.spatial.ui.sense)
     implementation(libs.spatial.ui.tracking)
-    implementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
     testImplementation(libs.junit)
