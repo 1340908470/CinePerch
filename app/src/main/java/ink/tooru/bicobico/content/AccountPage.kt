@@ -71,6 +71,15 @@ private fun QrLogin(account: Account, cancel: () -> Unit) {
 }
 
 @Composable
+private fun HomePlaybackSettings(account: Account) {
+    Setting("打开播放器时隐藏主窗口",account.autoHideHome,
+        hint = "关闭播放器后自动恢复主窗口",change = account::updateAutoHideHome)
+    if (!account.autoHideHome) {
+        Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
+    }
+}
+
+@Composable
 internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (Clip) -> Unit) {
     val user = account.user
     var about by remember(user?.id, feed) { mutableStateOf(false) }
@@ -97,9 +106,9 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 Action("登录", true) { loggingIn = true }
             }
             if (!feed) {
-                Row(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp))
+                Column(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp))
                     .padding(horizontal = 18.dp,vertical = 6.dp)) {
-                    Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
+                    HomePlaybackSettings(account)
                 }
                 Text("本机历史", fontSize = 23.sp, color = primary, fontWeight = FontWeight.Bold)
                 var revision by remember { mutableIntStateOf(0) }
@@ -204,7 +213,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         },change = account::enableProgress)
                     if (syncIssue != null) Text(syncIssue,Modifier.padding(horizontal = 4.dp),color = pink,fontSize = 14.sp)
                     Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
-                    Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
+                    HomePlaybackSettings(account)
                     Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
                     Setting("我的消息角标",account.showBadge,change = account::setBadge)
                 }

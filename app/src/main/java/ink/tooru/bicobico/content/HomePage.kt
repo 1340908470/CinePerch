@@ -198,7 +198,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     val tabs = remember { Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT } }
     val density = LocalDensity.current
     var tabWidth by remember(density) { mutableStateOf(64.dp) }
-    val maskClip = navigation.playingClip?.takeIf { account.autoBlurHome && !navigation.homeMaskDismissed }
+    val maskClip = navigation.playingClip?.takeIf { !account.autoHideHome && account.autoBlurHome && !navigation.homeMaskDismissed }
     if (maskClip == null) TabBar {
         item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
             modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }

@@ -4,6 +4,7 @@ import ink.tooru.bicobico.player.PlayerSize
 import ink.tooru.bicobico.player.PlayerHeightProfile
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.content.PlayerPanels
+import ink.tooru.bicobico.content.HomeWindow
 import ink.tooru.bicobico.content.panelRotation
 import ink.tooru.bicobico.content.panelTiltRange
 import ink.tooru.bicobico.content.DEFAULT_PANEL_TILT
@@ -13,6 +14,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerSizeTest {
+    @Test fun playbackOnlyRestoresHomeOnceEvenAfterManualReturn() {
+        var hides = 0
+        var restores = 0
+        val home = HomeWindow({ hides++; true },{ restores++; true })
+        home.hide()
+        home.hide()
+        assertEquals(1,hides)
+        assertTrue(home.restore())
+        assertFalse(home.restore())
+        assertEquals(1,restores)
+        home.hide()
+        assertTrue(home.restore())
+        assertEquals(2,restores)
+    }
+
+    @Test fun closingPlayerLeavesAnAlreadyMinimizedHomeAlone() {
+        val home = HomeWindow({ false },{ error("Unexpected restore") })
+        home.hide()
+        assertFalse(home.restore())
+    }
+
     @Test fun sideWindowsStopAboveOverhangingControlsAndOtherwiseReachTheirBottom() {
         val layout = PlayerSize(504,896)
         assertEquals(504,layout.sideHeight(897,104,true))

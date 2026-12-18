@@ -16,7 +16,12 @@ import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.geometry.Rotation3D
 import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
 import android.app.ActivityManager
+import android.util.Log
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.platform.LaunchActivity
@@ -150,6 +155,7 @@ internal class PlayerPanels {
 internal class SearchRequest(val term: String = "")
 
 internal class HomeNavigation {
+    var homeWindow: HomeWindow? = null
     var search by mutableStateOf<SearchRequest?>(null)
     var playingClip by mutableStateOf<Clip?>(null)
     var homeMaskDismissed by mutableStateOf(false)
@@ -158,12 +164,26 @@ internal class HomeNavigation {
         val term = tagKeyword(tag)
         if (term.isEmpty()) return
         search = SearchRequest(term)
+        if (homeWindow?.restore() == true) return
         // PICO hosts the launcher and the player in separate tasks. Reuse the home task if present.
         val home = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
             it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
         }
         if (home != null) home.moveToFront()
         else context.packageManager.getLaunchIntentForPackage(context.packageName)?.let(context::startActivity)
+    }
+}
+
+// Only restore a window that this player actually minimized.
+internal class HomeWindow(private val minimize: () -> Boolean, private val show: () -> Boolean) {
+    private var hiddenByPlayer = false
+    fun hide() {
+        if (!hiddenByPlayer) hiddenByPlayer = minimize()
+    }
+    fun restore(): Boolean {
+        if (!hiddenByPlayer) return false
+        hiddenByPlayer = false
+        return show()
     }
 }
 
@@ -200,6 +220,35 @@ internal class AppWindows {
         PicoTheme {
             WindowName(LocalContext.current.getString(R.string.app_name))
             val navigator = LocalSpatialNavigator.current
+            val activity = LocalView.current.context.hostActivity() as? LaunchActivity
+                ?: LocalContext.current.hostActivity() as? LaunchActivity
+            DisposableEffect(activity) {
+                // These are separate Android tasks. The SDK minimize API requires an open Stage.
+                val taskId = activity?.taskId
+                val home = HomeWindow(
+                    minimize = {
+                        val moved = activity != null && !activity.isFinishing &&
+                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                            activity.moveTaskToBack(false)
+                        Log.i("BiCoBiCo","Home hide task=$taskId moved=$moved")
+                        moved
+                    },
+                    show = {
+                        // The home task can be absent from appTasks while Player is closing.
+                        if (activity == null || activity.isFinishing || activity.isDestroyed) false
+                        else runCatching {
+                            activity.startActivity(Intent(activity,LaunchActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            })
+                            Log.i("BiCoBiCo","Home restore requested task=$taskId")
+                            true
+                        }.onFailure { Log.w("BiCoBiCo","Home restore failed",it) }.getOrDefault(false)
+                    }
+                )
+                navigation.homeWindow = home
+                onDispose { if (navigation.homeWindow === home) navigation.homeWindow = null }
+            }
             Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
@@ -277,6 +326,26 @@ internal class AppWindows {
                     navigator.closeWindowContainer()
                 }
                 return@PicoTheme
+            }
+            // Follow the player window, including loading and empty feeds, across clip changes.
+            if (account.autoHideHome) {
+                val player = LocalView.current.context.hostActivity() ?: context.hostActivity()
+                DisposableEffect(player) {
+                    // Retain the original handle even if minimizing detaches Home's composition.
+                    val home = navigation.homeWindow
+                    val lifecycle = (player as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+                    // Restore before the last foreground window disappears. A normal pause
+                    // (system UI or focus change) must leave Home hidden.
+                    val closing = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_PAUSE && player?.isFinishing == true) home?.restore()
+                    }
+                    lifecycle?.addObserver(closing)
+                    home?.hide()
+                    onDispose {
+                        lifecycle?.removeObserver(closing)
+                        home?.restore()
+                    }
+                }
             }
             if (feed != null) {
                 FeedUpdates(feed,account)

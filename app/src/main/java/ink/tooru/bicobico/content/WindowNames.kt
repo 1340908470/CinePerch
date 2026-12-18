@@ -20,7 +20,7 @@ internal fun windowName(role: String, detail: String = ""): String {
     }
 }
 
-private tailrec fun Context.hostActivity(): Activity? = when (this) {
+internal tailrec fun Context.hostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.hostActivity()
     else -> null

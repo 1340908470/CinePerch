@@ -90,6 +90,12 @@ internal fun profile(data: JSONObject): Profile {
 internal class Account(context: Context) {
     val dynamicPages = DynamicPages()
     private val preferences = context.applicationContext.getSharedPreferences("presentation",0)
+    var autoHideHome by mutableStateOf(preferences.getBoolean("autoHideHome",false))
+        private set
+    fun updateAutoHideHome(enabled: Boolean) {
+        autoHideHome = enabled
+        preferences.edit().putBoolean("autoHideHome",enabled).apply()
+    }
     var autoBlurHome by mutableStateOf(preferences.getBoolean("autoBlurHome",true))
         private set
     fun updateAutoBlurHome(enabled: Boolean) {
