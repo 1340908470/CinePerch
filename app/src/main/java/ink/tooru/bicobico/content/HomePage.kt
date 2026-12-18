@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -592,7 +593,7 @@ private val coverShadow = Brush.verticalGradient(0.48f to Color.Transparent, 1f 
 
 @Composable
 internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(primary.copy(.045f))) {
+    Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(15.dp))) {
         // Cover, title and counters open the same video. Keep the author and menu separate.
         Column(Modifier.fillMaxWidth().target(RoundedCornerShape(13.dp),click)) {
             CoverArtwork(c)
@@ -624,9 +625,13 @@ private fun CoverArtwork(c: Clip) {
     val history = c.localHistory || c.historyMs != null
     Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).clip(RoundedCornerShape(13.dp))
         .background(primary.copy(alpha = 0.07f))) {
-        ListImage(c.cover,Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(coverShadow))
-        if (LocalOpening.current.value == c.key) {
+        ListImage(c.cover,Modifier.fillMaxSize().drawWithContent {
+            drawContent()
+            drawRect(coverShadow)
+        })
+        val opening = LocalOpening.current
+        val loading by remember(opening,c.key) { derivedStateOf { opening.value == c.key } }
+        if (loading) {
             Text("加载中…",color = Color.White,fontSize = 15.sp,modifier = Modifier.align(Alignment.Center)
                 .background(Color.Black.copy(alpha = .65f),RoundedCornerShape(12.dp)).padding(12.dp,6.dp))
         }
@@ -647,7 +652,10 @@ private fun CoverArtwork(c: Clip) {
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
                     .background(Color(0xE6BC3A66), RoundedCornerShape(7.dp)).padding(7.dp,3.dp)) // design-style: fixed-figma-color BiCoBiCo screenshot seriesPadFinal.png · selected filter and cover badge
         }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp,7.dp),
+        if (!history && !c.live && c.season == 0L && c.episode == 0L) {
+            if (c.duration > 0) Text(timeLabel(c.duration),color = Color.White,fontSize = 14.sp,
+                maxLines = 1,modifier = Modifier.align(Alignment.BottomEnd).padding(9.dp,7.dp))
+        } else Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp,7.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (c.live && !history) Text(c.audience.takeIf { it.isNotBlank() }?.let { "$it 人看过" } ?: "${countLabel(c.views)} 人气", color = Color.White, fontSize = 14.sp, maxLines = 1)
             if (progress != null && progress != 0L && !c.live)

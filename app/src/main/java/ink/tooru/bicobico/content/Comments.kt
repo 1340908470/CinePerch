@@ -83,7 +83,8 @@ internal class CommentLikes {
 }
 
 internal class Replies(val ownerScope: CoroutineScope? = null, val likes: CommentLikes = CommentLikes()) {
-    val scroll = LazyListState()
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val scroll = LazyListState(androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(.5f, .5f))
     val pageIndex = PageIndex<Comment,Long> { it.id.takeIf { id -> id > 0 } }
     var list by mutableStateOf<List<Comment>>(emptyList())
     var total by mutableStateOf<Int?>(null)
@@ -387,7 +388,7 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
                    likes: CommentLikes? = null, onLike: ((Comment) -> Unit)? = null, player: Playback? = null,
                    onShare: ((Comment) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.avatarTarget(comment.mid), contentAlignment = Alignment.Center) { Avatar(comment.avatar, comment.author) }
+        Avatar(comment.avatar, comment.author, Modifier.avatarTarget(comment.mid))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f,fill = false).author(comment.mid),contentAlignment = Alignment.CenterStart) {

@@ -20,7 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Icon
 import ink.tooru.bicobico.R
 import com.pico.spatial.ui.design.Text
@@ -85,9 +85,10 @@ internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line:
     }
     val inline = icons.mapValuesTo(mutableMapOf()) { (key,url) ->
         InlineTextContent(Placeholder(line.sp,line.sp,PlaceholderVerticalAlign.TextCenter)) {
-            SubcomposeAsyncImage(url,key,Modifier.fillMaxSize(),error = {
-                Text(key,color = secondary,fontSize = 9.sp,maxLines = 2)
-            })
+            // The inline placeholder already constrains the image size.
+            var failed by remember(url) { mutableStateOf(false) }
+            if (failed) Text(key,color = secondary,fontSize = 9.sp,maxLines = 2)
+            else AsyncImage(url,key,Modifier.fillMaxSize(),onError = { failed = true })
         }
     }
     if (people.isNotEmpty() || times.isNotEmpty() || links.isNotEmpty()) {

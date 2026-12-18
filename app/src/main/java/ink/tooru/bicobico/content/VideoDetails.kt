@@ -29,8 +29,8 @@ internal fun publishedAt(seconds: Long, compact: Boolean = false): String {
 }
 
 @Composable
-internal fun Avatar(url: String, name: String) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(primary.copy(alpha = .07f)),
+internal fun Avatar(url: String, name: String, modifier: Modifier = Modifier) {
+    Box(modifier.size(40.dp).clip(CircleShape).background(primary.copy(alpha = .07f)),
         contentAlignment = Alignment.Center) {
         Text(name.take(1), color = secondary, fontSize = 16.sp)
         if (url.isNotEmpty()) ListImage(url,Modifier.fillMaxSize(),128)

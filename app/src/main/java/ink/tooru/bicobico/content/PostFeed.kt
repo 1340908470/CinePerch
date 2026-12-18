@@ -151,9 +151,8 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
             }
             // Keep the author's row out of the card hit target. A disabled space-owner
             // avatar must not pass a pinch through to the post underneath it.
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(primary.copy(alpha = .045f))) {
-                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp)) { PostHeader(post) }
+            Column(Modifier.fillMaxWidth().background(primary.copy(alpha = .045f),RoundedCornerShape(22.dp))) {
+                PostHeader(post,Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp))
                 Column(Modifier.fillMaxWidth().semantics { contentDescription = label }
                     .target(RoundedCornerShape(18.dp)) { selected = post }
                     .padding(14.dp,10.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -240,10 +239,10 @@ private fun PostDetail(account: Account, post: Post, open: (Clip) -> Unit, origi
 }
 
 @Composable
-private fun PostHeader(post: Post) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+private fun PostHeader(post: Post, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.avatarTarget(post.mid), contentAlignment = Alignment.Center) { Avatar(post.avatar, post.author) }
+        Avatar(post.avatar, post.author, Modifier.avatarTarget(post.mid))
         Column(Modifier.weight(1f).author(post.mid), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(post.author, color = pink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -336,8 +335,6 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
 @Composable
 private fun PostFooter(post: Post) {
     var sharing by remember(post.id) { mutableStateOf(false) }
-    val values = listOf(Triple(R.drawable.ic_message, "评论", post.comments),
-        Triple(R.drawable.ic_thumb_up, "点赞", post.likes))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically) {
         Box {
@@ -351,12 +348,15 @@ private fun PostFooter(post: Post) {
                 MenuCardPreview(post.cardClip,post) { sharing = false }
             }
         }
-        values.forEach { (icon, name, count) ->
-            if (count != null) Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(painterResource(icon), name, Modifier.size(20.dp), tint = secondary)
-                Text(countLabel(count), color = secondary, fontSize = 16.sp)
-            }
-        }
+        post.comments?.let { PostCount(R.drawable.ic_message,"评论",it) }
+        post.likes?.let { PostCount(R.drawable.ic_thumb_up,"点赞",it) }
+    }
+}
+
+@Composable
+private fun PostCount(icon: Int, name: String, count: Long) {
+    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(painterResource(icon), name, Modifier.size(20.dp), tint = secondary)
+        Text(countLabel(count), color = secondary, fontSize = 16.sp)
     }
 }
