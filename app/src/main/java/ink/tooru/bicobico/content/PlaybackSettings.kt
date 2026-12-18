@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -49,10 +51,20 @@ internal fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
 private fun Separator() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(primary.copy(.065f)))
 
 @Composable
-internal fun Setting(name: String,enabled: Boolean,available: Boolean = true,change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(49.dp).then(if (available) Modifier.target { change(!enabled) } else Modifier).padding(horizontal = 4.dp),
+internal fun SettingHint(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(text,modifier,color = primary.copy(alpha = .52f),fontSize = 13.sp,lineHeight = 19.sp,
+        maxLines = maxLines,overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun Setting(name: String,enabled: Boolean,available: Boolean = true,hint: String? = null,change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 49.dp).then(if (available) Modifier.target { change(!enabled) } else Modifier).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(name,Modifier.weight(1f),color = primary,fontSize = 16.sp)
+        Column(Modifier.weight(1f).padding(vertical = if (hint == null) 0.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(name,color = primary,fontSize = 16.sp)
+            if (hint != null) SettingHint(hint)
+        }
         Switch(checked = enabled,enabled = available,onCheckedChange = change,modifier = Modifier.size(48.dp,40.dp))
     }
 }
@@ -88,17 +100,19 @@ internal fun <T> DropdownSetting(name: String, current: T, options: List<T>, lab
         verticalAlignment = Alignment.CenterVertically) {
         Text(name,Modifier.weight(1f),fontSize = 16.sp,color = primary)
         Box {
-            Row(Modifier.height(38.dp).widthIn(min = 94.dp)
+            Row(Modifier.height(38.dp).widthIn(min = 94.dp,max = 152.dp)
                 .background(primary.copy(.065f),RoundedCornerShape(11.dp))
                 .semantics { contentDescription = "选择$name" }
                 .target(RoundedCornerShape(11.dp)) { expanded = true }.padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(label(current),fontSize = 15.sp,color = primary)
+                Text(label(current),Modifier.weight(1f,fill = false),fontSize = 15.sp,color = primary,
+                    maxLines = 1,overflow = TextOverflow.Ellipsis)
                 DropdownArrow(expanded)
             }
-            if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
-                Column(Modifier.width(158.dp)) {
+            if (expanded) Menu(positionProvider = if (LocalPlayerBar.current) toolbarMenuPosition() else panelMenuPosition(),
+                onDismissRequest = { expanded = false }) {
+                Column(Modifier.width(158.dp).heightIn(max = 308.dp).verticalScroll(rememberScrollState())) {
                     options.forEach { option ->
                         Choice(label(option),current == option) {
                             expanded = false
@@ -107,6 +121,18 @@ internal fun <T> DropdownSetting(name: String, current: T, options: List<T>, lab
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun toolbarMenuPosition(): PopupPositionProvider {
+    val gap = with(LocalDensity.current) { 42.dp.roundToPx() }
+    return remember(gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+                IntOffset(anchorBounds.right + gap,anchorBounds.bottom - popupContentSize.height)
         }
     }
 }
@@ -154,7 +180,7 @@ private fun SkipSettings(title: String, policy: SkipPolicy, change: (SkipPolicy)
         change(policy.copy(mode = modes[it]))
     }
     if (policy.mode == SkipMode.NONE) {
-        Text("仅显示标注，可点击标签手动跳转。",color = secondary,fontSize = 14.sp,
+        SettingHint("仅显示标注，可点击标签手动跳转。",
             modifier = Modifier.padding(horizontal = 4.dp,vertical = 8.dp))
         return
     }
@@ -187,8 +213,8 @@ private fun SourceEditor(sources: List<CommunitySource>, index: Int, cancel: () 
             duplicate -> "这个地址已添加，可在来源列表中启用。"
             else -> null
         }
-        Text(error ?: "填写兼容空降助手的服务地址或 /api/skipSegments 接口地址。",
-            color = if (error == null) secondary else PicoTheme.colorScheme.error,fontSize = 14.sp)
+        if (error == null) SettingHint("填写兼容空降助手的服务地址或 /api/skipSegments 接口地址。")
+        else Text(error.orEmpty(),color = PicoTheme.colorScheme.error,fontSize = 14.sp)
         Setting("启用此来源",enabled) { enabled = it }
         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp,Alignment.End)) {
             Action("取消") { focus.clearFocus(); cancel() }
@@ -222,10 +248,10 @@ private fun SourceSettings(opts: PlaybackOptions) {
             } else {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(source.name,color = primary,fontSize = 16.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                        Text(source.endpoint.toString().removeSuffix("/api/skipSegments").removePrefix("https://"),
-                            color = secondary,fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        SettingHint(source.endpoint.toString().removeSuffix("/api/skipSegments").removePrefix("https://"),
+                            maxLines = 1)
                     }
                     Action("编辑",enabled = editing == null,
                         modifier = Modifier.semantics { contentDescription = "编辑来源 ${source.name}" }) { editing = index }
@@ -247,7 +273,7 @@ private fun SourceSettings(opts: PlaybackOptions) {
                     sources.none { it.enabled } -> "未启用任何来源"
                     else -> "已启用 ${sources.count { it.enabled }} 个来源"
                 }
-                Text(status,Modifier.weight(1f),color = secondary,fontSize = 14.sp)
+                SettingHint(status,Modifier.weight(1f))
                 Action("添加来源",selected = true) { editing = -1 }
             }
         }
@@ -273,10 +299,10 @@ private fun TimelineSettings(opts: PlaybackOptions, openCommunitySettings: () ->
         SkipSettings("空降助手",options.community) { opts.timeline = options.copy(community = it) }
         if (options.showSourcePreference && opts.communitySources.any { it.enabled }) {
             Separator()
-            Setting("优先使用空降助手的片头片尾数据",options.preferCommunity) {
+            Setting("优先使用空降助手的片头片尾数据",options.preferCommunity,
+                hint = "片头和片尾分别选择，缺少时使用另一来源。") {
                 opts.timeline = options.copy(preferCommunity = it)
             }
-            Text("片头和片尾分别选择，缺少时使用另一来源。",color = secondary,fontSize = 14.sp)
         }
         Separator()
         Row(Modifier.fillMaxWidth().height(49.dp).target { openCommunitySettings() }.padding(horizontal = 4.dp),
@@ -295,9 +321,9 @@ internal fun CommunitySettings(opts: PlaybackOptions) {
     SourceSettings(opts)
     if (opts.communitySources.any { it.enabled && it.endpoint == CommunitySource.default.endpoint } &&
         opts.communitySources.any { it.enabled && it.endpoint == CommunitySource.backup.endpoint }) {
-        Text("主站查询失败时自动切换到备用站。其他已启用的来源独立查询。",color = secondary,fontSize = 14.sp)
+        SettingHint("主站查询失败时自动切换到备用站。其他已启用的来源独立查询。",Modifier.padding(horizontal = 4.dp))
     }
-    Text("空降助手开启后只查询已启用的来源，不携带登录信息。",color = secondary,fontSize = 14.sp)
+    SettingHint("空降助手开启后只查询已启用的来源，不携带登录信息。",Modifier.padding(horizontal = 4.dp))
     Group("类型") {
         TimelineOptions().categories.forEach { kind ->
             Setting(if (kind == MarkKind.HIGHLIGHT) "高光 · 仅定位" else kind.label,
@@ -339,11 +365,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 Separator()
                 DropdownSetting("音频模式",opts.audioMode,AudioMode.entries,{ it.label },changeAudio)
                 if (opts.audioMode != AudioMode.OFF) {
-                    Text(when {
+                    SettingHint(when {
                         p?.audioMode == AudioMode.OFF -> "当前使用普通音频，重新选择可重试"
                         opts.audioMode == AudioMode.AMBIENT -> "声场随头部转动而变化"
                         else -> "声音跟随播放窗口的位置"
-                    },color = secondary,fontSize = 14.sp)
+                    },Modifier.padding(start = 4.dp,end = 4.dp,bottom = 8.dp))
                 }
                 Separator()
                 Setting("评论和弹幕输入时自动暂停",opts.pauseOnInput) { opts.pauseOnInput = it }
@@ -387,19 +413,19 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                     }
                 }
             }
-            if (panels.focused) Text("退出聚焦模式后将显示侧面板",color = secondary,fontSize = 14.sp)
+            if (panels.focused) SettingHint("退出聚焦模式后将显示侧面板",Modifier.padding(horizontal = 4.dp))
             if (!live) {
                 Text("长按快进",color = secondary,fontSize = 15.sp)
                 val options = listOf(1.5f,2f,3f)
                 OptionGrid(listOf("1.5×","2×","3×"),options.indexOf(opts.holdSpeed),3) { opts.holdSpeed = options[it] }
             }
-            Text(if (live) "双击播放或暂停。左侧调亮度，右侧调音量。"
+            SettingHint(if (live) "双击播放或暂停。左侧调亮度，右侧调音量。"
                 else "单击显隐控制栏，双击播放或暂停，横向拖动预览进度。左侧上下滑动或滚动调节亮度，右侧调节音量。",
-                color = secondary,fontSize = 15.sp,lineHeight = 23.sp)
+                Modifier.padding(horizontal = 4.dp))
         }
         3 -> {
             Group("") {
-                Setting("实时转 3D",stereo,active || stereo,changeStereo)
+                Setting("实时转 3D",stereo,active || stereo,change = changeStereo)
             }
             Text("立体强度",color = secondary,fontSize = 15.sp)
             DepthSteps(opts)
@@ -408,8 +434,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 Separator()
                 Setting("交换左右眼",opts.flip) { opts.flip = it }
             }
-            Text("建议从 1 档开始。如有重影、头晕或眼部不适，请关闭实时 3D。",color = secondary,fontSize = 14.sp)
-            if (stereo && p?.depthReady == false) Text("正在计算深度…",color = secondary,fontSize = 14.sp)
+            SettingHint("建议从 1 档开始。如有重影、头晕或眼部不适，请关闭实时 3D。",Modifier.padding(horizontal = 4.dp))
+            if (stereo && p?.depthReady == false) SettingHint("正在计算深度…",Modifier.padding(horizontal = 4.dp))
         }
     }
     Box(Modifier.fillMaxWidth().height(48.dp).background(Color.White.copy(.23f),RoundedCornerShape(24.dp))

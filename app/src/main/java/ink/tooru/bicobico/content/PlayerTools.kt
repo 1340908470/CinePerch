@@ -71,7 +71,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                          stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
+                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
     PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
@@ -96,14 +96,22 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                             horizontalPlacement = HorizontalPlacement.alignEnd(),
                             verticalPlacement = VerticalPlacement.above(offset = (-12).dp)),
                         onDismissRequest = toggleSettings) {
-                        Box(Modifier.size(356.dp,446.dp)) { settingsContent() }
+                        Box(Modifier.size(356.dp,446.dp)) {
+                            CompositionLocalProvider(LocalPlayerBar provides false) { settingsContent() }
+                        }
                     }
                 }
                 Tool(if (focused) R.drawable.ic_player_focus_exit else R.drawable.ic_player_focus_enter,
                     if (focused) "退出聚焦模式" else "聚焦模式",selected = focused,click = toggleFocus)
             }
             if (stacked) {
-                val width = (layout.windowWidth - 24).coerceIn(312,802)
+                // Match both side groups to the three actions on the right.
+                val minimum = when {
+                    live -> 312
+                    navigation != null -> 432
+                    else -> 336
+                }
+                val width = (layout.windowWidth - 24).coerceIn(minimum,802)
                 Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                     // Keep hints outside the two rows so they never cover the timeline controls.
                     val direction = if (live) TooltipDirection.Bottom else TooltipDirection.Top
@@ -117,9 +125,10 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                                 }
                             }
                             transport()
-                            Row(if (width < 336 && navigation != null) Modifier.width(96.dp) else Modifier.weight(1f),
+                            Row(Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically) {
+                                if (!live) SubtitleTool(subtitles)
                                 if (live && layout.showExtras) stereoTool()
                                 actions()
                             }
@@ -153,6 +162,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                         VolumeTool(p,active)
                         danTool()
                     }
+                    if (!live) SubtitleTool(subtitles)
                     Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
                     actions()
                 }
@@ -173,6 +183,27 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: 
     } else {
         Toolbar(contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
             contentPadding = PaddingValues(0.dp), itemGap = 0.dp)) { content() }
+    }
+}
+
+@Composable
+private fun SubtitleTool(state: SubtitleState) {
+    DisposableEffect(state) { onDispose { state.expanded = false } }
+    Box(contentAlignment = Alignment.Center) {
+        Tool(R.drawable.ic_player_subtitles,"字幕设置",selected = state.enabled || state.expanded) {
+            state.expanded = !state.expanded
+        }
+        if (state.expanded) SpatialPopup(
+            popupPositionProvider = rememberSpatialPopupPositionProvider(
+                horizontalPlacement = HorizontalPlacement.center(offset = (-6).dp),
+                verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
+            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
+            onDismissRequest = { state.expanded = false }) {
+            Column(Modifier.width(264.dp).heightIn(max = 352.dp)
+                .verticalScroll(rememberScrollState()).padding(14.dp)) {
+                CompositionLocalProvider(LocalPlayerBar provides true) { SubtitleSettings(state) }
+            }
+        }
     }
 }
 
@@ -267,7 +298,7 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
                     if (enabled && drag == null) p?.seek((duration*value.toDouble()).toLong())
                 })
         }
-        Text(total,Modifier.width(timeWidth),fontSize = 14.sp,color = secondary,maxLines = 1)
+        if (width >= 190) Text(total,Modifier.width(timeWidth),fontSize = 14.sp,color = secondary,maxLines = 1)
     }
 }
 
