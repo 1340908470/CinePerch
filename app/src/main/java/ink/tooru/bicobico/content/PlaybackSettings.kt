@@ -427,6 +427,9 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
             Group("") {
                 Setting("实时转 3D",stereo,active || stereo,change = changeStereo)
             }
+            Text("推理模式",color = secondary,fontSize = 15.sp)
+            DepthMode(opts)
+            SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
             Text("立体强度",color = secondary,fontSize = 15.sp)
             DepthSteps(opts)
             Group("") {
@@ -445,7 +448,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
                 2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
                     if (!live) opts.timeline = TimelineOptions() }
-                3 -> { opts.amount = .25f; opts.flip = false; opts.soft = true }
+                3 -> { opts.amount = .25f; opts.flip = false; opts.soft = true; opts.depthPerformance = true }
             }
         },contentAlignment = Alignment.Center) {
         Text("重置",color = PicoTheme.colorScheme.error,fontWeight = FontWeight.Medium,fontSize = 17.sp)

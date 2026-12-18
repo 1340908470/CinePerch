@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import kotlin.math.abs
 
 /** Debug-only paired probe at fixed grid points. No image data is written or logged. */
-internal class DepthComparison {
+internal class DepthComparison(private val width: Int, private val height: Int) {
     private var previousEpoch = -1
     private val reference = FloatArray(1024)
     private val filtered = FloatArray(1024)
@@ -17,7 +17,7 @@ internal class DepthComparison {
     fun record(source: FloatArray, luma: ByteArray, epoch: Int, map: ByteBuffer) {
         if (frames >= 40) return
         for (j in reference.indices) {
-            val i = (j/32*8+4)*SIDE+(j%32)*8+4
+            val i = ((2*(j/32)+1)*height/64)*width+(2*(j%32)+1)*width/64
             val y = luma[i].toInt() and 255
             val old = reference[j]
             val d = source[i]-old

@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val picoEmulator = providers.gradleProperty("picoEmulator").orNull == "true"
+
 android {
     namespace = "ink.tooru.bicobico"
     compileSdk = 35
@@ -29,7 +31,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += if (providers.gradleProperty("picoEmulator").orNull == "true") "x86_64" else "arm64-v8a"
+            abiFilters += if (picoEmulator) "x86_64" else "arm64-v8a"
         }
     }
 
@@ -57,7 +59,15 @@ android {
 
 dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    if (picoEmulator) {
+        implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
+    } else {
+        implementation(files("libs/onnxruntime-zipdepth-1.30.0.aar"))
+    }
+    implementation("com.qualcomm.qti:onnxruntime-android-qnn:2.9.0") {
+        exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+    }
+    implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.6.1")

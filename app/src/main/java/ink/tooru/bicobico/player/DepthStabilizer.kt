@@ -8,10 +8,12 @@ import kotlin.math.sqrt
  * Monocular estimates have a frame-dependent offset and scale. Match both against
  * patches that still depict the same background before changing individual pixels.
  */
-internal class DepthStabilizer(private val side: Int = SIDE) {
-    private val previous = ByteArray(side*side)
-    private val tileCount = side*side/64
-    private val history = FloatArray(side*side)
+internal class DepthStabilizer(private val side: Int = SIDE, private val height: Int = side) {
+    private val output = ByteArray(side*height)
+    private val slopeScale = minOf(1f,SIDE.toFloat()/side)
+    private val previous = ByteArray(side*height)
+    private val tileCount = side*height/64
+    private val history = FloatArray(side*height)
     private val upper = FloatArray(side)
     private val lower = FloatArray(side)
     private val slopes = FloatArray(side)
@@ -28,7 +30,7 @@ internal class DepthStabilizer(private val side: Int = SIDE) {
             var xx = 0.0
             var yy = 0.0
             var xy = 0.0
-            for (row in 0 until side step 8) for (col in 0 until side step 8) {
+            for (row in 0 until height step 8) for (col in 0 until side step 8) {
                 val base = row*side+col
                 var change = 0
                 for (dy in 0..6 step 2) for (dx in 0..6 step 2) {
@@ -79,7 +81,7 @@ internal class DepthStabilizer(private val side: Int = SIDE) {
                 val contrast = abs((luma[left].toInt() and 255) - (luma[right].toInt() and 255))
                 val edge = ((contrast - 12) / 64f).coerceIn(0f, 1f)
                 val depthEdge = ((abs(history[right] - history[left]) - .08f) / .24f).coerceIn(0f, 1f)
-                slopes[x] = .024f + .036f * edge * depthEdge
+                slopes[x] = (.024f + .036f * edge * depthEdge) * slopeScale
             }
             upper[0] = history[base]
             lower[0] = history[base]
@@ -94,8 +96,9 @@ internal class DepthStabilizer(private val side: Int = SIDE) {
                 upper[x] = maxOf(upper[x],upper[x+1]-slope)
                 lower[x] = minOf(lower[x],lower[x+1]+slope)
             }
-            for (x in 0 until side) map.put((127.5f*(upper[x]+lower[x])+.5f).toInt().toByte())
+            for (x in 0 until side) output[base+x] = (127.5f*(upper[x]+lower[x])+.5f).toInt().toByte()
         }
+        map.put(output)
         map.flip()
     }
 }

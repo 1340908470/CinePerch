@@ -51,6 +51,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var brightness by mutableFloatStateOf(prefs.getFloat("brightness",1f))
     var holdSpeed by mutableFloatStateOf(prefs.getFloat("holdSpeed",2f))
     var amount by mutableFloatStateOf(prefs.getFloat("depthAmount",.25f))
+    var depthPerformance by mutableStateOf(prefs.getBoolean("depthPerformance",true))
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var soft by mutableStateOf(prefs.getBoolean("soft",true))
     var danDuration by mutableIntStateOf(prefs.getInt("danDuration",7500))
@@ -111,6 +112,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("volume",volume.floatValue).putBoolean("muted",muted.value)
             .putFloat("brightness",brightness).putFloat("holdSpeed",holdSpeed)
             .putFloat("depthAmount",amount).putBoolean("flipEyes",flip).putBoolean("soft",soft)
+            .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
     }

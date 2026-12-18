@@ -104,9 +104,9 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
 ### 随应用使用的模型与组件
 
-- [ZipDepth Base](https://github.com/fabiotosi92/ZipDepth) 用于实时 2D 转 3D。APK 随附 [ONNX 模型](app/src/main/assets/zipdepth.onnx)（FP32，opset 17）和 [MIT 许可证](app/src/main/assets/zipdepth-LICENSE.txt)。模型来源、校验值及输入输出格式见 [ZipDepth 说明](app/ZipDepth.md)。
+- [ZipDepth Base](https://github.com/fabiotosi92/ZipDepth) 用于实时 2D 转 3D。APK 随附 [ONNX 模型](app/src/main/assets/zipdepth.onnx)（大权重以 FP16 保存，输入输出为 FP32，opset 17）和 [MIT 许可证](app/src/main/assets/zipdepth-LICENSE.txt)。模型来源、校验值及输入输出格式见 [ZipDepth 说明](app/ZipDepth.md)。
 - PICO Spatial UI 提供窗口和控件，Cypress 负责原生播放。音视频分离的 DASH 流、实时 3D 和兼容播放使用 AndroidX Media3 / ExoPlayer。
-- ONNX Runtime 在设备的 CPU 上执行深度推理，OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
+- ONNX Runtime 优先通过 Qualcomm QNN 在 NPU 上估计深度。视频提供性能（默认）和均衡两种推理模式，按帧率、倍速和处理耗时调整分辨率，空间照片使用高画质档。NPU 不可用时自动降为 CPU 256×256。OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
 
 ## 代码入口
 

@@ -134,8 +134,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var muted by mutableStateOf(false)
     var volume by mutableFloatStateOf(1f)
     private var stereoPrefs = StereoOptions()
-    fun stereoOptions(amount: Float, reverse: Boolean, soft: Boolean, brightness: Float) {
-        stereoPrefs = StereoOptions(amount,reverse,soft,brightness,stereoPrefs.scale)
+    fun stereoOptions(amount: Float, reverse: Boolean, soft: Boolean, brightness: Float, performance: Boolean) {
+        stereoPrefs = StereoOptions(amount,reverse,soft,brightness,stereoPrefs.scale,performance)
         renderer?.configure(stereoPrefs)
     }
     val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
@@ -245,7 +245,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val p = builder.setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         exo = p
         renderer?.let { stereoRenderer ->
-            p.setVideoFrameMetadataListener { _, _, format, _ ->
+            stereoRenderer.playbackRate = speed
+            p.setVideoFrameMetadataListener { pts, _, format, _ ->
+                stereoRenderer.frameTiming(pts,format.frameRate,format.width,format.height)
                 stereoRenderer.sourceTransfer = format.colorInfo?.colorTransfer
             }
         }
@@ -253,6 +255,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         p.volume = if (muted) 0f else volume
         p.setPlaybackSpeed(speed)
         p.addListener(object : Player.Listener {
+            override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+                renderer?.playbackRate = playbackParameters.speed
+            }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height

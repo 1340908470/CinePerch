@@ -213,8 +213,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         session?.pauseOnInput = opts.pauseOnInput
         session?.locked = panels.locked
     }
-    LaunchedEffect(session,opts.amount,opts.flip,opts.soft,opts.brightness) {
-        if (session?.stereo == true) session.stereoOptions(opts.amount,opts.flip,opts.soft,opts.brightness)
+    LaunchedEffect(session,opts.amount,opts.flip,opts.soft,opts.brightness,opts.depthPerformance) {
+        if (session?.stereo == true) session.stereoOptions(opts.amount,opts.flip,opts.soft,opts.brightness,opts.depthPerformance)
     }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
@@ -222,7 +222,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             muted = session.muted
         }
     }
-    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,
+    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,opts.depthPerformance,
         opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()

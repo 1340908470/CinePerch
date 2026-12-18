@@ -82,10 +82,21 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
 }
 
 private suspend fun saveStereo(context: Context,source: Bitmap): String {
-    val rgba=direct(SIDE*SIDE*4)
-    Bitmap.createScaledBitmap(source,SIDE,SIDE,true).copyPixelsToBuffer(rgba)
-    val depth=direct(SIDE*SIDE)
-    DepthEstimator(context).use { it.estimate(rgba,depth,0) }
+    fun estimate(size: DepthProfile): ByteArray {
+        val rgba=direct(size.pixels*4)
+        Bitmap.createScaledBitmap(source,size.width,size.height,true).copyPixelsToBuffer(rgba)
+        val depth=direct(size.pixels)
+        DepthEstimator(context,size).use { it.estimate(rgba,depth,0) }
+        return ByteArray(size.pixels).also { depth.get(it) }
+    }
+    var size=if (DepthRuntime.available(context)) DepthProfile.photo(source.width.toFloat()/source.height)
+        else DepthProfile.cpu
+    val depth=try { estimate(size) } catch (error: Throwable) {
+        DepthRuntime.fallback(size,error)
+        currentCoroutineContext().ensureActive()
+        size=DepthProfile.cpu
+        estimate(size)
+    }
     val w=source.width
     val h=source.height
     val result=Bitmap.createBitmap(w*2,h,Bitmap.Config.ARGB_8888)
@@ -94,9 +105,18 @@ private suspend fun saveStereo(context: Context,source: Bitmap): String {
     for (y in 0 until h) {
         currentCoroutineContext().ensureActive()
         source.getPixels(row,0,w,0,y,w,1)
-        val base=y*SIDE/h*SIDE
+        val fy=((y+.5f)*size.height/h-.5f).coerceIn(0f,size.height-1f)
+        val base=fy.toInt()*size.width
+        val next=minOf(base+size.width,size.pixels-size.width)
+        val ty=fy-fy.toInt()
         for (x in row.indices) {
-            val dx=(depth.get(base+x*SIDE/w).toInt() and 255)-128
+            val fx=((x+.5f)*size.width/w-.5f).coerceIn(0f,size.width-1f)
+            val left=fx.toInt()
+            val right=minOf(left+1,size.width-1)
+            val tx=fx-left
+            fun sample(rowStart: Int) = (depth.get(rowStart+left).toInt() and 255)*(1-tx) +
+                (depth.get(rowStart+right).toInt() and 255)*tx
+            val dx=sample(base)*(1-ty)+sample(next)*ty-128
             val offset=(dx*w/16000f).roundToInt()
             pair[x]=row[(x-offset).coerceIn(row.indices)]
             pair[x+w]=row[(x+offset).coerceIn(row.indices)]

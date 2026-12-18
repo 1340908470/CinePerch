@@ -361,6 +361,13 @@ private fun aboveBar() = rememberMenuPositionProvider(
 )
 
 @Composable
+internal fun DepthMode(opts: PlaybackOptions) {
+    OptionGrid(listOf("均衡","性能"),if (opts.depthPerformance) 1 else 0,2,"推理模式") {
+        opts.depthPerformance = it == 1
+    }
+}
+
+@Composable
 internal fun DepthSteps(opts: PlaybackOptions) {
     val levels = listOf(.25f,.45f,.75f)
     OptionGrid(listOf("1","2","3"),levels.indexOf(opts.amount),3,"立体强度") {
@@ -377,6 +384,8 @@ internal fun StereoMenu(active: Boolean, stereo: Boolean, opts: PlaybackOptions,
         if (opened) Menu(positionProvider = aboveBar(),onDismissRequest = { opened = false }) {
             Column(Modifier.width(244.dp).padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Setting("实时转换",stereo) { if (active) change(it) }
+                Text("推理模式",color = secondary,fontSize = 14.sp)
+                DepthMode(opts)
                 Text("立体强度",color = secondary,fontSize = 14.sp)
                 DepthSteps(opts)
             }
