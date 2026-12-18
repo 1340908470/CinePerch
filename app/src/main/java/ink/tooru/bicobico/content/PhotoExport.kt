@@ -21,6 +21,8 @@ import ink.tooru.bicobico.player.*
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
+private const val SHOW_STEREO_PHOTO = false
+
 internal class PhotoExport(val scope: CoroutineScope) {
     var job by mutableStateOf<Job?>(null)
     var message by mutableStateOf("")
@@ -73,8 +75,8 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
                     }
                 }
             }
-            var editing by remember(url) { mutableStateOf(false) }
-            Box {
+            if (SHOW_STEREO_PHOTO) Box {
+                var editing by remember(url) { mutableStateOf(false) }
                 Tool(R.drawable.ic_gallery_stereo,"转空间照片 · SBS",selected=editing) { editing=true }
                 if (editing) Menu(positionProvider=panelMenuPosition(),onDismissRequest={ editing=false }) {
                     val prefs=remember { context.getSharedPreferences("stereoPhoto",Context.MODE_PRIVATE) }

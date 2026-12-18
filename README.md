@@ -49,7 +49,7 @@
 
 ### 实时 2D 转 3D
 
-单击播放栏的 **3D** 图标打开设置，双击快速开关实时转换。立体强度可调至画面宽度的 0%～2%，建议从 0.4% 开始。景深调节前后层次，出屏程度让整体画面向内或向外移动。图片查看器的「转空间照片」也提供这三项滑块，生成时独立记住照片设置。
+单击播放栏的 **3D** 图标打开设置，双击快速开关实时转换。立体强度可调至画面宽度的 0%～2%，建议从 0.4% 开始。景深调节前后层次，出屏程度让整体画面向内或向外移动。
 
 3D 视频在窗口内居中显示，四周留出透明空隙。边缘虚化让画面边缘失焦，边缘羽化控制透明过渡的宽度。羽化默认 50%，对应可见画面短边的 7.5%，拉满时为 25%。两项都可以拉到 0 单独关闭。浮窗底部的「重置为默认值」会恢复 3D 参数，保留当前开关状态。
 
@@ -108,7 +108,7 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
 - [ZipDepth Base](https://github.com/fabiotosi92/ZipDepth) 用于实时 2D 转 3D。APK 随附 [ONNX 模型](app/src/main/assets/zipdepth.onnx)（大权重以 FP16 保存，输入输出为 FP32，opset 17）和 [MIT 许可证](app/src/main/assets/zipdepth-LICENSE.txt)。模型来源、校验值及输入输出格式见 [ZipDepth 说明](app/ZipDepth.md)。
 - PICO Spatial UI 提供窗口和控件，Cypress 负责原生播放。音视频分离的 DASH 流、实时 3D 和兼容播放使用 AndroidX Media3 / ExoPlayer。
-- ONNX Runtime 优先通过 Qualcomm QNN 在 NPU 上估计深度。视频提供性能（默认）和均衡两种推理模式，按帧率、倍速和处理耗时调整分辨率，空间照片使用高画质档。NPU 不可用时自动降为 CPU 256×256。OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
+- ONNX Runtime 优先通过 Qualcomm QNN 在 NPU 上估计深度。视频提供性能（默认）和均衡两种推理模式，按帧率、倍速和处理耗时调整分辨率。NPU 不可用时自动降为 CPU 256×256。OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
 
 ## 代码入口
 

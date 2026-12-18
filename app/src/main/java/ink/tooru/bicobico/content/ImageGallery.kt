@@ -107,7 +107,6 @@ internal fun GalleryWindow(args: Bundle?) {
                             Tool(R.drawable.ic_gallery_original,"查看原图",selected=view.detail) {
                                 if (view.detail) view.detail=false else source.load()
                             }
-                            QrTool(urls[index])
                             PhotoActions(export,urls[index],index+1)
                         }
                     }

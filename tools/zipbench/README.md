@@ -1,5 +1,7 @@
 # ZipDepth 无线真机评测
 
+生成对比图时会自动查找系统中文字体。也可将 `ZIPBENCH_FONT` 环境变量设为本机中文字体文件的路径。
+
 在仓库根目录运行，依赖 Python、NumPy、ONNX、ONNX Runtime、OpenCV 和 Pillow。构建使用项目的 Android SDK、Gradle 和 JDK 21。独立包 lab.zipmatrix 只请求 QNN HTP，禁用 CPU 图回退。每组启动独立进程，避免后端沿用上一档性能设置。性能模式是传给驱动的请求，不能证明芯片始终维持特定频率。
 
 ## 准备

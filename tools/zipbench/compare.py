@@ -1,6 +1,7 @@
 """Compare old and current measurement sets separately. Never infer missing timings."""
 import json, csv, sys, hashlib
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+from chart_font import font
 import numpy as np,cv2,re
 from pathlib import Path
 p=Path('.local/npu/hi')
@@ -84,8 +85,6 @@ with (out/'quality.csv').open('w',newline='') as fp:
     writer=csv.writer(fp)
     writer.writerow(['width','height','mode','inverse_depth_pearson','ordering12','edge_ordering_4_to_16','kicker','pipes','waymo147','waymo9'])
     writer.writerows(rows)
-def font(sz):
-    return ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',sz)
 def plot(items,title,path):
     tw,th=282,188
     gap=12

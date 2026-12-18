@@ -1,7 +1,8 @@
 """Render aligned crops of the recorded depth arrays with shared source coordinates."""
 from pathlib import Path
 import numpy as np,cv2,sys
-from PIL import Image,ImageFont,ImageDraw
+from PIL import Image,ImageDraw
+from chart_font import font
 root=Path('dist/ZipDepth-Matrix')
 source=Path('.local/npu-hi/src/main/assets')
 cells=[(6,'astronaut.png','人物轮廓',(0,.0,.9,1)),(6,'astronaut.png','头发边缘',(.265,.02,.54,.30)),
@@ -11,7 +12,7 @@ def plot(sizes,filename):
     cell=250
     canvas=Image.new('RGB',(44+(cell+14)*(1+len(sizes)),160+len(cells)*(cell+38)),'#101622')
     g=ImageDraw.Draw(canvas)
-    def label(x,y,t,sz=17,c='#e8eef8'): g.text((x,y),t,font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',sz),fill=c)
+    def label(x,y,t,sz=17,c='#e8eef8'): g.text((x,y),t,font=font(sz),fill=c)
     label(22,15,'ZipDepth   /   局部深度对比',28)
     label(22,62,'PICO B3110     ·     QNN HTP FP16    /    balanced     ·     每幅完整深度图以 2% 和 98% 分位映射灰度，近亮远暗',16,'#a8bdd4')
     for col,title in enumerate(['输入局部']+[size.replace('x',' × ') for size in sizes]):
