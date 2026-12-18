@@ -22,6 +22,12 @@ class DepthDeviceTest {
             DepthProfile(256,256), DepthProfile(384,384), DepthProfile(576,320),
             DepthProfile(576,320,power=DepthPower.BALANCED), DepthProfile(576,320,power=DepthPower.BURST),
             DepthProfile(672,384), DepthProfile.photo(1f), DepthProfile.photo(1.78f), DepthProfile.photo(.56f)))
+        val benchmark = InstrumentationRegistry.getArguments().getString("benchmark60") == "true"
+        if (benchmark) {
+            assertTrue(DepthRuntime.available(context))
+            profiles.clear()
+            profiles.addAll(listOf(DepthProfile(256,256),DepthProfile(320,320),DepthProfile(448,256)))
+        }
         for (p in profiles) {
             val rgba = direct(p.pixels*4)
             repeat(p.pixels) { i ->
@@ -30,10 +36,13 @@ class DepthDeviceTest {
             }
             val out = direct(p.pixels)
             DepthEstimator(context,p).use { model ->
-                model.estimate(rgba,out,0)
-                val t = System.nanoTime()
-                repeat(5) { model.estimate(rgba,out,0) }
-                Log.i("DepthTest","$p meanMs=${(System.nanoTime()-t)/5e6}")
+                repeat(if (benchmark) 30 else 1) { model.estimate(rgba,out,0) }
+                val samples = DoubleArray(if (benchmark) 300 else 5) {
+                    val t = System.nanoTime()
+                    model.estimate(rgba,out,0)
+                    (System.nanoTime()-t)/1e6
+                }.sorted()
+                Log.i("DepthTest","$p meanMs=${samples.average()} p95Ms=${samples[(samples.size*95-1)/100]}")
             }
             assertEquals(p.pixels,out.remaining())
             assertTrue((1 until p.pixels).any { out.get(it) != out.get(0) })
@@ -68,7 +77,8 @@ class DepthDeviceTest {
             assertEquals(!forceCpu,DepthRuntime.available(context))
             repeat(if (forceCpu) 5 else 320) {
                 if (it == 50) renderer.playbackRate = 2f
-                if (it == 100) renderer.configure(StereoOptions(performance = false))
+                if (it == 60) renderer.configure(StereoOptions(tuning = StereoTuning(.02f,2f,1f)))
+                if (it == 100) renderer.configure(StereoOptions(tuning = StereoTuning(0f),performance = false))
                 if (it == 220) renderer.configure(StereoOptions(performance = true))
                 frame()
                 Thread.sleep(if (it < 50) 33 else 17)

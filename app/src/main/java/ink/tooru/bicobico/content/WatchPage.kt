@@ -213,8 +213,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         session?.pauseOnInput = opts.pauseOnInput
         session?.locked = panels.locked
     }
-    LaunchedEffect(session,opts.amount,opts.flip,opts.soft,opts.brightness,opts.depthPerformance) {
-        if (session?.stereo == true) session.stereoOptions(opts.amount,opts.flip,opts.soft,opts.brightness,opts.depthPerformance)
+    LaunchedEffect(session,opts.tuning,opts.flip,opts.edgeBlur,opts.brightness,opts.depthPerformance) {
+        if (session?.stereo == true) session.stereoOptions(opts.tuning,opts.flip,opts.edgeBlur,opts.brightness,opts.depthPerformance)
     }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
@@ -222,7 +222,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             muted = session.muted
         }
     }
-    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.amount,opts.flip,opts.soft,opts.holdSpeed,opts.depthPerformance,
+    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.holdSpeed,opts.depthPerformance,
         opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
@@ -419,8 +419,18 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val qualityMenu: @Composable () -> Unit = {
         QualityMenu(input,active,source.live) { retry(it) }
     }
+    var stereoOpen by remember(portrait,panels.locked,active) { mutableStateOf(false) }
+    val stereoPopup: @Composable () -> Unit = {
+        StereoPopup(active,stereo,opts,portrait,{ stereoOpen = false }) { switchStereo(it) }
+    }
     val stereoTool: @Composable () -> Unit = {
-        StereoMenu(active,stereo,opts) { switchStereo(it) }
+        Box {
+            StereoButton(active,stereo,stereoOpen,{ stereoOpen = true }) {
+                stereoOpen = false
+                switchStereo(it)
+            }
+            if (!portrait && stereoOpen) stereoPopup()
+        }
     }
     val danTool: @Composable () -> Unit = {
         Tool(R.drawable.ic_danmaku,
@@ -489,6 +499,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,danTool = danTool)
+        }
+        // The portrait toolbar extends under both side windows. Anchor to the picture instead.
+        if (portrait && stereoOpen) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)) {
+                Box(Modifier.size(2.dp)) { stereoPopup() }
+            }
         }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (active && marks != null && session.duration > 0 && timeline.showTopBar) {

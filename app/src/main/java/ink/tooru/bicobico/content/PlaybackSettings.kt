@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import ink.tooru.bicobico.player.StereoTuning
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
@@ -430,14 +431,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
             Text("推理模式",color = secondary,fontSize = 15.sp)
             DepthMode(opts)
             SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
-            Text("立体强度",color = secondary,fontSize = 15.sp)
-            DepthSteps(opts)
+            StereoSliders(opts.tuningState,opts)
             Group("") {
-                Setting("空间柔边",opts.soft) { opts.soft = it }
-                Separator()
                 Setting("交换左右眼",opts.flip) { opts.flip = it }
             }
-            SettingHint("建议从 1 档开始。如有重影、头晕或眼部不适，请关闭实时 3D。",Modifier.padding(horizontal = 4.dp))
+            SettingHint("建议从轻微开始。如有重影、头晕或眼部不适，请关闭实时 3D。",Modifier.padding(horizontal = 4.dp))
             if (stereo && p?.depthReady == false) SettingHint("正在计算深度…",Modifier.padding(horizontal = 4.dp))
         }
     }
@@ -448,9 +446,62 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
                 2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
                     if (!live) opts.timeline = TimelineOptions() }
-                3 -> { opts.amount = .25f; opts.flip = false; opts.soft = true; opts.depthPerformance = true }
+                3 -> { opts.tuning = StereoTuning(); opts.flip = false; opts.edgeBlur = .5f; opts.depthPerformance = true }
             }
         },contentAlignment = Alignment.Center) {
         Text("重置",color = PicoTheme.colorScheme.error,fontWeight = FontWeight.Medium,fontSize = 17.sp)
+    }
+}
+
+// A drag callback may survive recomposition. Merge each edit with the current settings.
+internal class StereoEdits(state: MutableState<StereoTuning>) {
+    private var tuning by state
+    fun strength(value: Float) { tuning = tuning.copy(disparity = value.roundToInt()/10000f) }
+    fun depth(value: Float) { tuning = tuning.copy(depth = (value*100).roundToInt()/100f) }
+    fun pop(value: Float) { tuning = tuning.copy(pop = (value*100).roundToInt()/100f) }
+}
+
+@Composable
+internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOptions? = null, compact: Boolean = false) {
+    val edits = remember(state) { StereoEdits(state) }
+    val tuning by state
+    @Composable
+    fun control(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, update: (Float) -> Unit) {
+        Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 44.dp),verticalAlignment = Alignment.CenterVertically) {
+            Text(title,Modifier.width(if (compact) 60.dp else 66.dp),fontSize = if (compact) 14.sp else 15.sp,color = primary)
+            Slider(value = value,valueRange = range,onValueChange = update,
+                modifier = Modifier.weight(1f).height(38.dp).semantics { contentDescription = title })
+            Text(label,Modifier.width(if (compact) 78.dp else 90.dp),fontSize = 13.sp,color = secondary,textAlign = TextAlign.End)
+        }
+    }
+    val strength = (tuning.disparity * 10000).roundToInt()
+    val level = when {
+        strength == 0 -> "关闭"
+        strength < 55 -> "轻微"
+        strength < 85 -> "标准"
+        strength < 125 -> "较强"
+        strength < 175 -> "强烈"
+        else -> "极强"
+    }
+    Column {
+        control("立体强度",strength.toFloat(),0f..200f,"$level ${strength/100}.${(strength/10)%10}${strength%10}%") {
+            edits.strength(it)
+        }
+        control("景深",tuning.depth,0f..2f,"${(tuning.depth*100).roundToInt()}%") {
+            edits.depth(it)
+        }
+        val pop = (tuning.pop*100).roundToInt()
+        control("出屏程度",tuning.pop,-1f..1f,when {
+            pop > 0 -> "向外 $pop%"
+            pop < 0 -> "向内 ${-pop}%"
+            else -> "居中"
+        }) { edits.pop(it) }
+        if (video != null) {
+            val percent = (video.edgeBlur*100).roundToInt()
+            control("边缘虚化",video.edgeBlur,0f..1f,if (percent == 0) "关闭" else "$percent%") {
+                video.edgeBlur = (it*100).roundToInt()/100f
+            }
+        }
+        if (strength >= 175) Text("极强为实验效果，出现重影时请降低强度。",color = secondary,fontSize = 13.sp)
     }
 }

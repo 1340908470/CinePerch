@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.*
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.StereoTuning
+import ink.tooru.bicobico.player.stereoDisparity
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.SkipPolicy
@@ -50,10 +52,13 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     val muted = mutableStateOf(prefs.getBoolean("muted",false))
     var brightness by mutableFloatStateOf(prefs.getFloat("brightness",1f))
     var holdSpeed by mutableFloatStateOf(prefs.getFloat("holdSpeed",2f))
-    var amount by mutableFloatStateOf(prefs.getFloat("depthAmount",.25f))
+    val tuningState = mutableStateOf(StereoTuning(
+        prefs.getFloat("stereoDisparity",stereoDisparity(prefs.getFloat("depthAmount",.25f),false)),
+        prefs.getFloat("stereoDepth",1f),prefs.getFloat("stereoPop",0f)))
+    var tuning by tuningState
     var depthPerformance by mutableStateOf(prefs.getBoolean("depthPerformance",true))
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
-    var soft by mutableStateOf(prefs.getBoolean("soft",true))
+    var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
     var danDuration by mutableIntStateOf(prefs.getInt("danDuration",7500))
     var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
@@ -111,7 +116,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("size",font.floatValue).putInt("rows",lines.intValue)
             .putFloat("volume",volume.floatValue).putBoolean("muted",muted.value)
             .putFloat("brightness",brightness).putFloat("holdSpeed",holdSpeed)
-            .putFloat("depthAmount",amount).putBoolean("flipEyes",flip).putBoolean("soft",soft)
+            .putFloat("stereoDisparity",tuning.disparity).putFloat("stereoDepth",tuning.depth)
+            .putFloat("stereoPop",tuning.pop).putBoolean("flipEyes",flip).putFloat("edgeBlur",edgeBlur)
             .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()

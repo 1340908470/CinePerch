@@ -134,8 +134,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var muted by mutableStateOf(false)
     var volume by mutableFloatStateOf(1f)
     private var stereoPrefs = StereoOptions()
-    fun stereoOptions(amount: Float, reverse: Boolean, soft: Boolean, brightness: Float, performance: Boolean) {
-        stereoPrefs = StereoOptions(amount,reverse,soft,brightness,stereoPrefs.scale,performance)
+    internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, brightness: Float, performance: Boolean) {
+        stereoPrefs = StereoOptions(tuning,reverse,edgeBlur,brightness,stereoPrefs.scale,performance)
         renderer?.configure(stereoPrefs)
     }
     val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"

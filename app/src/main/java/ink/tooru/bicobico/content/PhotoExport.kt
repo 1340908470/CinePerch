@@ -29,7 +29,7 @@ internal class PhotoExport(val scope: CoroutineScope) {
 @Composable
 internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
     val context = LocalContext.current.applicationContext
-    fun start() {
+    fun start(tuning: StereoTuning) {
         if (state.job!=null) return
         state.message="第 ${number} 张 · 转换中…"
         state.job=state.scope.launch {
@@ -39,7 +39,7 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
                         .scale(coil.size.Scale.FIT).allowHardware(false).bitmapConfig(Bitmap.Config.ARGB_8888).build()
                     val source=context.imageLoader.execute(request).drawable?.toBitmap(config=Bitmap.Config.ARGB_8888)
                         ?: error("图片读取失败")
-                    saveStereo(context,source)
+                    saveStereo(context,source,tuning)
                 }
                 state.message="第 ${number} 张 · $result"
             } catch (e: CancellationException) {
@@ -73,7 +73,32 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
                     }
                 }
             }
-            Tool(R.drawable.ic_gallery_stereo,"转空间照片 · SBS") { start() }
+            var editing by remember(url) { mutableStateOf(false) }
+            Box {
+                Tool(R.drawable.ic_gallery_stereo,"转空间照片 · SBS",selected=editing) { editing=true }
+                if (editing) Menu(positionProvider=panelMenuPosition(),onDismissRequest={ editing=false }) {
+                    val prefs=remember { context.getSharedPreferences("stereoPhoto",Context.MODE_PRIVATE) }
+                    val defaults=StereoTuning(disparity=.016f)
+                    val tuningState = remember { mutableStateOf(StereoTuning(
+                        prefs.getFloat("disparity",defaults.disparity),
+                        prefs.getFloat("depth",1f),prefs.getFloat("pop",0f))) }
+                    Column(Modifier.width(352.dp).padding(12.dp)) {
+                        Text("空间照片 · 左右并排",color=primary,fontSize=16.sp)
+                        StereoSliders(tuningState)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+                            Tool(R.drawable.ic_refresh,"恢复照片默认值") { tuningState.value=defaults }
+                            Tool(R.drawable.ic_cross,"取消") { editing=false }
+                            Tool(R.drawable.ic_gallery_save,"生成并保存空间照片") {
+                                val tuning=tuningState.value
+                                prefs.edit().putFloat("disparity",tuning.disparity)
+                                    .putFloat("depth",tuning.depth).putFloat("pop",tuning.pop).apply()
+                                editing=false
+                                start(tuning)
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             Tool(R.drawable.ic_cross,"取消操作") { state.job?.cancel() }
         }
@@ -81,7 +106,7 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
     }
 }
 
-private suspend fun saveStereo(context: Context,source: Bitmap): String {
+private suspend fun saveStereo(context: Context,source: Bitmap,tuning: StereoTuning): String {
     fun estimate(size: DepthProfile): ByteArray {
         val rgba=direct(size.pixels*4)
         Bitmap.createScaledBitmap(source,size.width,size.height,true).copyPixelsToBuffer(rgba)
@@ -91,7 +116,7 @@ private suspend fun saveStereo(context: Context,source: Bitmap): String {
     }
     var size=if (DepthRuntime.available(context)) DepthProfile.photo(source.width.toFloat()/source.height)
         else DepthProfile.cpu
-    val depth=try { estimate(size) } catch (error: Throwable) {
+    val depth=if (tuning.disparity == 0f) ByteArray(size.pixels) else try { estimate(size) } catch (error: Throwable) {
         DepthRuntime.fallback(size,error)
         currentCoroutineContext().ensureActive()
         size=DepthProfile.cpu
@@ -116,8 +141,8 @@ private suspend fun saveStereo(context: Context,source: Bitmap): String {
             val tx=fx-left
             fun sample(rowStart: Int) = (depth.get(rowStart+left).toInt() and 255)*(1-tx) +
                 (depth.get(rowStart+right).toInt() and 255)*tx
-            val dx=sample(base)*(1-ty)+sample(next)*ty-128
-            val offset=(dx*w/16000f).roundToInt()
+            val near=(sample(base)*(1-ty)+sample(next)*ty)/255f
+            val offset=(tuning.offset(near)*w).roundToInt()
             pair[x]=row[(x-offset).coerceIn(row.indices)]
             pair[x+w]=row[(x+offset).coerceIn(row.indices)]
         }

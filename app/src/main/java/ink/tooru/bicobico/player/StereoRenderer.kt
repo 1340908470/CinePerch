@@ -32,8 +32,19 @@ internal fun projectionScale(widthMeters: Float, rect: VideoRect): Float {
     return if (projectedWidth.isFinite() && projectedWidth > 0f) minOf(1f,.75f/projectedWidth) else 0f
 }
 
-internal data class StereoOptions(val strength: Float = .45f, val reverse: Boolean = false,
-                                  val feather: Boolean = true, val brightness: Float = 1f, val scale: Float = 1f,
+internal data class StereoTuning(val disparity: Float = .004f, val depth: Float = 1f, val pop: Float = 0f) {
+    // Match the depth curve in the fragment shader. One eye moves at most half the separation.
+    fun offset(near: Float): Float {
+        val z = near - .5f
+        val a = kotlin.math.abs(z)
+        val eased = z * (a / (a + .045f)) * 1.09f * (if (z < 0f) .65f else 1f)
+        val gain = depth / (1f + maxOf(0f,depth - 1f) * 2f * a)
+        return (eased * gain + pop * .25f).coerceIn(-.5f,.5f) * disparity
+    }
+}
+
+internal data class StereoOptions(val tuning: StereoTuning = StereoTuning(), val reverse: Boolean = false,
+                                  val edgeBlur: Float = .5f, val brightness: Float = 1f, val scale: Float = 1f,
                                   val performance: Boolean = true)
 
 /** Decoder -> external OES texture -> two depth-warped views in one PICO video texture.
@@ -101,6 +112,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
     @Volatile private var epoch = 0
     private var uploadedEpoch = -1
     private var lastFrameAt = 0L
+    private var shapeLoc = -1
     private var strengthLoc = -1
     private var softLoc = -1
     private var eyeSizeLoc = -1
@@ -182,6 +194,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         glUniform1i(glGetUniformLocation(program,"depthMap"),1)
         previewMode = glGetUniformLocation(program,"preview")
         matrix = glGetUniformLocation(program,"matrix")
+        shapeLoc = glGetUniformLocation(program,"shape")
         strengthLoc = glGetUniformLocation(program,"strength")
         glUniform1i(glGetUniformLocation(program,"incoming"),2)
         filterLoc = glGetUniformLocation(program,"filterPass")
@@ -419,8 +432,9 @@ internal class StereoRenderer(private val context: Context, private val output: 
         glViewport(0,0,256,64)
         glUniform1i(previewMode,0)
         glUniform1i(testLoc,1)
+        glUniform2f(shapeLoc,1f,0f)
         glUniform2f(eyeSizeLoc,128f,64f)
-        glUniform1i(softLoc,1)
+        glUniform1f(softLoc,.5f)
         val pixels = direct(256*64*4)
         fun value(x: Int,y: Int,c: Int) = pixels.get((y*256+x)*4+c).toInt() and 255
         val levels = listOf(.25f,.45f,.75f).map { setting ->
@@ -453,7 +467,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             check(value(x,2,3) in 75..175 && value(x,32,3) == 255)
         }
         Log.i("BiCoBiCo","SBS alpha edge/mid/center=${value(64,0,3)}/${value(64,2,3)}/${value(64,32,3)}")
-        glUniform1i(softLoc,0)
+        glUniform1f(softLoc,0f)
         glDrawArrays(GL_TRIANGLE_STRIP,0,4)
         glReadPixels(127,0,2,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
         check(value(0,0,3) == 255 && value(1,0,3) == 255)
@@ -464,8 +478,10 @@ internal class StereoRenderer(private val context: Context, private val output: 
 
     private fun draw() {
         val confidence = if (uploadedEpoch == epoch) clock.gain else 0f
-        glUniform1f(strengthLoc, stereoDisparity(options.strength,options.reverse) * confidence * options.scale)
-        glUniform1i(softLoc,if (options.feather) 1 else 0)
+        val tuning = options.tuning
+        glUniform2f(shapeLoc,tuning.depth,tuning.pop)
+        glUniform1f(strengthLoc,tuning.disparity * (if (options.reverse) -1f else 1f) * confidence * options.scale)
+        glUniform1f(softLoc,options.edgeBlur)
         glUniform1f(brightnessLoc,options.brightness.coerceIn(.12f,1f))
         glViewport(0,0,width,height)
         glUniform1i(previewMode,0)
@@ -507,10 +523,11 @@ internal class StereoRenderer(private val context: Context, private val output: 
             uniform highp sampler2D depthMap;
             uniform mat4 matrix;
             uniform bool preview;
-            uniform bool softEdge;
+            uniform float softEdge;
             uniform vec2 eyeSize;
             uniform bool testMode;
             uniform float strength;
+            uniform vec2 shape;
             uniform bool filterPass;
             uniform highp sampler2D incoming;
             uniform vec2 response;
@@ -553,21 +570,23 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 // Keep the screen plane fixed. Compress distant disparities and ease
                 // small fluctuations around zero, where captions and faces often sit.
                 float z=nearZ-.5;
+                float gain=shape.x/(1.+max(0.,shape.x-1.)*2.*abs(z));
                 // Soft knee around the screen plane. The bounded derivative avoids
                 // amplifying small depth steps at the edge of the old dead zone.
                 z*=abs(z)/(abs(z)+.045)*1.09*(z<0. ? .65 : 1.);
+                z=clamp(z*gain+shape.y*.25,-.5,.5);
                 vec2 q=p+vec2(z*shift,0.);
                 // Screen-space coverage is independent of depth, eye order and decoder crop.
                 float alpha=1.;
-                if (softEdge) {
-                    float band=.078*min(eyeSize.x,eyeSize.y);
+                if (softEdge > 0.) {
+                    float band=max(1.,.156*softEdge*min(eyeSize.x,eyeSize.y));
                     vec2 fade=smoothstep(vec2(.5),vec2(band),border*eyeSize);
                     alpha=fade.x*fade.y;
                 }
                 if (testMode) { gl_FragColor=vec4(q,.5+16.*(q.x-p.x),alpha); return; }
                 vec3 rgb=sampleVideo(q);
                 if (alpha<1.) {
-                    vec2 d=(1.-alpha)*.009*min(eyeSize.x,eyeSize.y)/eyeSize;
+                    vec2 d=(1.-alpha)*.018*softEdge*min(eyeSize.x,eyeSize.y)/eyeSize;
                     vec3 blur=(sampleVideo(q+d)+sampleVideo(q-d)+
                         sampleVideo(q+vec2(d.x,-d.y))+sampleVideo(q+vec2(-d.x,d.y)))*.25;
                     rgb=mix(rgb,blur,1.-alpha);

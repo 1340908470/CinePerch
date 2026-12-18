@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
@@ -368,27 +370,43 @@ internal fun DepthMode(opts: PlaybackOptions) {
 }
 
 @Composable
-internal fun DepthSteps(opts: PlaybackOptions) {
-    val levels = listOf(.25f,.45f,.75f)
-    OptionGrid(listOf("1","2","3"),levels.indexOf(opts.amount),3,"立体强度") {
-        opts.amount = levels[it]
-        opts.save()
+internal fun StereoButton(active: Boolean, stereo: Boolean, opened: Boolean, open: () -> Unit, change: (Boolean) -> Unit) {
+    var pending by remember(active,stereo) { mutableStateOf(false) }
+    val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    // Keep the PICO button's native click handling for both hand and controller input.
+    LaunchedEffect(pending) {
+        if (pending) {
+            delay(timeout)
+            if (pending) {
+                pending = false
+                open()
+            }
+        }
+    }
+    Tool(R.drawable.ic_player_cube,"实时 2D 转 3D · 单击设置，双击开关",active,stereo || opened) {
+        if (pending) {
+            pending = false
+            change(!stereo)
+        } else pending = true
     }
 }
 
 @Composable
-internal fun StereoMenu(active: Boolean, stereo: Boolean, opts: PlaybackOptions, change: (Boolean) -> Unit) {
-    var opened by remember { mutableStateOf(false) }
-    Box {
-        Tool(R.drawable.ic_player_cube,"实时 2D 转 3D",active,stereo || opened) { opened = true }
-        if (opened) Menu(positionProvider = aboveBar(),onDismissRequest = { opened = false }) {
-            Column(Modifier.width(244.dp).padding(12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Setting("实时转换",stereo) { if (active) change(it) }
-                Text("推理模式",color = secondary,fontSize = 14.sp)
-                DepthMode(opts)
-                Text("立体强度",color = secondary,fontSize = 14.sp)
-                DepthSteps(opts)
+internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions, portrait: Boolean,
+                         dismiss: () -> Unit, change: (Boolean) -> Unit) {
+    val position = rememberMenuPositionProvider(
+        horizontalPlacement = HorizontalPlacement.center(offset = if (portrait) 0.dp else 72.dp),
+        verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
+    )
+    Menu(positionProvider = position,onDismissRequest = dismiss) {
+        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 336.dp).verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Setting("实时转换",stereo) { if (active) change(it) }
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                Text("推理模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
+                Box(Modifier.weight(1f)) { DepthMode(opts) }
             }
+            StereoSliders(opts.tuningState,opts,compact = true)
         }
     }
 }
