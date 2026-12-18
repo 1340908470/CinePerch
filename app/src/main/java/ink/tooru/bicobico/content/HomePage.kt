@@ -148,6 +148,7 @@ private class Feed {
     var groups by mutableStateOf<Map<String,List<Clip>>>(emptyMap())
     var following by mutableStateOf<List<Clip>>(emptyList())
     var recommendationIndex = 0
+    var savedHome: HomeRecommendations? = null
     var sort by mutableStateOf(SeriesSort.HOT)
     var days by mutableStateOf(emptyList<AirDay>())
     var date by mutableStateOf("")
@@ -333,10 +334,8 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
         }
         return
     }
-    if (channel == Channel.HOME && account.checking) {
-        Notice("正在载入推荐…")
-        return
-    }
+    // Wait for the account before choosing its cache, without flashing a network notice.
+    if (channel == Channel.HOME && account.checking) return
     val timetable = channel == Channel.SERIES && feed.sort == SeriesSort.HOT
     LaunchedEffect(timetable,feed,feed.refresh) {
         if (timetable) try {
@@ -353,11 +352,27 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
             try { feed.following = account.followedLive(1) } catch (e: Exception) { e.readable() }
         }
     }
+    val homePrefs = if (channel == Channel.HOME) {
+        LocalContext.current.getSharedPreferences(viewingPreferences(account.user?.id ?: 0),Context.MODE_PRIVATE)
+    } else null
     LaunchedEffect(channel, feed, feed.page, feed.refresh) {
         if (feed.loaded == feed.page) return@LaunchedEffect
-        feed.loading = true
         feed.error = null
         try {
+            if (homePrefs != null && feed.page == 1 && feed.refresh == 0) {
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    HomeRecommendations.decode(homePrefs.getString("homeRecommendations",null))
+                }
+                if (saved != null) {
+                    feed.savedHome = saved
+                    feed.cards = saved.cards
+                    feed.recommendationIndex = saved.nextIndex
+                    feed.loaded = 1
+                    Diagnostics.record(AppEvent.HOME_READY)
+                    return@LaunchedEffect
+                }
+            }
+            feed.loading = true
             val items = when {
                 channel == Channel.HOME -> account.recommendations(feed.recommendationIndex,feed.page > 1)
                     .also { feed.recommendationIndex++ }
@@ -385,6 +400,10 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
         } catch (e: Exception) { feed.error = e.readable() }
         finally { feed.loading = false }
     }
+
+    // The first composition and local read are neither an empty feed nor a network load.
+    if (homePrefs != null && feed.refresh == 0 && feed.loaded == 0 &&
+        !feed.loading && feed.error == null) return
 
     fun refresh() { feed.loaded = 0; feed.page = 1; feed.refresh++ }
     fun reset() {
@@ -483,6 +502,26 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
                     Channel.SERIES, Channel.CINEMA -> 147.dp
                     Channel.HOT -> 430.dp
                     else -> 230.dp
+                }
+                if (homePrefs != null) {
+                    val gap = with(LocalDensity.current) { 12.dp.roundToPx() }
+                    val limit by remember(feed,gap) { derivedStateOf {
+                        val layout = feed.state.layoutInfo
+                        val size = layout.visibleItemsInfo.firstOrNull { it.contentType == Channel.HOME }?.size
+                        if (size == null) 0 else twoScreenCount(layout.viewportSize.width,
+                            layout.viewportSize.height,size.width,size.height,gap)
+                    } }
+                    LaunchedEffect(feed,cards,limit) {
+                        if (limit <= 0 || cards.isEmpty()) return@LaunchedEffect
+                        val first = cards.take(limit)
+                        if (first == feed.savedHome?.cards) return@LaunchedEffect
+                        val snapshot = HomeRecommendations(first,feed.recommendationIndex)
+                        val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            snapshot.encode()
+                        }
+                        homePrefs.edit().putString("homeRecommendations",json).apply()
+                        feed.savedHome = snapshot
+                    }
                 }
                 LazyVerticalGrid(GridCells.Adaptive(cardWidth), state = feed.state,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

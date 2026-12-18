@@ -346,23 +346,26 @@ internal fun stream(data: JSONObject, live: Boolean): Stream {
 }
 
 internal fun recentJson(items: List<Clip>) = JSONArray().apply {
-    items.take(50).forEach { c -> put(JSONObject().apply {
+    items.take(50).forEach { put(clipJson(it)) }
+}.toString()
+
+internal fun clipJson(c: Clip) = JSONObject().apply {
         put("title",c.title); put("author",c.author); put("cover",c.cover); put("bvid",c.bvid)
         put("aid",c.aid); put("cid",c.cid); put("room",c.room); put("episode",c.episode)
         put("mid",c.mid); put("danmaku",c.danmaku); put("season",c.season); put("cinema",c.cinema)
         put("duration",c.duration); put("views",c.views)
         put("view_at",c.viewedAt); put("history_ms",c.historyMs); put("season_type",c.seasonType)
-    }) }
-}.toString()
+}
 
 internal fun readRecent(json: String) = runCatching {
-    JSONArray(json).objects().map {
+    JSONArray(json).objects().map(::readClip)
+}.getOrDefault(emptyList())
+
+internal fun readClip(it: JSONObject) =
         Clip(it.str("title"),it.str("author"),it.str("cover"),it.str("bvid"),it.optLong("aid"),
             it.optLong("cid"),it.optLong("room"),it.optLong("episode"),it.optLong("duration"),it.optLong("views"),
             mid = it.optLong("mid"), danmaku = it.optLong("danmaku", -1).takeIf { n -> n >= 0 }, season = it.optLong("season"), cinema = it.optBoolean("cinema"),
             viewedAt = it.optLong("view_at"),seasonType = it.optInt("season_type"),historyMs = if (it.has("history_ms")) it.optLong("history_ms") else null)
-    }
-}.getOrDefault(emptyList())
 
 
 /** Bilibili web playback uses the two public image names returned by the navigation API. */
