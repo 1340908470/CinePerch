@@ -39,6 +39,16 @@ class PlayerSizeTest {
         assertEquals(2,restores)
     }
 
+    @Test fun playerDisposalRetriesFailedPauseRestore() {
+        var attempts = 0
+        val home = HomeWindow({ true },{ ++attempts == 2 })
+        home.hide()
+        assertFalse(home.restore())
+        assertTrue(home.restore())
+        assertFalse(home.restore())
+        assertEquals(2,attempts)
+    }
+
     @Test fun closingPlayerLeavesAnAlreadyMinimizedHomeAlone() {
         val home = HomeWindow({ false },{ error("Unexpected restore") })
         home.hide()

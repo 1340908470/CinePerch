@@ -199,7 +199,8 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     val density = LocalDensity.current
     var tabWidth by remember(density) { mutableStateOf(64.dp) }
     val maskClip = navigation.playingClip?.takeIf { !account.autoHideHome && account.autoBlurHome && !navigation.homeMaskDismissed }
-    if (maskClip == null) TabBar {
+    val showNavigation = maskClip == null && !navigation.homeHidden
+    if (showNavigation) TabBar {
         item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
             modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
                 .width(60.dp).navSelection(searching),
@@ -219,7 +220,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     // SDK 6.3.4 gives all tabs equal widths, with 4dp gaps and two 4dp padding layers.
     val barWidth = tabWidth * (tabs.size + 1) + 4.dp * tabs.size + 16.dp
     val mine = !searching && channel == Channel.MINE
-    if (maskClip == null) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
+    if (showNavigation) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
         enableMaterialBackground = true, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
