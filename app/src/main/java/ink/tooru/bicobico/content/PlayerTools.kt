@@ -223,23 +223,28 @@ internal fun VolumeTool(p: Playback?, active: Boolean) {
             defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
             disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
             val level = if (muted) 0f else p.volume
-            val track = if (primary.red > .5f) Color.DarkGray else Color(0xFFC1BFBF) // design-style: fixed-figma-color PICO system player reference 4, volume track
-            // Give the native slider horizontal constraints. Its outer slot and pointer transform are vertical.
-            Slider(value = level,onValueChange = { p.adjustVolume(it) },
-                modifier = Modifier.size(52.dp,174.dp).clip(CircleShape)
-                    .semantics { contentDescription = "音量调节" }
-                    .layout { measurable, bounds ->
-                        val child = measurable.measure(Constraints.fixed(bounds.maxHeight,bounds.maxWidth))
-                        layout(bounds.maxWidth,bounds.maxHeight) {
-                            child.place((bounds.maxWidth-child.width)/2,(bounds.maxHeight-child.height)/2)
-                        }
-                    }.graphicsLayer { rotationZ = -90f },
-                sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = 52.dp,thumbSize = 37.dp,
-                    thumbHoverSize = 39.dp,thumbPressedSize = 39.dp,trackHeight = 52.dp),
-                colors = SliderDefaults.sliderColors(trackColor = track,progressColor = track,
-                    progressHighColor = track,thumbColor = Color.White,thumbHighColor = Color.White))
+            VerticalControl(level,"音量调节",174.dp) { p.adjustVolume(it) }
         }
     }
+}
+
+@Composable
+internal fun VerticalControl(level: Float,label: String,height: androidx.compose.ui.unit.Dp,width: androidx.compose.ui.unit.Dp=52.dp,change: (Float)->Unit) {
+    val track = if (primary.red > .5f) Color.DarkGray else Color(0xFFC1BFBF) // design-style: fixed-figma-color PICO system player reference 4, volume track
+    // Give the native slider horizontal constraints. Its outer slot and pointer transform are vertical.
+    Slider(value = level,onValueChange = change,
+        modifier = Modifier.size(width,height).clip(CircleShape)
+            .semantics { contentDescription = label }
+            .layout { measurable, bounds ->
+                val child = measurable.measure(Constraints.fixed(bounds.maxHeight,bounds.maxWidth))
+                layout(bounds.maxWidth,bounds.maxHeight) {
+                    child.place((bounds.maxWidth-child.width)/2,(bounds.maxHeight-child.height)/2)
+                }
+            }.graphicsLayer { rotationZ = -90f },
+        sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = width,thumbSize = width - 15.dp,
+            thumbHoverSize = width - 13.dp,thumbPressedSize = width - 13.dp,trackHeight = width),
+        colors = SliderDefaults.sliderColors(trackColor = track,progressColor = track,
+            progressHighColor = track,thumbColor = Color.White,thumbHighColor = Color.White))
 }
 
 @Composable

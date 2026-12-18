@@ -12,6 +12,12 @@ import ink.tooru.bicobico.content.PLAYER_WINDOW
 
 fun mainApp(scope: SpatialAppScope) = with(scope) {
     val windows = AppWindows()
+    WindowContainer(id = "Gallery", form = Form.Planar,
+        targetActivity = ink.tooru.bicobico.platform.GalleryActivity::class.java,
+        defaultSize = WindowContainerSize(width = 1144.dp, height = 740.dp),
+        enableMaterialBackground = false) {
+        ink.tooru.bicobico.content.GalleryWindow(bundle)
+    }
     DefaultWindowContainer {
         with(windows) { Home() }
     }

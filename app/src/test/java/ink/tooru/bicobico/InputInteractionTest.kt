@@ -14,6 +14,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputInteractionTest {
+    @Test fun pinchDriftBeforeHoldDoesNotStartADrag() {
+        for ((x,y) in listOf(8f to 8f, -11f to 0f, 0f to 11f)) {
+            val drift = VideoGesture.PENDING.move(x,y,10f)
+            assertEquals(VideoGesture.ACCELERATE,drift.move(0f,0f,10f).hold())
+        }
+    }
+
     @Test fun accelerationCannotTurnIntoADragBeforeFingerUp() {
         val held = VideoGesture.PENDING.hold()
         assertEquals(VideoGesture.ACCELERATE,held)

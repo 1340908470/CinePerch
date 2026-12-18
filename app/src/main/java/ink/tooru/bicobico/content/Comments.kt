@@ -133,7 +133,7 @@ internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: Play
                           hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
                           feedSettings: (@Composable () -> Unit)?, danmaku: @Composable () -> Unit) = with(state) {
     PlayerSideWindow(SubwindowPlacement.Right,tilt,sideHeight) {
-        GalleryHost(compact = true) {
+        Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 val parent = thread
                 val tab = panels.rightTab(live,hasPlaylist,feedSettings != null)

@@ -8,3 +8,4 @@ class LaunchActivity : SpatialLaunchActivity()
 class PlayerActivity : SpatialStubActivity()
 
 class CreatorActivity : SpatialStubActivity()
+class GalleryActivity : SpatialStubActivity()

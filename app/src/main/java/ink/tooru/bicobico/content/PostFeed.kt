@@ -109,7 +109,7 @@ internal fun DynamicPage(account: Account, user: Profile, open: (Clip) -> Unit) 
 @Composable
 internal fun PostFeed(account: Account, entries: List<Entry>, loading: Boolean, error: String?, next: String?,
                       space: Boolean, filter: PostFilter, refreshId: Int, open: (Clip) -> Unit, loadMore: () -> Unit) {
-    GalleryHost {
+    Box(Modifier.fillMaxSize()) {
         PostFeedContent(account,entries,loading,error,next,space,filter,refreshId,open,loadMore)
     }
 }
@@ -291,7 +291,7 @@ private fun PostBody(post: Post, detail: Boolean, open: (Clip) -> Unit) {
 @Composable
 internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean = false, preview: Boolean = false,
                       label: String = if (comment) "查看评论图片" else "查看图片") {
-    val gallery = LocalGallery.current
+    val navigator = com.pico.spatial.ui.platform.containers.LocalSpatialNavigator.current
     val columns = when (images.size) { 1 -> 1; 2, 4 -> 2; else -> 3 }
     val shown = remember(images,detail,preview) {
         if (detail) images else images.take(if (preview) columns else 9)
@@ -307,7 +307,7 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 group.forEachIndexed { col, picture ->
                     val index = row * columns + col
-                    val tap = Modifier.target { gallery(images,index) }
+                    val tap = Modifier.target { navigator.openGallery(images,index) }
                     Box(Modifier.weight(1f).aspectRatio(if (columns == 1) picture.aspect.coerceIn(.82f, 2.4f) else 1f)
                         .then(tap).background(primary.copy(alpha = .05f)), contentAlignment = Alignment.Center) {
                         // Bound both decoded dimensions of tall strips and panoramas. The gallery

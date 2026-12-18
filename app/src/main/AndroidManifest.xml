@@ -28,6 +28,11 @@
             android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation|keyboard|keyboardHidden">
             <meta-data android:name="pico.spatial.windowcontainer.id" android:value="Player" />
         </activity>
+        <activity android:name=".platform.GalleryActivity" android:exported="false"
+            android:label="图片查看器"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation|keyboard|keyboardHidden">
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="Gallery" />
+        </activity>
         <activity android:name=".platform.CreatorActivity" android:exported="false"
             android:label="@string/creator_window"
             android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation|keyboard|keyboardHidden">

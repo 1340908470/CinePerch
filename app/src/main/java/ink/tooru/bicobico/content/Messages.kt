@@ -109,7 +109,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
             }
         }
         if (current == null && actionError.isNotBlank()) Text(actionError,color = pink)
-        GalleryHost {
+        Box(Modifier.fillMaxSize()) {
             when {
                 current == null -> {
                     RefreshViewport(list)
@@ -142,8 +142,10 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                                     if (account.receipts.errors.containsKey(item.conversation))
                                         Action("已读同步失败，重试") { manage(item,ChatAction.READ) }
                                     if (item.pictures.isNotEmpty()) {
+                                        val navigator = com.pico.spatial.ui.platform.containers.LocalSpatialNavigator.current
                                         coil.compose.AsyncImage(item.pictures.first().url,"消息图片预览",
-                                            Modifier.size(74.dp).clip(RoundedCornerShape(10.dp)).background(primary.copy(.04f)))
+                                            Modifier.size(74.dp).clip(RoundedCornerShape(10.dp)).background(primary.copy(.04f))
+                                                .target { navigator.openGallery(item.pictures,0) })
                                     }
                                 }
                                 if (privateChat) ChatMenu(item,changing == 0L && !busy) { manage(item,it) }
