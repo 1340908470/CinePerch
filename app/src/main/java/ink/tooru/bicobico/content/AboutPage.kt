@@ -28,7 +28,7 @@ internal fun AboutEntry(open: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(primary.copy(.055f), shape).target(shape, open).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("关于", Modifier.weight(1f), color = primary, fontSize = 17.sp)
-        Text("应用信息与诊断  ›", color = secondary, fontSize = 15.sp)
+        SettingHint("应用信息与诊断  ›")
     }
 }
 

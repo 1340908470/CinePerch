@@ -195,12 +195,17 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 Text("播放与通知",color = secondary,fontSize = 16.sp)
                 Column(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp))
                     .padding(18.dp,10.dp)) {
-                    Setting("同步播放进度",account.syncProgress,change = account::enableProgress)
-                    Text(account.syncIssue ?: if (account.syncProgress) "使用哔哩哔哩账号跨设备续播" else "仅在本机记录新进度",
-                        color = secondary,fontSize = 15.sp)
-                    Spacer(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
+                    val syncIssue = account.syncIssue
+                    Setting("同步播放进度",account.syncProgress,
+                        hint = when {
+                            syncIssue != null -> null
+                            account.syncProgress -> "在其他设备上继续播放"
+                            else -> "新进度仅保存在本机"
+                        },change = account::enableProgress)
+                    if (syncIssue != null) Text(syncIssue,Modifier.padding(horizontal = 4.dp),color = pink,fontSize = 14.sp)
+                    Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
                     Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
-                    Spacer(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
+                    Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
                     Setting("我的消息角标",account.showBadge,change = account::setBadge)
                 }
                 Text("隐私",color = secondary,fontSize = 16.sp)
@@ -209,13 +214,16 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                     target = Destination(Shelf.BLOCKED)
                 }.padding(18.dp),verticalAlignment = Alignment.CenterVertically) {
                     Text("黑名单",color = primary,fontSize = 17.sp,modifier = Modifier.weight(1f))
-                    Text("管理已拉黑的用户  ›",color = secondary,fontSize = 15.sp)
+                    SettingHint("管理已拉黑的用户  ›")
                 }
                 Text("账号",color = secondary,fontSize = 16.sp)
                 Row(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp)).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (signingOut) "确认退出当前账号？" else listOf(user.name,user.vip,"${user.coins} 硬币")
-                        .filter { it.isNotBlank() }.joinToString("    "),Modifier.weight(1f),color = primary,fontSize = 17.sp)
+                    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(if (signingOut) "确认退出当前账号？" else user.name,color = primary,fontSize = 17.sp)
+                        if (!signingOut) SettingHint(listOf(user.vip,"${user.coins} 硬币")
+                            .filter { it.isNotBlank() }.joinToString(" · "))
+                    }
                     if (signingOut) {
                         Action("取消") { signingOut = false }
                         Action("确认退出",true) { account.logout() }
