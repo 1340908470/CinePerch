@@ -14,6 +14,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerSizeTest {
+    @Test fun openingWaitsForTheRequestedOrientationAndSavedHeight() {
+        val portrait = PlayerSize.fit(768,9f/16)
+        assertFalse(portrait.matchesWindow(996f,631f))
+        assertTrue(portrait.matchesWindow(432f,866f))
+        val wide = PlayerSize.fit(560,16f/9)
+        assertTrue(wide.matchesWindow(996f,631f))
+        assertFalse(wide.matchesWindow(432f,866f))
+        assertFalse(PlayerSize.fit(720,16f/9).matchesWindow(996f,631f))
+    }
+
     @Test fun playbackOnlyRestoresHomeOnceEvenAfterManualReturn() {
         var hides = 0
         var restores = 0
@@ -49,7 +59,7 @@ class PlayerSizeTest {
         fun height(aspect: Float, feed: Boolean = false) = PlayerHeightProfile.select(aspect,feed).let {
             saved[it.key] ?: it.defaultHeight
         }
-        assertEquals(504,PlayerHeightProfile.LANDSCAPE.defaultHeight)
+        assertEquals(560,PlayerHeightProfile.LANDSCAPE.defaultHeight)
         assertEquals(768,height(9f/16))
         assertEquals(432,PlayerSize.fit(height(9f/16),9f/16).width)
         assertEquals(720,height(16f/9,true))
@@ -85,12 +95,12 @@ class PlayerSizeTest {
     }
 
     @Test fun fixedHeightForEveryAspect() {
-        val cases = listOf(16f/9 to 896, 9f/16 to 284, 2.39f to 1205, 1f to 504)
+        val cases = listOf(16f/9 to 996, 4f/3 to 747, 9f/16 to 315, 2.39f to 1338, 1f to 560)
         for ((ratio,width) in cases) {
             val size = PlayerSize.fit(PlayerSize.DEFAULT,ratio)
             assertEquals(width,size.width)
-            assertEquals(504,size.height)
-            assertEquals(568,size.windowHeight)
+            assertEquals(560,size.height)
+            assertEquals(631,size.windowHeight)
         }
     }
 

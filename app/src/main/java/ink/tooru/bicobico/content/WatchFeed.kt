@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import ink.tooru.bicobico.data.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -18,6 +19,22 @@ internal class WatchFeed(
     )
     var queue by mutableStateOf(WatchQueue(saved).append(cards).start())
         private set
+    private var preview: VideoPreview? = null
+
+    var currentPreview: VideoPreview? = null
+        private set
+
+    suspend fun prepareNext(scope: CoroutineScope, next: Clip?, load: suspend (Clip) -> Detail = Bili::details) {
+        val old = preview
+        if (next != null && old?.source?.key == next.key) return
+        old?.cancel()
+        preview = null
+        if (next == null || next.videoAspect != null) return
+        delay(1000)
+        if (queue.upcoming.firstOrNull()?.key == next.key) {
+            preview = VideoPreview(scope,next,load)
+        }
+    }
     var editing by mutableStateOf(false)
     var automatic by mutableStateOf(prefs.getBoolean("feedAuto",true))
         private set
@@ -57,11 +74,23 @@ internal class WatchFeed(
     }
 
     fun advance(target: Clip? = queue.upcoming.firstOrNull()) {
-        queue = queue.next(target)
+        val updated = queue.next(target)
+        if (updated !== queue) {
+            currentPreview?.cancel()
+            currentPreview = preview?.takeIf { it.source.key == updated.current?.key }
+            if (currentPreview != null) preview = null
+            queue = updated
+        }
         if (notice == null && queue.upcoming.size <= 3) request()
     }
 
-    fun back() { queue = queue.previous() }
+    fun back() {
+        val updated = queue.previous()
+        if (updated === queue) return
+        currentPreview?.cancel()
+        currentPreview = null
+        queue = updated
+    }
 
     fun hide(hidden: Set<String>, feedback: Set<String>) {
         queue = queue.visible(hidden,feedback)
@@ -101,6 +130,9 @@ internal class WatchFeed(
 
 @Composable
 internal fun FeedUpdates(feed: WatchFeed, account: Account) {
+    val scope = key(feed) { rememberCoroutineScope() }
+    val next = feed.queue.upcoming.firstOrNull()
+    LaunchedEffect(feed,next?.key) { feed.prepareNext(scope,next) }
     LaunchedEffect(feed,account.hidden,account.feedback) { feed.hide(account.hidden,account.feedback) }
     LaunchedEffect(feed,feed.ticket) { feed.refill(account) }
 }

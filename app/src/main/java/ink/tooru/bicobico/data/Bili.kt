@@ -83,7 +83,8 @@ object Bili {
                     source.copy(season = j.optLong("season_id"),seasonType = j.optInt("type"),cinema = source.cinema || j.optInt("type") in setOf(2,3,5,7), title = j.str("title") + " · " + ep.str("show_title").ifBlank { "第${ep.str("title")}集" },
                         bvid = ep.str("bvid"), episode = ep.optLong("id"), aid = ep.optLong("aid"),
                         cid = ep.optLong("cid"), info = j.str("evaluate"), author = ep.str("long_title"), duration = ep.optLong("duration") / 1000,
-                        cover = ep.str("cover").secureUrl())
+                        cover = ep.str("cover").secureUrl(),
+                        videoAspect = ep.videoAspect() ?: source.videoAspect.takeIf { source.episode == ep.optLong("id") })
                 }
                 Detail(parts.firstOrNull { source.episode == 0L || it.episode == source.episode }
                     ?: throw ServiceError("该内容尚未上线或暂不可播放"), parts,
@@ -94,10 +95,12 @@ object Bili {
                 val j = get("/x/web-interface/view?bvid=${source.bvid}").getJSONObject("data")
                 val base = video(j) ?: throw ServiceError("视频已失效")
                 val parts = j.optJSONArray("pages").objects().map { ep ->
-                    base.copy(title = ep.str("part"), cid = ep.optLong("cid"), duration = ep.optLong("duration"))
+                    base.copy(title = ep.str("part"), cid = ep.optLong("cid"), duration = ep.optLong("duration"),
+                        videoAspect = ep.videoAspect() ?: base.videoAspect.takeIf { ep.optLong("cid") == base.cid })
                 }
                 val selected = parts.find { it.cid == source.cid }
-                Detail(if (parts.size > 1 && selected != null) selected else base, parts, videoInfo(j),creatorPlaylist(j,base))
+                val main = base.copy(videoAspect = parts.firstOrNull { it.cid == base.cid }?.videoAspect ?: base.videoAspect)
+                Detail(if (parts.size > 1 && selected != null) selected else main, parts, videoInfo(j),creatorPlaylist(j,base))
             }
         }
     }

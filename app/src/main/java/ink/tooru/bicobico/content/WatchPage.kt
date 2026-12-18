@@ -40,12 +40,17 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panels: PlayerPanels, opts: PlaybackOptions,
-    navigation: HomeNavigation, feed: WatchFeed?, open: (Clip) -> Unit, record: (Clip) -> Unit) {
+    navigation: HomeNavigation, feed: WatchFeed?, singlePreview: VideoPreview?, open: (Clip) -> Unit, record: (Clip) -> Unit) {
     val account = LocalAccount.current
     val ownerRevision = remember { account.revision }
     val framing = remember { VideoFraming() }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(storage, Context.MODE_PRIVATE) }
+    val preview = (feed?.currentPreview ?: singlePreview)?.takeIf { it.source.key == source.key }
+    var previousAspect by remember {
+        mutableFloatStateOf(preview?.aspect ?: source.videoAspect
+            ?: prefs.getFloat("lastAspect",16f / 9f))
+    }
     var volume by opts.volume
     var detail by remember { mutableStateOf<Detail?>(null) }
     var cachedSubtitles by remember(account.revision) { mutableStateOf<PartSubtitles?>(null) }
@@ -100,7 +105,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         try {
             // Coalesce rapid next/previous taps before starting detail and stream requests.
             if (feed != null && detail == null) delay(220)
-            val loaded = Bili.details(detail?.clip ?: source)
+            val prepared = if (detail == null && reload == 0) preview?.await() else null
+            val loaded = prepared ?: Bili.details(detail?.clip ?: source)
+            if (detail == null) loaded.clip.videoAspect?.let { previousAspect = it }
             if (detail == null && !source.live) {
                 val (selected,position) = account.progress.resolve(ownerRevision,source,loaded,prefs) { part,data ->
                     cachedSubtitles = PartSubtitles(part.cid,subtitleTracks(data))
@@ -108,6 +115,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         cachedChapters = PartChapters(part.bvid,part.cid,parseChapters(data))
                     }
                 }
+                selected.clip.videoAspect?.let { previousAspect = it }
                 start = position
                 if (position > 0) qualityNotice = "已从 ${timeLabel(position/1000)} 继续播放"
                 detail = selected
@@ -190,7 +198,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     val input = stream
-    var previousAspect by remember { mutableFloatStateOf(prefs.getFloat("lastAspect",16f / 9f)) }
     var audioFailed by remember(attempt) { mutableStateOf(false) }
     val audioMode = if (audioFailed) AudioMode.OFF else opts.audioMode
     val session = remember(input, fallback, attempt, stereo, audioMode) {
@@ -350,12 +357,33 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     val minimum = PlayerSize.fit(PlayerSize.MIN,aspect)
     val maximum = PlayerSize.fit(PlayerSize.MAX,aspect)
+    val bounds = Modifier.windowConstraints(minWidth = minimum.windowWidth.dp, minHeight = minimum.windowHeight.dp,
+        maxWidth = maximum.windowWidth.dp, maxHeight = maximum.windowHeight.dp)
+    // PICO opens a registered container at its default size. Keep its content
+    // transparent until the first requested size is measured or the system times out.
+    var opening by remember { mutableStateOf(feed == null && !source.live) }
+    val canSize = !opening || source.videoAspect != null || preview?.aspect != null ||
+        detail?.clip?.videoAspect != null || stream != null || failure != null
     // System drags are observed below. Only explicit mode or aspect changes request a resize.
-    LaunchedEffect(aspect,focused,profile) {
+    LaunchedEffect(aspect,focused,profile,canSize) {
+        if (!canSize) return@LaunchedEffect
         val sent = with(density) {
             SpatialContainerUtils.resizeCurrentWindowContainer(context,layout.windowWidth.dp.roundToPx(),layout.windowHeight.dp.roundToPx())
         }
         android.util.Log.i("BiCoBiCo","Player fit ${layout.width}x${layout.height} dp, sent=$sent")
+    }
+    if (opening && failure != null) SideEffect { opening = false }
+    if (opening && failure == null) {
+        LaunchedEffect(canSize) {
+            delay(if (canSize) 500L else 600L)
+            opening = false
+        }
+        BoxWithConstraints(if (canSize) bounds.fillMaxSize() else Modifier.fillMaxSize()) {
+            if (canSize && layout.matchesWindow(maxWidth.value,maxHeight.value)) {
+                SideEffect { opening = false }
+            }
+        }
+        return
     }
     val parts = detail?.parts.orEmpty()
     val currentIndex = parts.indexOfFirst { it.key == clip.key }
@@ -552,8 +580,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         }
     }
-    val bounds = Modifier.windowConstraints(minWidth = minimum.windowWidth.dp, minHeight = minimum.windowHeight.dp,
-        maxWidth = maximum.windowWidth.dp, maxHeight = maximum.windowHeight.dp)
     BoxWithConstraints(bounds.fillMaxSize()) {
         val measured = PlayerSize.fit(PlayerSize.pictureHeight(maxHeight.value.roundToInt()),aspect)
         LaunchedEffect(aspect,profile,maxWidth,maxHeight) {
@@ -570,7 +596,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 android.util.Log.i("BiCoBiCo","Player measured ${measured.width}x${measured.height} dp, window ${windowWidth}x${windowHeight}")
             }
         }
-        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * (64f / 568f)).clip(RoundedCornerShape(22.dp))
+        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION).clip(RoundedCornerShape(22.dp))
             .background(if (active) Color.Transparent else Color.Black), contentAlignment = Alignment.Center) {
             if (input != null && session != null && failure == null) {
                 key(session) {

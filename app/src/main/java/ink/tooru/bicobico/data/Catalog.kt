@@ -15,7 +15,8 @@ data class Clip(
     val cinema: Boolean = false, val face: String = "", val audience: String = "", val badge: String = "",
     val explicitPart: Boolean = false, val seasonType: Int = 0, val historyMs: Long? = null, val recommendationTrack: String? = null,
     val viewedAt: Long = 0, val localHistory: Boolean = false,
-    val linkTitles: Map<String,String> = emptyMap()
+    val linkTitles: Map<String,String> = emptyMap(),
+    val videoAspect: Float? = null
 ) {
     val live get() = room > 0
     val key = when {
@@ -274,6 +275,16 @@ internal fun JSONArray?.objects() = if (this == null) emptyList()
 
 internal fun JSONObject.str(field: String) = optString(field).takeUnless { it == "null" }.orEmpty()
 
+internal fun JSONObject.videoAspect(): Float? {
+    val size = optJSONObject("dimension") ?: return null
+    val w = size.optInt("width")
+    val h = size.optInt("height")
+    if (w <= 0 || h <= 0) return null
+    val rotate = size.optInt("rotate")
+    val swap = rotate == 1 || rotate == 3 || kotlin.math.abs(rotate % 180) == 90
+    return if (swap) h.toFloat()/w else w.toFloat()/h
+}
+
 internal fun video(j: JSONObject): Clip? {
     val id = j.str("bvid")
     if (!id.startsWith("BV") || j.str("goto") !in listOf("", "av")) return null
@@ -281,6 +292,7 @@ internal fun video(j: JSONObject): Clip? {
         j.str("pic").secureUrl(), id, j.optLong("aid", j.optLong("id")), j.optLong("cid"),
         duration = j.optLong("duration"), views = j.optJSONObject("stat")?.optLong("view") ?: 0,
         info = j.str("desc"), linkTitles = j.linkTitles(), tag = j.str("tname"), mid = j.optJSONObject("owner")?.optLong("mid") ?: 0,
+        videoAspect = j.videoAspect(),
         danmaku = j.optJSONObject("stat")?.optLong("danmaku", -1)?.takeIf { it >= 0 })
 }
 

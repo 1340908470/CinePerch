@@ -33,9 +33,11 @@ internal val LocalSpaceOwner = compositionLocalOf { 0L }
 internal fun canVisitCreator(mid: Long, owner: Long) = mid > 0L && mid != owner
 internal val LocalCreator = staticCompositionLocalOf<(Long) -> Unit> { error("Missing navigation") }
 
+internal val LocalOpening = staticCompositionLocalOf<androidx.compose.runtime.State<String?>> { error("Missing navigation") }
+
 @Composable
-internal fun CommunityScope(account: Account, visit: (Long) -> Unit, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalAccount provides account, LocalCreator provides visit, content = content)
+internal fun CommunityScope(account: Account, opening: androidx.compose.runtime.State<String?>, visit: (Long) -> Unit, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalOpening provides opening, LocalAccount provides account, LocalCreator provides visit, content = content)
 }
 
 @Composable

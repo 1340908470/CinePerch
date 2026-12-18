@@ -26,7 +26,10 @@ internal enum class PlayerHeightProfile(val key: String, val defaultHeight: Int)
 /** PICO scales the full window, including its transparent toolbar clearance. */
 internal data class PlayerSize(val height: Int, val width: Int) {
     val windowWidth get() = width.coerceAtLeast(320)
-    val windowHeight get() = (height * (568f / DEFAULT)).roundToInt()
+    val windowHeight get() = (height / (1f - TOOLBAR_FRACTION)).roundToInt()
+    fun matchesWindow(widthDp: Float, heightDp: Float) =
+        kotlin.math.abs(widthDp - windowWidth) <= 3f && kotlin.math.abs(heightDp - windowHeight) <= 2f
+
     // A portrait toolbar can extend under the side panels without widening the video.
     fun controlsFor(portrait: Boolean) = if (portrait) copy(width = width.coerceAtLeast(812)) else this
 
@@ -49,10 +52,11 @@ internal data class PlayerSize(val height: Int, val width: Int) {
 
     companion object {
         const val BAR_GAP = 8
-        const val DEFAULT = 504
+        const val DEFAULT = 560
+        const val TOOLBAR_FRACTION = 64f / 568f
         const val MIN = 360
         const val MAX = 1512
-        fun pictureHeight(windowHeight: Int) = (windowHeight * (DEFAULT / 568f)).roundToInt()
+        fun pictureHeight(windowHeight: Int) = (windowHeight * (1f - TOOLBAR_FRACTION)).roundToInt()
 
         fun fit(requestedHeight: Int, aspect: Float): PlayerSize {
             val ratio = aspect.takeIf { it.isFinite() && it > 0 } ?: (16f / 9f)

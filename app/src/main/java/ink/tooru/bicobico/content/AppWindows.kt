@@ -207,9 +207,19 @@ internal class AppWindows {
     private var watching by mutableStateOf<Clip?>(null)
     private var browsing by mutableStateOf<WatchFeed?>(null)
 
-    private fun openSingle(clip: Clip) {
-        browsing = null
-        watching = clip
+    private val opener = SingleOpener()
+    private var singlePreview by mutableStateOf<VideoPreview?>(null)
+
+    private fun openSingle(scope: kotlinx.coroutines.CoroutineScope, account: Account, clip: Clip, show: () -> Unit = {}) {
+        val revision = account.revision
+        opener.open(scope,clip) { preview ->
+            if (account.revision != revision) return@open
+            viewer = account.user?.id ?: 0
+            browsing = null
+            singlePreview = preview
+            watching = clip
+            show()
+        }
     }
     private var viewer by mutableLongStateOf(0L)
     private var historyVersion by mutableIntStateOf(0)
@@ -220,6 +230,7 @@ internal class AppWindows {
         PicoTheme {
             WindowName(LocalContext.current.getString(R.string.app_name))
             val navigator = LocalSpatialNavigator.current
+            val openScope = rememberCoroutineScope()
             val activity = LocalView.current.context.hostActivity() as? LaunchActivity
                 ?: LocalContext.current.hostActivity() as? LaunchActivity
             DisposableEffect(activity) {
@@ -252,18 +263,20 @@ internal class AppWindows {
             Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
-                CommunityScope(account, navigator::openCreator) {
+                CommunityScope(account, opener.loading, navigator::openCreator) {
                     HomePage(account, historyVersion, navigation,
                         showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") },
                         browse = { feed ->
+                            opener.cancel()
+                            singlePreview = null
                             viewer = account.user?.id ?: 0
                             watching = null
                             browsing = feed
                             navigator.openWindowContainer(PLAYER_WINDOW, "active")
                         }) {
-                        viewer = account.user?.id ?: 0
-                        openSingle(it)
-                        navigator.openWindowContainer(PLAYER_WINDOW, "active")
+                        openSingle(openScope,account,it) {
+                            navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                        }
                     }
                 }
             }
@@ -274,20 +287,21 @@ internal class AppWindows {
     fun WindowContainerScope.Creator() {
         PicoTheme {
             val navigator = LocalSpatialNavigator.current
+            val openScope = rememberCoroutineScope()
             val account = shared
             val mid = bundle?.getLong(CREATOR_MID) ?: 0L
             if (mid <= 0L) {
                 LaunchedEffect(Unit) { navigator.closeWindowContainer() }
                 return@PicoTheme
             }
-            if (account != null) CommunityScope(account, { other ->
+            if (account != null) CommunityScope(account, opener.loading, { other ->
                 if (canVisitCreator(other,mid)) navigator.openCreator(other)
             }) {
                 key(mid,account.revision) {
                     CreatorPage(account,mid,back = { navigator.closeWindowContainer() }) { clip ->
-                        viewer = account.user?.id ?: 0
-                        openSingle(clip)
-                        navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                        openSingle(openScope,account,clip) {
+                            navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                        }
                     }
                 }
             }
@@ -299,6 +313,7 @@ internal class AppWindows {
         PicoTheme {
             val context = LocalContext.current
             val navigator = LocalSpatialNavigator.current
+            val openScope = rememberCoroutineScope()
             // Observe the player window itself, not individual clips or focus changes in other apps.
             val playerFocused = LocalSpatialContainerStateManager.current.isFocused.value
             LaunchedEffect(playerFocused) {
@@ -360,9 +375,10 @@ internal class AppWindows {
                 }
             } else if (clip == null) {
                 LaunchedEffect(Unit) { navigator.closeWindowContainer() }
-            } else key(clip.key,clip.explicitPart,viewer) {
-                CommunityScope(account, navigator::openCreator) {
-                    WatchPage(clip, storage, panels, options, navigation, feed, open = ::openSingle, record = { item ->
+            } else key(clip.key,clip.explicitPart,viewer,feed) {
+                CommunityScope(account, opener.loading, navigator::openCreator) {
+                    WatchPage(clip, storage, panels, options, navigation, feed, singlePreview,
+                        open = { openSingle(openScope,account,it) }, record = { item ->
                         prefs.recordViewing(item)
                         historyVersion++
                     })

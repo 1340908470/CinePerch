@@ -9,6 +9,7 @@ import ink.tooru.bicobico.platform.PlayerActivity
 import ink.tooru.bicobico.content.AppWindows
 import ink.tooru.bicobico.content.CREATOR_WINDOW
 import ink.tooru.bicobico.content.PLAYER_WINDOW
+import ink.tooru.bicobico.player.PlayerSize
 
 fun mainApp(scope: SpatialAppScope) = with(scope) {
     val windows = AppWindows()
@@ -26,11 +27,12 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         defaultSize = WindowContainerSize(width = 960.dp, height = 740.dp)) {
         with(windows) { Creator() }
     }
+    val playerSize = PlayerSize.fit(PlayerSize.DEFAULT,16f / 9f)
     WindowContainer(id = PLAYER_WINDOW, form = Form.Planar,
         targetActivity = PlayerActivity::class.java,
         resizeType = ContainerResizeType.ContentSize,
         defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
-        defaultSize = WindowContainerSize(width = 896.dp, height = 568.dp),
+        defaultSize = WindowContainerSize(width = playerSize.windowWidth.dp, height = playerSize.windowHeight.dp),
         enableMaterialBackground = false) {
         with(windows) { Player() }
     }

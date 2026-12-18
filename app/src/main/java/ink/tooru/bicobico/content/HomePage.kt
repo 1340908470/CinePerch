@@ -586,6 +586,10 @@ private fun CoverArtwork(c: Clip) {
         .background(primary.copy(alpha = 0.07f))) {
         ListImage(c.cover,Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(coverShadow))
+        if (LocalOpening.current.value == c.key) {
+            Text("加载中…",color = Color.White,fontSize = 15.sp,modifier = Modifier.align(Alignment.Center)
+                .background(Color.Black.copy(alpha = .65f),RoundedCornerShape(12.dp)).padding(12.dp,6.dp))
+        }
         if (c.localHistory) {
             Text("本机",color = Color.White,fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
