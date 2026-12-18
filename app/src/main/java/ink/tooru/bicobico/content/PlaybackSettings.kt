@@ -432,6 +432,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
             DepthMode(opts)
             SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
             StereoSliders(opts.tuningState,opts)
+            SettingHint("虚化让边缘失焦，羽化控制边缘逐渐变透明的范围。",Modifier.padding(horizontal = 4.dp))
             Group("") {
                 Setting("交换左右眼",opts.flip) { opts.flip = it }
             }
@@ -446,7 +447,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Play
                 1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
                 2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
                     if (!live) opts.timeline = TimelineOptions() }
-                3 -> { opts.tuning = StereoTuning(); opts.flip = false; opts.edgeBlur = .5f; opts.depthPerformance = true }
+                3 -> opts.resetStereo()
             }
         },contentAlignment = Alignment.Center) {
         Text("重置",color = PicoTheme.colorScheme.error,fontWeight = FontWeight.Medium,fontSize = 17.sp)
@@ -497,9 +498,12 @@ internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOpt
             else -> "居中"
         }) { edits.pop(it) }
         if (video != null) {
-            val percent = (video.edgeBlur*100).roundToInt()
-            control("边缘虚化",video.edgeBlur,0f..1f,if (percent == 0) "关闭" else "$percent%") {
+            fun percent(value: Float) = if (value == 0f) "关闭" else "${(value*100).roundToInt()}%"
+            control("边缘虚化",video.edgeBlur,0f..1f,percent(video.edgeBlur)) {
                 video.edgeBlur = (it*100).roundToInt()/100f
+            }
+            control("边缘羽化",video.edgeFeather,0f..1f,percent(video.edgeFeather)) {
+                video.edgeFeather = (it*100).roundToInt()/100f
             }
         }
         if (strength >= 175) Text("极强为实验效果，出现重影时请降低强度。",color = secondary,fontSize = 13.sp)

@@ -77,7 +77,9 @@ class DepthDeviceTest {
             assertEquals(!forceCpu,DepthRuntime.available(context))
             repeat(if (forceCpu) 5 else 320) {
                 if (it == 50) renderer.playbackRate = 2f
-                if (it == 60) renderer.configure(StereoOptions(tuning = StereoTuning(.02f,2f,1f)))
+                if (it == 30) renderer.configure(StereoOptions(edgeBlur=0f,edgeFeather=1f))
+                if (it == 60) renderer.configure(StereoOptions(tuning = StereoTuning(.02f,2f,1f),edgeBlur=1f,edgeFeather=0f))
+                if (it == 80) renderer.configure(StereoOptions(edgeBlur=1f,edgeFeather=1f))
                 if (it == 100) renderer.configure(StereoOptions(tuning = StereoTuning(0f),performance = false))
                 if (it == 220) renderer.configure(StereoOptions(performance = true))
                 frame()

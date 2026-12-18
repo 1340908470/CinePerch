@@ -134,8 +134,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var muted by mutableStateOf(false)
     var volume by mutableFloatStateOf(1f)
     private var stereoPrefs = StereoOptions()
-    internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, brightness: Float, performance: Boolean) {
-        stereoPrefs = StereoOptions(tuning,reverse,edgeBlur,brightness,stereoPrefs.scale,performance)
+    internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, edgeFeather: Float, brightness: Float, performance: Boolean) {
+        stereoPrefs = stereoPrefs.copy(tuning=tuning,reverse=reverse,edgeBlur=edgeBlur,edgeFeather=edgeFeather,
+            brightness=brightness,performance=performance)
         renderer?.configure(stereoPrefs)
     }
     val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
@@ -306,7 +307,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             return
         }
         if (stereo) {
-            stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,videoRect(aspect,w/h,fit)))
+            val rect = videoRect(aspect,w/h,fit)
+            stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
             renderer?.configure(stereoPrefs)
         }
         Log.i("BiCoBiCo","Video fit=$fit source=$aspect screen=${w/h}")
@@ -455,8 +457,10 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val converter = LocalPhysicalLengthConverter.current
-        val w = converter.dpToLength(maxWidth, LengthUnit.Meters)
-        val h = converter.dpToLength(maxHeight, LengthUnit.Meters)
+        // Only inset the centered video mesh. Keep window dimensions and touch targets unchanged.
+        val scale = if (session.stereo) .94f else 1f
+        val w = converter.dpToLength(maxWidth, LengthUnit.Meters) * scale
+        val h = converter.dpToLength(maxHeight, LengthUnit.Meters) * scale
         SpatialView(modifier = Modifier.fillMaxSize().depth(8.dp), initial = { content, _ ->
             try {
                 content.addEntity(session.attach(stream, start, w, h))

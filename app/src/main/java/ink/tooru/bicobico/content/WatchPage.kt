@@ -213,8 +213,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         session?.pauseOnInput = opts.pauseOnInput
         session?.locked = panels.locked
     }
-    LaunchedEffect(session,opts.tuning,opts.flip,opts.edgeBlur,opts.brightness,opts.depthPerformance) {
-        if (session?.stereo == true) session.stereoOptions(opts.tuning,opts.flip,opts.edgeBlur,opts.brightness,opts.depthPerformance)
+    LaunchedEffect(session,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance) {
+        if (session?.stereo == true) session.stereoOptions(opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance)
     }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
@@ -222,7 +222,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             muted = session.muted
         }
     }
-    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.holdSpeed,opts.depthPerformance,
+    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthPerformance,
         opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
@@ -622,7 +622,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
                         PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters) {
-                            if (framing.fit == PictureFit.FIT) {
+                            if (!session.stereo && framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.aspect,aspect,framing.fit)
                                 Canvas(Modifier.fillMaxSize()) {
                                     val dx = this.size.width*(1-rect.width)*.5f

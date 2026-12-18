@@ -44,8 +44,9 @@ internal data class StereoTuning(val disparity: Float = .004f, val depth: Float 
 }
 
 internal data class StereoOptions(val tuning: StereoTuning = StereoTuning(), val reverse: Boolean = false,
-                                  val edgeBlur: Float = .5f, val brightness: Float = 1f, val scale: Float = 1f,
-                                  val performance: Boolean = true)
+                                  val edgeBlur: Float = .5f, val edgeFeather: Float = .5f,
+                                  val brightness: Float = 1f, val scale: Float = 1f,
+                                  val performance: Boolean = true, val visible: VideoRect = VideoRect())
 
 /** Decoder -> external OES texture -> two depth-warped views in one PICO video texture.
  * Only a downsampled frame crosses to the CPU. No queued inference when the model is busy.
@@ -116,6 +117,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private var strengthLoc = -1
     private var softLoc = -1
     private var eyeSizeLoc = -1
+    private var visibleLoc = -1
     private var brightnessLoc = -1
     private var transferLoc = -1
     private var appliedTransfer = -1
@@ -201,6 +203,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         mixLoc = glGetUniformLocation(program,"response")
         softLoc = glGetUniformLocation(program,"softEdge")
         eyeSizeLoc = glGetUniformLocation(program,"eyeSize")
+        visibleLoc = glGetUniformLocation(program,"visibleUV")
         brightnessLoc = glGetUniformLocation(program,"brightness")
         transferLoc = glGetUniformLocation(program,"hdrTransfer")
         testLoc = glGetUniformLocation(program,"testMode")
@@ -434,7 +437,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
         glUniform1i(testLoc,1)
         glUniform2f(shapeLoc,1f,0f)
         glUniform2f(eyeSizeLoc,128f,64f)
-        glUniform1f(softLoc,.5f)
+        glUniform2f(visibleLoc,1f,1f)
+        glUniform2f(softLoc,0f,.5f)
         val pixels = direct(256*64*4)
         fun value(x: Int,y: Int,c: Int) = pixels.get((y*256+x)*4+c).toInt() and 255
         val levels = listOf(.25f,.45f,.75f).map { setting ->
@@ -464,10 +468,26 @@ internal class StereoRenderer(private val context: Context, private val output: 
         for (x in listOf(0,127,128,255)) check(value(x,32,3) < 12)
         for (x in listOf(64,192)) {
             check(value(x,0,3) < 12 && value(x,63,3) < 12)
-            check(value(x,2,3) in 75..175 && value(x,32,3) == 255)
+            check(value(x,1,3) == 0 && value(x,4,3) in 75..130 && value(x,32,3) == 255)
         }
         Log.i("BiCoBiCo","SBS alpha edge/mid/center=${value(64,0,3)}/${value(64,2,3)}/${value(64,32,3)}")
-        glUniform1f(softLoc,0f)
+        // Changing blur alone must leave the coverage of both eyes unchanged.
+        val coverage = IntArray(64) { value(64,it,3) }
+        glUniform2f(softLoc,1f,.5f)
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        pixels.rewind()
+        glReadPixels(0,0,256,64,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+        for (y in coverage.indices) check(value(64,y,3) == coverage[y] && value(192,y,3) == coverage[y])
+        // Cropping the center half must move the fade to the new visible boundaries.
+        glUniform2f(visibleLoc,.5f,1f)
+        glUniform2f(softLoc,1f,1f)
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        pixels.rewind()
+        glReadPixels(0,0,256,64,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+        for (x in listOf(32,95,160,223)) check(value(x,32,3) == 0)
+        check(value(42,32,3) in 100..155 && value(64,32,3) == 255)
+        glUniform2f(visibleLoc,1f,1f)
+        glUniform2f(softLoc,1f,0f)
         glDrawArrays(GL_TRIANGLE_STRIP,0,4)
         glReadPixels(127,0,2,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
         check(value(0,0,3) == 255 && value(1,0,3) == 255)
@@ -481,7 +501,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
         val tuning = options.tuning
         glUniform2f(shapeLoc,tuning.depth,tuning.pop)
         glUniform1f(strengthLoc,tuning.disparity * (if (options.reverse) -1f else 1f) * confidence * options.scale)
-        glUniform1f(softLoc,options.edgeBlur)
+        glUniform2f(softLoc,options.edgeBlur,options.edgeFeather)
+        glUniform2f(visibleLoc,options.visible.u,options.visible.v)
         glUniform1f(brightnessLoc,options.brightness.coerceIn(.12f,1f))
         glViewport(0,0,width,height)
         glUniform1i(previewMode,0)
@@ -523,11 +544,12 @@ internal class StereoRenderer(private val context: Context, private val output: 
             uniform highp sampler2D depthMap;
             uniform mat4 matrix;
             uniform bool preview;
-            uniform float softEdge;
+            uniform vec2 softEdge; // blur intensity, feather width
             uniform vec2 eyeSize;
             uniform bool testMode;
             uniform float strength;
             uniform vec2 shape;
+            uniform vec2 visibleUV;
             uniform bool filterPass;
             uniform highp sampler2D incoming;
             uniform vec2 response;
@@ -540,6 +562,12 @@ internal class StereoRenderer(private val context: Context, private val output: 
             $STEREO_COLOR_GLSL
             vec3 sampleVideo(vec2 q) {
                 return texture2D(video,(matrix*vec4(clamp(q,0.,1.),0.,1.)).xy).rgb;
+            }
+            // Four symmetric taps at a time, with radii specified in eye pixels.
+            vec3 ring(vec2 q, vec2 v) {
+                vec2 a=v/eyeSize;
+                vec2 b=vec2(-v.y,v.x)/eyeSize;
+                return sampleVideo(q+a)+sampleVideo(q-a)+sampleVideo(q+b)+sampleVideo(q-b);
             }
             void main() {
                 if (filterPass) {
@@ -562,8 +590,10 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 // Independent refinement at the projected positions slides the midpoint
                 // when a depth edge moves, which looks like a zoom even in a static shot.
                 float nearZ=testMode ? (p.y < .45 ? 1. : (p.y > .55 ? 0. : .5)) : depthAt(t);
-                vec2 border=min(p,1.-p);
-                float edge=min(border.x,border.y);
+                // The mesh samples only the central visibleUV fraction in crop mode.
+                vec2 border=.5*visibleUV-abs(p-.5);
+                vec2 relative=border/visibleUV;
+                float edge=min(relative.x,relative.y);
                 // Inverse sampling: a foreground feature moves right on the left eye.
                 float eye=uv.x<.5 ? -1. : 1.;
                 float shift=eye*strength*smoothstep(.01,.09,edge);
@@ -578,18 +608,28 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 vec2 q=p+vec2(z*shift,0.);
                 // Screen-space coverage is independent of depth, eye order and decoder crop.
                 float alpha=1.;
-                if (softEdge > 0.) {
-                    float band=max(1.,.156*softEdge*min(eyeSize.x,eyeSize.y));
-                    vec2 fade=smoothstep(vec2(.5),vec2(band),border*eyeSize);
+                vec2 visibleSize=eyeSize*visibleUV;
+                float side=min(visibleSize.x,visibleSize.y);
+                vec2 inset=border*eyeSize;
+                if (softEdge.y > 0.) {
+                    // Keep transparent texels on both sides of the SBS seam even with filtering.
+                    float guard=max(2.,.006*side);
+                    float band=max(1.,softEdge.y*(.05+.20*softEdge.y)*side);
+                    vec2 fade=smoothstep(vec2(guard+.5),vec2(guard+.5+band),inset);
                     alpha=fade.x*fade.y;
                 }
                 if (testMode) { gl_FragColor=vec4(q,.5+16.*(q.x-p.x),alpha); return; }
+                if (alpha==0.) { gl_FragColor=vec4(0.); return; }
                 vec3 rgb=sampleVideo(q);
-                if (alpha<1.) {
-                    vec2 d=(1.-alpha)*.018*softEdge*min(eyeSize.x,eyeSize.y)/eyeSize;
-                    vec3 blur=(sampleVideo(q+d)+sampleVideo(q-d)+
-                        sampleVideo(q+vec2(d.x,-d.y))+sampleVideo(q+vec2(-d.x,d.y)))*.25;
-                    rgb=mix(rgb,blur,1.-alpha);
+                // Independent of alpha: soften detail before the transparent transition.
+                float blur=softEdge.x*(1.-smoothstep(.012,.095,min(inset.x,inset.y)/side));
+                if (blur > .001) {
+                    float radius=blur*.012*side;
+                    vec3 filtered=rgb*.16
+                        +ring(q,vec2(.25,.07)*radius)*.105
+                        +ring(q,vec2(.29,.49)*radius)*.070
+                        +ring(q,vec2(.97,-.24)*radius)*.035;
+                    rgb=mix(rgb,filtered,smoothstep(0.,.5,blur));
                 }
                 // Dim the video only. The space behind transparent pixels retains its own brightness.
                 gl_FragColor=vec4(toStereoSdr(rgb)*brightness,alpha);

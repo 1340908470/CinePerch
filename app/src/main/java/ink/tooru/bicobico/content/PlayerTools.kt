@@ -399,14 +399,21 @@ internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
     )
     Menu(positionProvider = position,onDismissRequest = dismiss) {
-        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 336.dp).verticalScroll(rememberScrollState()).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Setting("实时转换",stereo) { if (active) change(it) }
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Text("推理模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
-                Box(Modifier.weight(1f)) { DepthMode(opts) }
+        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 362.dp).padding(8.dp)) {
+            Column(Modifier.weight(1f,fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Setting("实时转换",stereo) { if (active) change(it) }
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                    Text("推理模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
+                    Box(Modifier.weight(1f)) { DepthMode(opts) }
+                }
+                StereoSliders(opts.tuningState,opts,compact = true)
             }
-            StereoSliders(opts.tuningState,opts,compact = true)
+            val shape = RoundedCornerShape(20.dp)
+            Box(Modifier.fillMaxWidth().height(40.dp).background(primary.copy(.09f),shape)
+                .target(shape) { opts.resetStereo() },contentAlignment = Alignment.Center) {
+                Text("重置为默认值",color = primary,fontSize = 15.sp)
+            }
         }
     }
 }

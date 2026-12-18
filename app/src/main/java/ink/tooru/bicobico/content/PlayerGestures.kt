@@ -59,6 +59,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var depthPerformance by mutableStateOf(prefs.getBoolean("depthPerformance",true))
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
+    var edgeFeather by mutableFloatStateOf(prefs.getFloat("edgeFeather",if (edgeBlur == 0f) 0f else .5f))
     var danDuration by mutableIntStateOf(prefs.getInt("danDuration",7500))
     var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
@@ -103,6 +104,14 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         putBoolean(key,value.enabled).putString(key+"Mode",value.mode.name)
             .putBoolean(key+"Early",value.early).putInt(key+"Seconds",value.seconds)
 
+    fun resetStereo() {
+        tuning = StereoTuning()
+        flip = false
+        edgeBlur = .5f
+        edgeFeather = .5f
+        depthPerformance = true
+    }
+
     fun save() {
         prefs.edit().putBoolean("stereo",convert).putBoolean("pauseOnInput",pauseOnInput)
             .putBoolean("videoChapters",timeline.chapters).putString("topBar",timeline.top.name)
@@ -118,6 +127,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("brightness",brightness).putFloat("holdSpeed",holdSpeed)
             .putFloat("stereoDisparity",tuning.disparity).putFloat("stereoDepth",tuning.depth)
             .putFloat("stereoPop",tuning.pop).putBoolean("flipEyes",flip).putFloat("edgeBlur",edgeBlur)
+            .putFloat("edgeFeather",edgeFeather)
             .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
