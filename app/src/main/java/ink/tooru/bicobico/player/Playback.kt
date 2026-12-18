@@ -119,7 +119,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         stereoPrefs = StereoOptions(amount,reverse,soft,brightness,stereoPrefs.scale)
         renderer?.configure(stereoPrefs)
     }
-    val engine get() = if (stereo) { if (depthReady) "实时 3D · MiDaS" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
+    val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
 
     fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
         val url = stream.url

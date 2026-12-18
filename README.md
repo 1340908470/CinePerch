@@ -51,7 +51,7 @@
 
 点击播放栏的 **3D** 图标，或进入「播放与弹幕设置 → 3D」开启转换。提供三档立体强度、空间柔边和左右眼交换。建议先从第 1 档体验。
 
-BiCoBiCo 在设备上使用 [MiDaS](https://github.com/isl-org/MiDaS) 估计视频帧的相对深度，通过 OpenGL ES 生成左右眼画面，再交给 PICO 双目视频材质显示。转换过程无需相机，也无需把视频帧上传到推理服务。当前实现独立于 PICO 系统播放器的转换算法。
+BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的相对深度，通过 OpenGL ES 生成左右眼画面，再交给 PICO 双目视频材质显示。转换过程无需相机，也无需把视频帧上传到推理服务。当前实现独立于 PICO 系统播放器的转换算法。
 
 此功能仍在实验阶段。快速运动、切镜和物体边缘可能出现深度滞后或重影。模拟器可检查双目输出，佩戴舒适度和帧率仍需真机验证。如感到不适，请关闭实时 3D。
 
@@ -101,9 +101,9 @@ BiCoBiCo 在设备上使用 [MiDaS](https://github.com/isl-org/MiDaS) 估计视�
 
 ### 随应用使用的模型与组件
 
-- [Intel ISL MiDaS](https://github.com/isl-org/MiDaS) 的 **v2.1 Small TFLite** 模型随 APK 分发。输入预处理参考其 [Android 示例](https://github.com/isl-org/MiDaS/blob/master/mobile/android/models/src/main/assets/run_tflite.py)。仓库包含[模型文件](app/src/main/assets/midas.tflite)和 [MIT 许可证](app/src/main/assets/MiDaS-LICENSE.txt)。
+- [ZipDepth Base](https://github.com/fabiotosi92/ZipDepth) 用于实时 2D 转 3D。APK 随附 [ONNX 模型](app/src/main/assets/zipdepth.onnx)（FP32，opset 17）和 [MIT 许可证](app/src/main/assets/zipdepth-LICENSE.txt)。模型来源、校验值及输入输出格式见 [ZipDepth 说明](app/ZipDepth.md)。
 - PICO Spatial UI 提供窗口和控件，Cypress 负责原生播放。音视频分离的 DASH 流、实时 3D 和兼容播放使用 AndroidX Media3 / ExoPlayer。
-- TensorFlow Lite 执行本地深度推理，OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
+- ONNX Runtime 在设备的 CPU 上执行深度推理，OkHttp 处理网络请求和直播弹幕连接，Coil 加载图片，ZXing 生成登录二维码。
 
 ## 代码入口
 
@@ -114,3 +114,11 @@ BiCoBiCo 在设备上使用 [MiDaS](https://github.com/isl-org/MiDaS) 估计视�
 | [data/](app/src/main/java/ink/tooru/bicobico/data) | 账号、内容接口、动态分页、弹幕与进度同步 |
 | [player/](app/src/main/java/ink/tooru/bicobico/player) | 解码、画面适配、深度估计与双目渲染 |
 | [单元测试](app/src/test/java/ink/tooru/bicobico) | 数据解析、分页、播放状态与交互逻辑的回归测试 |
+
+## 开源许可与第三方权利
+
+BiCoBiCo 的原创代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）。第三方依赖、模型及其他第三方资源保留各自的许可条款。
+
+哔哩哔哩（bilibili）的商标、标识及 API 服务相关权利归哔哩哔哩或相应权利人所有。通过客户端访问的视频、音频、封面、弹幕和评论等内容，其权利归各自权利人所有。
+
+本项目的开源许可不授予访问哔哩哔哩 API 或使用上述内容的权限。使用相关服务时，请遵守[《哔哩哔哩弹幕网用户使用协议》](https://www.bilibili.com/blackboard/protocal/licence.html)及适用的平台规则。
