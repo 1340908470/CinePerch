@@ -9,11 +9,43 @@ import kotlinx.coroutines.runBlocking
 import ink.tooru.bicobico.data.Comment
 import ink.tooru.bicobico.data.commentPage
 import ink.tooru.bicobico.player.InputPause
+import ink.tooru.bicobico.player.SeekFeedback
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class InputInteractionTest {
+    @Test fun canvasPreviewTracksDragAndUndoUsesTheOriginalPosition() {
+        val feedback = SeekFeedback()
+        feedback.previewMs = 42000L
+        assertEquals(42000L,feedback.displayedMs(11000L))
+        feedback.previewMs = 0L
+        assertEquals(0L,feedback.displayedMs(12000L))
+        feedback.committed(10000L,0L)
+        val change = requireNotNull(feedback.change)
+        assertNull(feedback.undoTarget(change))
+        feedback.previewMs = null
+        assertEquals(500L,feedback.displayedMs(500L))
+        assertEquals(10000L,feedback.undoTarget(change))
+        feedback.committed(null,10000L)
+        assertNull(feedback.change)
+    }
+
+    @Test fun staleUndoAndTimeoutCannotAffectANewerSeek() {
+        val feedback = SeekFeedback()
+        feedback.committed(0L,5000L)
+        val first = requireNotNull(feedback.change)
+        feedback.committed(0L,5000L)
+        feedback.dismiss(first)
+        assertNull(feedback.undoTarget(first))
+        val latest = requireNotNull(feedback.change)
+        assertEquals(0L,feedback.undoTarget(latest))
+        feedback.dismiss(latest)
+        assertNull(feedback.undoTarget(latest))
+        feedback.committed(5000L,5000L)
+        assertNull(feedback.change)
+    }
+
     @Test fun pinchDriftBeforeHoldDoesNotStartADrag() {
         for ((x,y) in listOf(8f to 8f, -11f to 0f, 0f to 11f)) {
             val drift = VideoGesture.PENDING.move(x,y,10f)

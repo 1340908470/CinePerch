@@ -25,6 +25,7 @@ import ink.tooru.bicobico.player.TopBarMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import okhttp3.Request
 import org.json.JSONObject
 import kotlin.math.abs
@@ -121,7 +122,8 @@ internal enum class VideoGesture {
 
     fun hold() = if (this == PENDING) ACCELERATE else this
     fun move(dx: Float, dy: Float, slop: Float): VideoGesture = when {
-        this != PENDING || dx*dx + dy*dy <= slop*slop -> this
+        // Allow one slop of pinch drift on both axes before committing to a drag.
+        this != PENDING || dx*dx + dy*dy <= 2f*slop*slop -> this
         abs(dx) >= abs(dy) -> SEEK
         else -> LEVEL
     }
@@ -212,8 +214,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             feedback = "音量  ${(p.volume*100).toInt()}%"
         }
     }
-    // Listen on the video surface, including hits on the SpatialView.
-    // An accessibility click is independent of physical down/move/up recognition.
+    // Keep pointer handlers on the ancestor so hits on SpatialView reach them too.
     Box(Modifier.fillMaxSize()
         .semantics {
             contentDescription = "视频画面"
@@ -251,7 +252,10 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                     delay(460)
                     if (gesture == VideoGesture.PENDING && p.live) {
                         feedback = "直播暂不支持快进"
-                    } else if (p.playing && gesture == VideoGesture.PENDING) {
+                    } else if (gesture == VideoGesture.PENDING && (p.playing || p.playRequested)) {
+                        // A drag or release cancels this wait even during buffering.
+                        snapshotFlow { p.playing }.first { it }
+                        if (gesture != VideoGesture.PENDING || p.locked) return@launch
                         gesture = gesture.hold()
                         lastTap = -1000L
                         holding = true
@@ -264,11 +268,14 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val step = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (event.changes.any { it.id != down.id && it.pressed }) break
+                        if (event.changes.any { it.id != down.id && it.pressed }) {
+                            android.util.Log.d("BiCoBiCo","Video gesture cancelled: multiple pointers")
+                            break
+                        }
                         val delta = step.position - down.position
                         if (!step.pressed) {
                             if (gesture == VideoGesture.SEEK && target != null) {
-                                p.seek(requireNotNull(target))
+                                p.seek(requireNotNull(target),canvasOrigin = initial)
                                 android.util.Log.i("BiCoBiCo","Gesture seek committed")
                             } else if (gesture == VideoGesture.LEVEL) {
                                 android.util.Log.i("BiCoBiCo",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")

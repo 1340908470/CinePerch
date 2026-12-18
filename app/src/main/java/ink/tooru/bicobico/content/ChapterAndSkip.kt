@@ -74,7 +74,8 @@ internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
     if (player.previewMs != null) return
     val prompt = state.prompt
     val last = state.receipt
-    if (prompt == null && last == null) return
+    val change = player.seekFeedback.change
+    if (prompt == null && last == null && change == null) return
     Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopRight,
         offset = DpOffset3D(width * .475f,36.dp,0.dp),enableMaterialBackground = false) {
         var shown by remember { mutableStateOf(false) }
@@ -83,7 +84,13 @@ internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
         Row(Modifier.graphicsLayer { translationX = (1-slide)*8.dp.toPx(); alpha = slide }
             .clip(CircleShape).backgroundMaterial(enable = true,style = Material.Regular)
             .padding(start = 16.dp,end = 3.dp),verticalAlignment = Alignment.CenterVertically) {
-            if (last != null) {
+            if (change != null) {
+                Text("已跳至 ${timeLabel(change.destination/1000)}",color = primary,fontSize = 14.sp)
+                NoticeAction("撤回") {
+                    player.seekFeedback.undoTarget(change)?.let { player.seek(it) }
+                }
+                NoticeAction("×") { player.seekFeedback.dismiss(change) }
+            } else if (last != null) {
                 Text("已跳过${last.mark.title} · ${last.secondsLabel} 秒",color = primary,fontSize = 14.sp)
                 NoticeAction("撤销") { if (state.receipt == last) state.undo() }
             } else if (prompt != null) {

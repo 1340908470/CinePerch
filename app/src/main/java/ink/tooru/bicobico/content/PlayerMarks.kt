@@ -113,6 +113,10 @@ internal fun rememberPlayerMarks(player: Playback?, timeline: VideoTimeline, loc
             listOf(player.position,player.playing,player.ended,player.ready,player.error,player.previewMs,player.seekRevision)
         }.collect { state.update(timeline) }
     }
+    val change = player.seekFeedback.change
+    LaunchedEffect(player,change) {
+        if (change != null) { delay(6500); player.seekFeedback.dismiss(change) }
+    }
     LaunchedEffect(state,state.receipt) {
         if (state.receipt != null) { delay(6500); state.expire() }
     }

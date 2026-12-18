@@ -251,8 +251,9 @@ internal fun VerticalControl(level: Float,label: String,height: androidx.compose
 internal fun Timeline(p: Playback?, width: Int = 322) {
     var drag by remember(p) { mutableStateOf<Float?>(null) }
     val duration = p?.duration ?: 0L
-    val ratio = drag ?: ((p?.position ?: 0L).toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val elapsed = timeLabel((duration * ratio).toLong()/1000)
+    val displayed = if (p == null) 0L else p.seekFeedback.displayedMs(p.position)
+    val ratio = drag ?: (displayed.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val elapsed = timeLabel(displayed/1000)
     val total = timeLabel(duration/1000)
     val enabled = p != null && duration > 0 && !p.locked
     val latest by rememberUpdatedState(ratio)
@@ -260,7 +261,7 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
     Row(Modifier.width(width.dp).height(48.dp),verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         val timeWidth = if (duration >= 3600000L) 55.dp else 39.dp
-        Text(elapsed,Modifier.width(timeWidth),fontSize = 14.sp,color = if (drag != null) pink else primary,
+        Text(elapsed,Modifier.width(timeWidth),fontSize = 14.sp,color = if (p?.previewMs != null) pink else primary,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,maxLines = 1)
         // Own the physical gesture at the track boundary. The native slider supplies
         // its PICO visuals and the accessible setProgress action.

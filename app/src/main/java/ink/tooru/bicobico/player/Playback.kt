@@ -76,6 +76,24 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
     }
 }
 
+internal class CanvasSeek(val origin: Long, val destination: Long)
+
+internal class SeekFeedback {
+    var previewMs by mutableStateOf<Long?>(null)
+    var change by mutableStateOf<CanvasSeek?>(null)
+        private set
+
+    fun displayedMs(position: Long) = previewMs ?: position
+    fun committed(origin: Long?, destination: Long) {
+        change = origin?.takeIf { it != destination }?.let { CanvasSeek(it,destination) }
+    }
+    fun dismiss(expected: CanvasSeek) {
+        if (change === expected) change = null
+    }
+    fun undoTarget(expected: CanvasSeek) =
+        expected.origin.takeIf { change === expected && previewMs == null }
+}
+
 /** One session owns one video entity. Layout changes only resize the mesh. */
 internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
                         val stereo: Boolean = false, private var autoplay: Boolean = true,
@@ -107,7 +125,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var error by mutableStateOf<String?>(null)
     var duration by mutableLongStateOf(0)
     var position by mutableLongStateOf(0)
-    var previewMs by mutableStateOf<Long?>(null)
+    val seekFeedback = SeekFeedback()
+    var previewMs by seekFeedback::previewMs
     var onUserSeek: ((Long) -> Unit)? = null
     var nextSkipMs: Long? = null
     var aspect by mutableFloatStateOf(16f / 9f)
@@ -315,7 +334,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
     var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    fun seek(ms: Long, user: Boolean = true) {
+    fun seek(ms: Long, user: Boolean = true, canvasOrigin: Long? = null) {
         if (locked || live || duration <= 0) return
         val t = ms.coerceIn(0, duration)
         if (user) onUserSeek?.invoke(t)
@@ -324,6 +343,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         native?.let { seekNative(it,t) }
         exo?.seekTo(t)
         position = t
+        seekFeedback.committed(canvasOrigin,t)
         seekRevision++
     }
     fun inputFocused(field: Any) {
