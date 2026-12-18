@@ -26,8 +26,8 @@ android {
         applicationId = "ink.tooru.bicobico"
         minSdk = 35
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.2.0"
+        versionCode = 20
+        versionName = "1.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
