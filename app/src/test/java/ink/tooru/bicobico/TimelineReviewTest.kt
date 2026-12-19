@@ -12,6 +12,18 @@ class TimelineReviewTest {
     private val chapter = VideoMark(MarkSource.UP,MarkKind.CHAPTER,0,80000,"启航")
     private val options = TimelineOptions(community = SkipPolicy(enabled = true,mode = SkipMode.AUTO))
 
+    @Test fun ridgePeaksFollowStemsRegardlessOfCaptionWidth() {
+        fun stem(tick: Float, level: Int, width: Float) =
+            PlacedCaption(TimelineCaption(chapter,tick+20f,width,""),level)
+        val ridge = stemRidge(listOf(stem(80f,0,70f),stem(240f,2,90f)),20f,400)
+        assertEquals(49f,ridge[80],.01f)
+        assertEquals(119f,ridge[240],.01f)
+        assertTrue(ridge[150] < ridge[80] && ridge[150] < ridge[240])
+        assertEquals(ridge[215],ridge[265],.01f)
+        assertArrayEquals(ridge,stemRidge(listOf(stem(240f,2,180f),stem(80f,0,100f)),20f,400),.01f)
+        assertEquals(0f,ridge.last(),0f)
+    }
+
     @Test fun spatialConfirmationUsesPaintedRowsAndOnlyTheActionableAreas() {
         val tracks = VideoTimeline(listOf(intro,ad,chapter),options,100000).tracks
         val rows = tracks.map { it.targets(400f,100000) }

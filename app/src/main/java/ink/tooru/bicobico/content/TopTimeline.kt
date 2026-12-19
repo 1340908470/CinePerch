@@ -10,6 +10,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import com.pico.spatial.ui.foundation.layout.zOffset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
@@ -42,13 +45,35 @@ private val captionSize = 16.sp
 private val timeSize = 13.sp
 
 @Composable
+private fun StemBackdrop(placements: List<PlacedCaption>, inset: Dp, rail: Dp, modifier: Modifier) {
+    val image = remember(placements,inset,rail) {
+        val ridge = stemRidge(placements,inset.value,rail.value.roundToInt())
+        val height = ridge.max().roundToInt().coerceAtLeast(1)
+        val pixels = IntArray(ridge.size * height)
+        ridge.forEachIndexed { x, peak ->
+            val edge = (minOf(x,ridge.lastIndex-x) / 36f).coerceAtMost(1f)
+            val base = 51f * edge * edge * (3f - 2f * edge)
+            for (y in 0 until peak.roundToInt()) {
+                val alpha = (base * (1f - y / peak)).roundToInt()
+                pixels[(height - 1 - y) * ridge.size + x] = (alpha shl 24) or 0xFFFFFF
+            }
+        }
+        android.graphics.Bitmap.createBitmap(pixels,ridge.size,height,android.graphics.Bitmap.Config.ARGB_8888)
+            .asImageBitmap()
+    }
+    Canvas(modifier.width(rail).height(image.height.dp)) {
+        drawImage(image,dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
+    }
+}
+
+@Composable
 internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: PlayerMarks, width: Dp, locked: Boolean, showLabels: Boolean) {
     Augment(anchor = NormalizedPoint3D.TopFront,alignment = AugmentContentAlignment.BottomCenter,
         offset = DpOffset3D(0.dp,(-6).dp,0.dp),enableMaterialBackground = false) {
         val time = player.previewMs ?: player.position
         val length = player.duration.coerceAtLeast(1L)
         val rail = (width*.89f).coerceAtLeast(292.dp)
-        val bar = 12.dp
+        val bar = 6.dp
         val panel=if (showLabels) width+216.dp else rail
         val inset=(panel-rail)/2f
         fun x(t:Long) = inset + 8.dp + (rail - 16.dp) * (t.toFloat()/length).coerceIn(0f,1f)
@@ -89,18 +114,21 @@ internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: Playe
         }
         Box(Modifier.width(panel).height((34+levels*35).dp).zOffset { 48.dp.toPx() }
             .focusGroup(),contentAlignment=Alignment.BottomStart) {
-            val gap = 9.dp
+            val gap = 15.dp - bar / 2
             val track = if(light) Color(0xFFC0C1BF) else Color(0xFF555659)
             val played = if(light) Color(0xFFE0E1E0) else Color(0xFF9C9DA1)
+            if (placements.isNotEmpty()) {
+                StemBackdrop(placements,inset,rail,Modifier.offset(x=inset,y= -gap-bar))
+            }
             Box(Modifier.offset(x=inset,y= -gap).width(rail).height(bar).clip(CircleShape).background(track)) {
-                Spacer(Modifier.width(x(time)-inset+5.dp).fillMaxHeight().background(played,CircleShape))
+                Spacer(Modifier.width(x(time)-inset).fillMaxHeight().background(played))
             }
             Slider(value = (time.toFloat()/length).coerceIn(0f,1f),
                 modifier = Modifier.offset(x=inset,y= -5.5.dp).width(rail).height(19.dp),
                 sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize=16.dp,thumbSize=10.dp,
                     thumbHoverSize=11.5.dp,thumbPressedSize=12.dp,trackHeight=bar),
                 colors=SliderDefaults.sliderColors(trackColor=track,progressColor=played,
-                    progressHighColor=played,thumbColor=Color.White,thumbHighColor=Color.White),
+                    progressHighColor=played,thumbColor=Color.Transparent,thumbHighColor=Color.Transparent),
                 enabled=!locked,onValueChange={ ratio ->
                     if (!locked && player.ready && player.previewMs == null) {
                         val position = (length * ratio.toDouble()).toLong()
@@ -111,9 +139,8 @@ internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: Playe
             val accent = Color(0xFFFF398C)
             @Composable
             fun Tick(t: Long, color: Color, modifier: Modifier = Modifier) {
-                val atThumb = kotlin.math.abs((x(t)-x(time)).value)<6f
-                Spacer(modifier.offset(x=x(t)-.5.dp,y=if(atThumb) -gap-bar else -gap-1.5.dp)
-                    .width(1.dp).height(if(atThumb) 4.dp else bar-3.dp)
+                Spacer(modifier.offset(x=x(t)-.5.dp,y= -gap-1.5.dp)
+                    .width(1.dp).height(bar-3.dp)
                     .background(color,CircleShape))
             }
             stops.forEach { t -> Tick(t,primaryInk.copy(.22f)) }
@@ -127,7 +154,7 @@ internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: Playe
                 val mark=spot.item.mark
                 val anchor=spot.item.tick.dp
                 val bottom=(spot.level*35+4).dp
-                val high=bottom+31.dp
+                val high=spot.stemHeight.dp
                 val stamp=spot.item.stamp
                 val blocked=remember(spot,placements) {
                     placements.filter { it.level<spot.level && it.crosses(spot.item.tick) }

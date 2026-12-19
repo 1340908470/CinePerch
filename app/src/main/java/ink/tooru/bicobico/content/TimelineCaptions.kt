@@ -7,9 +7,27 @@ internal val VideoMark.jumpTime get() = if (skippable) end else start
 internal data class TimelineCaption(val mark: VideoMark, val tick: Float, val width: Float, val stamp: String)
 
 internal data class PlacedCaption(val item: TimelineCaption, val level: Int) {
+    val stemHeight get() = (level + 1) * 35f
     val left get() = item.tick + 7f
     val right get() = left + item.width
     fun crosses(x: Float) = x > left - 3f && x < right + 3f
+}
+
+// Use only the stems, so changing a title's width cannot stretch the peaks.
+internal fun stemRidge(placements: List<PlacedCaption>, inset: Float, width: Int): FloatArray {
+    val heights = FloatArray(width + 1)
+    for (spot in placements) {
+        val center = spot.item.tick - inset
+        val peak = spot.stemHeight + 14f
+        val radius = 64f + peak * .55f
+        val start = (center - radius).toInt().coerceAtLeast(0)
+        val end = (center + radius).toInt().coerceAtMost(width)
+        for (x in start..end) {
+            val t = (kotlin.math.abs(x - center) / radius).coerceAtMost(1f)
+            heights[x] = maxOf(heights[x],peak * (1f - t*t*(3f - 2f*t)))
+        }
+    }
+    return heights
 }
 
 private data class LabelPlan(val items: List<PlacedCaption>, val cost: Int, val top: Int)
