@@ -178,12 +178,30 @@ internal class SeekFeedback {
 
 /** One session owns one video entity. Layout changes only resize the mesh. */
 internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
-                        val stereo: Boolean = false, private var autoplay: Boolean = true,
+                        stereo: Boolean = false, private var autoplay: Boolean = true,
                         val audioMode: AudioMode = AudioMode.OFF,
                         private val routes: StreamRoutes = StreamRoutes()) {
+    var stereo by mutableStateOf(stereo)
+        private set
     private var panelAudio: PanelAudio? = null
     val playRequested get() = autoplay
-    private var renderer: StereoRenderer? = null
+    private inner class Output(val stereo: Boolean, val material: VideoMaterial) {
+        var texture: SurfaceRenderTexture? = null
+        var surface: Surface? = null
+        var renderer: StereoRenderer? = null
+
+        fun close() {
+            fun release() {
+                surface?.release()
+                texture?.close()
+            }
+            renderer?.close { handler.post { release() } } ?: release()
+            material.close()
+        }
+    }
+    private var output: Output? = null
+    private var pending: Output? = null
+    @Volatile private var renderer: StereoRenderer? = null
     var depthReady by mutableStateOf(false)
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
@@ -193,11 +211,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private var exo: ExoPlayer? = null
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
-    private var target: SurfaceRenderTexture? = null
-    private var surface: Surface? = null
     private var entity: Entity? = null
     private var mesh: MeshResource? = null
-    private var material: VideoMaterial? = null
     private var foreground = true
     private var resumeOnStart = false
     private val inputPause = InputPause()
@@ -228,8 +243,89 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         stereoPrefs = stereoPrefs.copy(tuning=tuning,reverse=reverse,edgeBlur=edgeBlur,edgeFeather=edgeFeather,
             brightness=brightness,performance=performance)
         renderer?.configure(stereoPrefs)
+        pending?.renderer?.configure(stereoPrefs)
     }
     val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
+
+    private fun videoMaterial(stereo: Boolean) = if (stereo) VideoMaterial(BlendingMode.TRANSPARENT, VideoDimensionMode.SIDE_BY_SIDE,
+            MaterialCullingMode.BACK, Color4.TRANSPARENT)
+        else VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.MONO, MaterialCullingMode.BACK)
+
+    // Keep Media3, the audio panel, timeline and its buffered samples alive across flat/3D switches.
+    fun switchOutput(stream: Stream, enabled: Boolean): Boolean {
+        if (closed || !ready || error != null || exo == null || ended) return false
+        pending?.close()
+        pending = null
+        if (enabled == stereo) return true
+        return try {
+            prepareOutput(stream,position,enabled)
+            true
+        } catch (e: Exception) {
+            Log.w("BiCoBiCo","Rebuilding video output: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun prepareOutput(stream: Stream, start: Long, enabled: Boolean) {
+        val next = Output(enabled,videoMaterial(enabled))
+        pending = next
+        val started = android.os.SystemClock.elapsedRealtime()
+        fun bind(input: Surface) {
+            if (closed || pending !== next) return
+            val previous = output
+            val player = exo
+            val obj = requireNotNull(entity)
+            if (previous != null) obj.components.set(VideoComponent(requireNotNull(mesh),next.material))
+            renderer = next.renderer
+            output = next
+            pending = null
+            stereo = enabled
+            depthReady = false
+            try {
+                if (player == null) openCompatibility(stream,start,input)
+                else {
+                    renderer?.playbackRate = player.playbackParameters.speed
+                    renderer?.paused = !player.playWhenReady
+                    player.setVideoSurface(input)
+                    if (!player.playWhenReady && !live) player.seekTo(player.currentPosition)
+                    Log.i("BiCoBiCo","Reused Media3 stereo=$enabled outputMs=${android.os.SystemClock.elapsedRealtime()-started} bufferedMs=${player.totalBufferedDuration}")
+                }
+            } finally {
+                previous?.close()
+            }
+        }
+        fun failed() {
+            if (closed || (pending !== next && output !== next)) return
+            fail("视频输出初始化失败")
+        }
+        val texture = if (enabled) {
+            val ratio = aspect.coerceIn(.3f,3f)
+            val height = minOf(1280, (1440 / ratio).toInt())
+            SurfaceRenderTexture(2 * (height * ratio).toInt(),height)
+        } else if (stream.width > 0 && stream.height > 0)
+            SurfaceRenderTexture(stream.width,stream.height) else SurfaceRenderTexture()
+        next.texture = texture
+        texture.toGlobal()
+        next.material.bindSurfaceRenderTexture(texture)
+        val surface = requireNotNull(texture.acquireSurface())
+        next.surface = surface
+        if (output == null) requireNotNull(entity).components.set(VideoComponent(requireNotNull(mesh),next.material))
+        if (enabled) {
+            next.renderer = StereoRenderer(context,surface,sessionStart = metrics.start,
+                ready = { input -> handler.post {
+                    try { bind(input) } catch (e: Exception) {
+                        Log.w("BiCoBiCo","Video output bind failed: ${e.javaClass.simpleName}")
+                        failed()
+                    }
+                } },
+                firstDepth = { handler.post { if (!closed && output === next) depthReady = true } },
+                error = { handler.post { failed() } })
+            requireNotNull(next.renderer).apply {
+                configure(stereoPrefs)
+                start()
+            }
+        } else bind(surface)
+    }
 
     fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
         metrics.begin(stream)
@@ -241,10 +337,6 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val panel = MeshResource.createVideoPanel(w, h, 0.012f)
         mesh = panel
         if (stereo) stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,VideoRect()))
-        val mat = if (stereo) VideoMaterial(BlendingMode.TRANSPARENT, VideoDimensionMode.SIDE_BY_SIDE,
-            MaterialCullingMode.BACK, Color4.TRANSPARENT)
-        else VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.MONO, MaterialCullingMode.BACK)
-        material = mat
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
         Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
         Diagnostics.record(when {
@@ -253,28 +345,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             else -> AppEvent.PLAYER_COMPAT
         })
         if (fallback) {
-            val texture = if (stereo) {
-                val ratio = aspect.coerceIn(.3f,3f)
-                val height = minOf(1280, (1440 / ratio).toInt())
-                SurfaceRenderTexture(2 * (height * ratio).toInt(),height)
-            } else if (stream.width > 0 && stream.height > 0)
-                SurfaceRenderTexture(stream.width,stream.height) else SurfaceRenderTexture()
-            target = texture
-            texture.toGlobal()
-            mat.bindSurfaceRenderTexture(texture)
-            surface = checkNotNull(texture.acquireSurface())
-            obj.components.set(VideoComponent(panel, mat))
-            if (stereo) {
-                renderer = StereoRenderer(context, requireNotNull(surface),
-                    sessionStart = metrics.start,
-                    ready = { input -> handler.post { if (!closed) openCompatibility(stream,start,input) } },
-                    firstDepth = { handler.post { if (!closed) depthReady = true } },
-                    error = { handler.post { if (!closed) fail("实时 3D 初始化失败") } }).also {
-                        it.configure(stereoPrefs)
-                        it.start()
-                    }
-            } else openCompatibility(stream, start,requireNotNull(surface))
+            prepareOutput(stream,start,stereo)
         } else {
+            val mat = videoMaterial(false)
+            output = Output(false,mat)
             val p = CypressMediaPlayer()
             native = p
             obj.components.set(VideoPlayerComponent(p, panel, mat))
@@ -361,9 +435,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 audioDecoder = decoderName
             }
         })
-        renderer?.let { stereoRenderer ->
-            stereoRenderer.playbackRate = speed
-            p.setVideoFrameMetadataListener { pts, _, format, _ ->
+        renderer?.playbackRate = speed
+        p.setVideoFrameMetadataListener { pts, _, format, _ ->
+            renderer?.let { stereoRenderer ->
                 stereoRenderer.frameTiming(pts,format.frameRate,format.width,format.height)
                 stereoRenderer.sourceTransfer = format.colorInfo?.colorTransfer
             }
@@ -437,7 +511,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         if (stereo) {
             val rect = videoRect(aspect,w/h,fit)
             stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
-            renderer?.configure(stereoPrefs)
+            (renderer ?: pending?.renderer)?.configure(stereoPrefs)
         }
         Log.i("BiCoBiCo","Video fit=$fit source=$aspect screen=${w/h}")
         obj.components[VideoPlayerComponent::class.java]?.setMesh(next)
@@ -594,16 +668,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         sampleFrames()
         metrics.finish(false)
         closed = true
-        handler.removeCallbacksAndMessages(null)
+        // Output release callbacks must still run after the session closes.
         native?.unregisterCypressMediaPlayerCallback()
         source?.close()
         panelAudio?.close()
         exo?.clearVideoSurface(); exo?.release()
         entity?.destroy()
         native?.close()
-        val release = { surface?.release(); target?.close(); Unit }
-        renderer?.close { handler.post { release() } } ?: release()
-        material?.close(); mesh?.close()
+        pending?.close()
+        output?.close()
+        mesh?.close()
     }
 }
 

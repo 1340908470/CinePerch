@@ -208,7 +208,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     var audioFailed by remember(attempt) { mutableStateOf(false) }
     val audioMode = if (audioFailed) AudioMode.OFF else opts.audioMode
     val routes = remember(input) { ink.tooru.bicobico.player.StreamRoutes() }
-    val session = remember(input, fallback, attempt, stereo, audioMode) {
+    var outputRevision by remember { mutableIntStateOf(0) }
+    val session = remember(input, fallback, attempt, outputRevision, audioMode) {
         input?.let { Playback(context.applicationContext, source.live,
             fallback || stereo || it.audio != null || audioMode != AudioMode.OFF, stereo, autoplay, audioMode, routes).also { next ->
             next.aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else previousAspect
@@ -221,8 +222,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         session?.pauseOnInput = opts.pauseOnInput
         session?.locked = panels.locked
     }
-    LaunchedEffect(session,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance) {
-        if (session?.stereo == true) session.stereoOptions(opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance)
+    LaunchedEffect(session,stereo,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance) {
+        if (session != null && stereo) session.stereoOptions(opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance)
     }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
@@ -288,7 +289,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         opts.audioMode = mode
     }
     fun switchStereo(enable: Boolean, failed: Boolean = false) {
-        preservePlayback()
+        if (failed || input == null || session?.switchOutput(input,enable) != true) {
+            preservePlayback()
+            outputRevision++
+        }
         if (!failed) opts.convert = enable
         stereo = enable
         conversionFailed = failed
