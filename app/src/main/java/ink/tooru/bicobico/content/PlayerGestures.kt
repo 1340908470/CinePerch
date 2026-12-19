@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.semantics.*
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.StereoTuning
 import ink.tooru.bicobico.player.stereoDisparity
@@ -150,6 +151,18 @@ internal enum class VideoGesture {
 internal fun seekTarget(start: Long, fraction: Float, duration: Long): Long =
     (start + fraction.coerceIn(-1f,1f).times(minOf(duration,180000L)).toLong()).coerceIn(0,duration.coerceAtLeast(0))
 
+// A hover pointer from an Augment can accompany the new press on the video.
+internal fun canvasDown(changes: List<PointerInputChange>): PointerInputChange? =
+    changes.singleOrNull { it.pressed }?.takeUnless { it.previousPressed }
+
+private suspend fun AwaitPointerEventScope.awaitCanvasDown(): PointerInputChange {
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val down = canvasDown(event.changes) ?: continue
+        if (down.type != PointerType.Mouse || event.buttons.isPrimaryPressed) return down
+    }
+}
+
 internal fun isDoubleTap(elapsedMs: Long, distance: Float, slop: Float) =
     elapsedMs in 30L..380L && distance < slop * 6
 
@@ -232,7 +245,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             feedback = "音量  ${(p.volume*100).toInt()}%"
         }
     }
-    // Keep pointer handlers on the ancestor so hits on SpatialView reach them too.
+    // Keep the recognizer above both hit targets. PICO can dispatch directly to SpatialView.
     Box(Modifier.fillMaxSize()
         .semantics {
             contentDescription = "视频画面"
@@ -257,7 +270,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             var lastTap = -1000L
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false,pass = PointerEventPass.Initial)
+                val down = awaitCanvasDown()
                 down.consume()
                 val slop = maxOf(viewConfiguration.touchSlop,10.dp.toPx())
                 android.util.Log.d("BiCoBiCo","Video press input=${down.type}")
@@ -340,6 +353,9 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             }
         },contentAlignment = Alignment.Center) {
         content()
+        // The 2D gaze target sits between the 8dp video surface and the 12dp bullet links.
+        if (!locked) Spacer(Modifier.matchParentSize().zOffset { 10.dp.toPx() }
+            .spatialHoverEffect { _ -> alpha(1f) })
         Box(Modifier.matchParentSize().zOffset { 18.dp.toPx() }
             .background(if (p.stereo) Color.Transparent else Color.Black.copy((1f-options.brightness).coerceAtLeast(0f))),
             contentAlignment = Alignment.Center) {

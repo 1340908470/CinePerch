@@ -1,5 +1,10 @@
 package ink.tooru.bicobico
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import ink.tooru.bicobico.content.canvasDown
+import ink.tooru.bicobico.content.isDoubleTap
 import ink.tooru.bicobico.content.Replies
 import ink.tooru.bicobico.content.VideoGesture
 import ink.tooru.bicobico.data.likeFields
@@ -15,6 +20,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputInteractionTest {
+    @Test fun panelHoverDoesNotHideEitherPressOfADoubleTap() {
+        fun tap(at: Long, x: Float): PointerInputChange {
+            val point = Offset(x,80f)
+            val hover = PointerInputChange(PointerId(3),at,Offset.Zero,false,at-10,Offset.Zero,false,false)
+            val down = PointerInputChange(PointerId(1),at,point,true,at-10,point,false,false)
+            val start = requireNotNull(canvasDown(listOf(hover,down)))
+            return PointerInputChange(start.id,at+70,point,false,at,start.position,true,false)
+        }
+        val first = tap(1000,120f)
+        val second = tap(1230,126f)
+        assertTrue(isDoubleTap(second.uptimeMillis-first.uptimeMillis,
+            (second.position-first.position).getDistance(),10f))
+    }
+
+    @Test fun returningFromPanelAcceptsNewPressAlongsideHoverButNotAnotherDrag() {
+        fun pointer(id: Long, pressed: Boolean, previous: Boolean) = PointerInputChange(
+            PointerId(id), 100L, Offset.Zero, pressed, 90L, Offset.Zero, previous, false)
+        val down = pointer(1,true,false)
+        val hover = pointer(2,false,false)
+        val release = pointer(2,false,true)
+        val held = pointer(2,true,true)
+        assertSame(down,canvasDown(listOf(hover,down)))
+        assertSame(down,canvasDown(listOf(down,release)))
+        assertNull(canvasDown(listOf(hover)))
+        assertNull(canvasDown(listOf(held)))
+        assertNull(canvasDown(listOf(held,down)))
+        assertNull(canvasDown(listOf(down,pointer(2,true,false))))
+    }
+
     @Test fun canvasPreviewTracksDragAndUndoUsesTheOriginalPosition() {
         val feedback = SeekFeedback()
         feedback.previewMs = 42000L
