@@ -226,14 +226,15 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
         enableMaterialBackground = false, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().clip(CircleShape).windowMaterial())
-            Box(Modifier.size(56.dp).choiceTarget(mine,CircleShape) {
+            Box(Modifier.fillMaxSize().clip(CircleShape).windowMaterial().choiceTarget(mine,CircleShape) {
                 if (mine) control.reselect()
                 else { navigation.search = null; channel = Channel.MINE }
             },contentAlignment = Alignment.Center) {
                 val user = account.user
                 if (user == null) Icon(painterResource(R.drawable.ic_person_fill),"我的",Modifier.size(28.dp),tint = primary)
-                else AsyncImage(user.face,"我的",Modifier.size(46.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                else AsyncImage(user.face,"我的",Modifier.size(46.dp).clip(CircleShape),
+                    placeholder = painterResource(R.drawable.bili_default_avatar),
+                    error = painterResource(R.drawable.bili_default_avatar),contentScale = ContentScale.Crop)
             }
             if (account.showBadge && account.unreadCount > 0)
                 Text(if (account.unreadCount>99) "99+" else account.unreadCount.toString(),

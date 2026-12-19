@@ -190,8 +190,10 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: 
 private fun SubtitleTool(state: SubtitleState) {
     DisposableEffect(state) { onDispose { state.expanded = false } }
     Box(contentAlignment = Alignment.Center) {
-        Tool(R.drawable.ic_player_subtitles,"字幕设置",selected = state.enabled || state.expanded) {
-            state.expanded = !state.expanded
+        QuickToggleTool(R.drawable.ic_player_subtitles, "字幕", state.enabled, state.expanded,
+            owner = state, open = { state.expanded = !state.expanded }) {
+            state.expanded = false
+            state.toggle(it)
         }
         if (state.expanded) SpatialPopup(
             popupPositionProvider = rememberSpatialPopupPositionProvider(
@@ -369,22 +371,29 @@ internal fun DepthMode(opts: PlaybackOptions) {
 
 @Composable
 internal fun StereoButton(active: Boolean, stereo: Boolean, opened: Boolean, open: () -> Unit, change: (Boolean) -> Unit) {
-    var pending by remember(active,stereo) { mutableStateOf(false) }
+    QuickToggleTool(R.drawable.ic_player_cube, "实时 2D 转 3D", stereo, opened, active, open = open, change = change)
+}
+
+@Composable
+private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, opened: Boolean,
+                            active: Boolean = true, owner: Any? = null, open: () -> Unit, change: (Boolean) -> Unit) {
+    var pending by remember(owner,active,checked) { mutableStateOf(false) }
+    val currentOpen by rememberUpdatedState(open)
     val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
     // Keep the PICO button's native click handling for both hand and controller input.
-    LaunchedEffect(pending) {
+    LaunchedEffect(owner,active,checked,pending) {
         if (pending) {
             delay(timeout)
             if (pending) {
                 pending = false
-                open()
+                currentOpen()
             }
         }
     }
-    Tool(R.drawable.ic_player_cube,"实时 2D 转 3D · 单击设置，双击开关",active,stereo || opened) {
+    Tool(icon,"$label · 单击设置，双击开关",active,checked || opened) {
         if (pending) {
             pending = false
-            change(!stereo)
+            change(!checked)
         } else pending = true
     }
 }

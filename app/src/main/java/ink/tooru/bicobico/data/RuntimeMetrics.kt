@@ -12,7 +12,7 @@ internal object RequestMetrics : Interceptor {
         val request = chain.request()
         val scope = when {
             request.header("Range") != null -> 2L
-            request.url.host in setOf("api.bilibili.com","api.live.bilibili.com") -> 1L
+            request.url.host in setOf("api.bilibili.com","api.live.bilibili.com","app.bilibili.com") -> 1L
             else -> 0L
         }
         try {

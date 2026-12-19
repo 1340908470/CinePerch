@@ -228,7 +228,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         opts.save()
     }
     DisposableEffect(opts) { onDispose { opts.save() } }
-    val (archive,segmentCount) = rememberBulletArchive(clip,session,start,emoteCatalog)
+    val (archive,segmentCount) = rememberBulletArchive(clip,session,start,emoteCatalog,dan)
     val bullets = archive.items
     val bulletError = archive.failed
     val progress = remember(session) { ProgressClock() }
@@ -486,8 +486,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 if (panels.settingsTab == 0 && !clip.live) SubtitleSettings(subtitles)
                 PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
                     size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
-                if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && bullets.isEmpty())))
-                    SettingHint(if (bulletError) "弹幕暂不可用" else "此视频暂无弹幕",Modifier.padding(horizontal = 4.dp))
+                if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
+                    SettingHint(if (bulletError) "弹幕暂不可用" else "当前分段暂无弹幕",Modifier.padding(horizontal = 4.dp))
             }
         }
     }

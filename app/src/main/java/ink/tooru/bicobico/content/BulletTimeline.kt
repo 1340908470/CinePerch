@@ -47,7 +47,10 @@ internal fun currentBullet(items: List<Bullet>, time: Long): Int {
 
 @Composable
 internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Long) {
-    LaunchedEffect(archive) { archive.expanded = true }
+    DisposableEffect(archive) {
+        archive.expanded = true
+        onDispose { archive.expanded = false }
+    }
     val list = archive.list
     var pressed by remember(archive) { mutableStateOf(false) }
     // Stop the ongoing scroll on contact. Only a real vertical drag latches manual mode.
@@ -91,9 +94,9 @@ internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Lo
     }
     Row(Modifier.fillMaxWidth().height(46.dp),verticalAlignment = Alignment.CenterVertically) {
         val status = when {
-            archive.failed -> "未加载完整 · ${bullets.size} 条"
+            archive.failed -> "当前分段加载失败 · ${bullets.size} 条"
             archive.loaded >= count -> "全部弹幕 · ${bullets.size} 条"
-            else -> "已加载 ${bullets.size} 条 · ${archive.loaded}/$count"
+            else -> "已加载 ${bullets.size} 条 · ${archive.loaded}/$count 段"
         }
         Text(status,Modifier.weight(1f),color = secondary,fontSize = 15.sp)
         if (archive.failed) RefreshButton("重试加载弹幕",onClick = archive::retryMissing)
@@ -102,7 +105,8 @@ internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Lo
     if (bullets.isEmpty()) {
         Notice(when {
             archive.failed -> "弹幕加载失败"
-            archive.loaded < count -> "正在加载弹幕…"
+            !archive.ready -> "正在加载弹幕…"
+            archive.loaded < count -> "当前分段暂无弹幕"
             else -> "此视频暂无弹幕"
         })
         return

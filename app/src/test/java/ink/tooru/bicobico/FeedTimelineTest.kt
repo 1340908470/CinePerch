@@ -12,14 +12,6 @@ class FeedTimelineTest {
         assertEquals(2L,bulletSegmentCount(360001))
         assertEquals(13L,bulletSegmentCount(4506000))
         assertEquals(2L,bulletSegment(360000))
-        assertEquals(listOf(2L),pendingSegments(3,2,false,emptySet()))
-    }
-
-    @Test fun selectedSegmentFirstThenFillTheGapsOnce() {
-        assertEquals(listOf(4L),pendingSegments(4,6,false,setOf(2L)))
-        assertEquals(listOf(4L,1L,3L,6L),pendingSegments(4,6,true,setOf(2L,5L)))
-        assertEquals(listOf(1L,3L),pendingSegments(2,3,true,setOf(2L)))
-        assertTrue(pendingSegments(2,2,true,setOf(1L,2L)).isEmpty())
     }
 
     @Test fun rowsSurvivePrependingAndIdenticalMessagesRemainSeparate() {

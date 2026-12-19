@@ -1,13 +1,11 @@
 package ink.tooru.bicobico.data
 
 import android.text.Html
-import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -186,34 +184,4 @@ object Bili {
             .optJSONArray("room").objects().mapNotNull(::historicalChat)
     }
 
-    suspend fun bullets(cid: Long, segment: Long) = withContext(Dispatchers.IO) {
-        val url = "$API/x/v2/dm/web/seg.so?type=1&oid=$cid&segment_index=$segment"
-        client.newCall(request(url)).execute().use { response ->
-            if (!response.isSuccessful) throw ServiceError("弹幕请求失败 · HTTP ${response.code}")
-            val bytes = response.body?.bytes() ?: throw IOException()
-            if (bytes.firstOrNull() == '{'.code.toByte()) throw ServiceError("弹幕暂时不可用")
-            decodeSegment(bytes)
-        }
-    }
-
-    suspend fun xmlBullets(cid: Long) = withContext(Dispatchers.IO) {
-        client.newCall(request("$API/x/v1/dm/list.so?oid=$cid")).execute().use { response ->
-            if (!response.isSuccessful) throw IOException()
-            val parser = Xml.newPullParser()
-            val raw = response.body?.bytes() ?: throw IOException()
-            val input = if (response.header("Content-Encoding") == "deflate")
-                java.util.zip.InflaterInputStream(raw.inputStream(),java.util.zip.Inflater(true)) else raw.inputStream()
-            parser.setInput(input, "UTF-8")
-            val result = mutableListOf<Bullet>()
-            while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-                if (parser.eventType == XmlPullParser.START_TAG && parser.name == "d") {
-                    val sec = parser.getAttributeValue(null, "p")?.substringBefore(',')?.toDoubleOrNull()
-                    val text = parser.nextText()
-                    if (sec != null && text.isNotBlank()) result += Bullet((sec * 1000).toLong(), text)
-                }
-                parser.next()
-            }
-            result.sortedBy { it.ms }
-        }
-    }
 }

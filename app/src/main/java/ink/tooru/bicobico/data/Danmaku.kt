@@ -78,14 +78,6 @@ internal const val BULLET_SEGMENT_MS = 360000L
 internal fun bulletSegment(ms: Long) = ms.coerceAtLeast(0L) / BULLET_SEGMENT_MS + 1
 internal fun bulletSegmentCount(durationMs: Long) = bulletSegment(durationMs.coerceAtLeast(1L) - 1)
 
-internal fun pendingSegments(current: Long, count: Long, full: Boolean, loaded: Set<Long>): List<Long> {
-    val first = current.coerceIn(1L,count)
-    return buildList {
-        if (first !in loaded) add(first)
-        if (full) for (i in 1L..count) if (i != first && i !in loaded) add(i)
-    }
-}
-
 // Preserve real, identical messages from different people. Stable keys also keep the
 // reader's viewport in place when an earlier segment is inserted above the current one.
 internal fun mergeBullets(existing: List<Bullet>, segment: Long, items: List<Bullet>): List<Bullet> {
