@@ -81,10 +81,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                 else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
                 if (!live && layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
                 val playing = p?.playing == true
-                Box(if (stacked) Modifier.background(primary.copy(alpha = .10f),CircleShape) else Modifier) {
-                    Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
-                }
+                Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                    when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
                 if (!live && layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
                 if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
             }
