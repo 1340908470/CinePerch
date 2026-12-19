@@ -40,7 +40,7 @@ internal enum class AppEvent(val description: String) {
 internal const val HISTORY_MS = 72L * 60 * 60 * 1000
 private const val HOUR = 3600000L
 
-// Persist only fixed categories and numeric measurements. No free-form strings from callers.
+// Metrics are numeric. Media details have a separate validated schema.
 internal enum class Metric(val columns: String) {
     QUALITY("requested,fromQuality,fromCodec,toQuality,toCodec,reason,status,vipActive"),
     TRACK("sessionStartMs,audio,routeIndex,reading,status"),
@@ -52,10 +52,11 @@ internal enum class Metric(val columns: String) {
     val count = columns.split(',').size
 }
 
-internal data class DiagnosticRow(val time: Long, val type: String, val values: List<Long> = emptyList()) {
+internal data class DiagnosticRow(val time: Long, val type: String, val values: List<Long> = emptyList(),
+                                  val media: MediaDetail? = null) {
     val event get() = AppEvent.entries.find { it.name == type }
     val timestamp get() = Instant.ofEpochMilli(time).toString()
-    fun encode() = (listOf(time,type) + values).joinToString(" ")
+    fun encode() = media?.let { "$time MEDIA ${it.csv()}" } ?: (listOf(time,type) + values).joinToString(" ")
     companion object {
         fun parse(line: String, legacy: Boolean = false): DiagnosticRow? {
             if (line.length > 1024) return null
@@ -67,6 +68,8 @@ internal data class DiagnosticRow(val time: Long, val type: String, val values: 
             val type = parts[1]
             if (parts.size == 2 && AppEvent.entries.any { it.name == type }) return DiagnosticRow(time,type)
             if (legacy) return null
+            if (type == "MEDIA" && parts.size == 3)
+                return DiagnosticRow(time,type,media = MediaDetail.parse(parts[2]) ?: return null)
             val metric = Metric.entries.find { it.name == type } ?: return null
             val size = parts.size-2
             if (size != metric.count && !(metric == Metric.PLAY && size == 12 || metric == Metric.PROBE && size in listOf(30,55))) return null
@@ -127,6 +130,10 @@ internal object Diagnostics {
     }
 
     fun record(event: AppEvent) = write(DiagnosticRow(System.currentTimeMillis(),event.name))
+    fun media(detail: MediaDetail) {
+        val safe = MediaDetail.parse(detail.csv()) ?: return
+        write(DiagnosticRow(System.currentTimeMillis(),"MEDIA",media = safe))
+    }
     fun measure(metric: Metric, vararg values: Long) {
         if (values.size == metric.count) write(DiagnosticRow(System.currentTimeMillis(),metric.name,values.toList()))
     }

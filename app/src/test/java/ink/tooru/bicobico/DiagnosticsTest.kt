@@ -56,12 +56,15 @@ class DiagnosticsTest {
 
     @Test fun archiveFiltersMalformedValuesAndIncludesActionableChecks() {
         val now = 1735689601000L
-        File(directory.root,"diag-1.log").writeText(
+        File(directory.root,"diag-${now/3600000}.log").writeText(
             "$now HTTP 1 429 125\n$now HTTP 2 200 token=secret\n$now PLAY secret\n" +
             "$now START\n$now START https://example.com\n$now DEPTH 1 2 3\n" +
             "$now QUALITY 127 120 12 120 13 6 4001 1\n" +
             "$now PLAY 1735689601000 2 0 80 1920 1080 300 2 410 3 4001 100\n" +
             "$now DEPTH 1735689601000 3 320 320 60 300 5 10 14 20 2\n")
+        val failure = MediaDetail(now,"failure",12,"hev1.2.4.L183.B0",host = "upos.example.bilivideo.com")
+            .failed(java.io.IOException("https://example.com?token=secret",IndexOutOfBoundsException("length=3; index=4")),"parse")
+        EventJournal(directory.root).append(DiagnosticRow(now,"MEDIA",media = failure))
         val report = DiagnosticReport(now, emptyList(),EventJournal(directory.root).recent(now))
         val buffer = ByteArrayOutputStream()
         report.write(buffer)
@@ -72,7 +75,12 @@ class DiagnosticsTest {
                 files[entry.name] = zip.readBytes().decodeToString()
             }
         }
-        assertEquals(10,files.size)
+        assertEquals(11,files.size)
+        assertTrue(files.getValue("media.csv").contains(failure.csv()))
+        assertTrue(files.getValue("media.csv").contains("IOException>IndexOutOfBoundsException,length=3;_index=4"))
+        assertFalse(failure.copy(host = "192.168.1.1",codecString = "https://secret",decoder = "token=secret")
+            .csv().let { it.contains("secret") || it.contains("192.168") })
+        assertNull(DiagnosticRow.parse("$now MEDIA ${failure.csv().substringBeforeLast(',')},token=secret"))
         assertTrue(files.getValue("quality.csv").contains("127,120,12,120,13,6,4001,1"))
         assertTrue(files.getValue("01-summary.txt").contains("4K HEVC → 4K AV1 · 解码失败"))
         assertTrue(files.values.none { it.contains("secret") || it.contains("https:") })
@@ -81,6 +89,23 @@ class DiagnosticsTest {
         assertTrue(files.getValue("play.csv").contains("4001"))
         assertTrue(files.getValue("01-summary.txt").contains("P95 14 ms"))
         assertTrue(files.getValue("03-events.txt").contains("应用启动"))
+    }
+
+    @Test fun mediaDetailsKeepStreamMetadataAndRejectUntrustedText() {
+        val data = JSONObject("""{"dash":{"video":[{"id":127,"baseUrl":"https://cdn/video","codecid":12,
+            "codecs":"hev1.2.4.L183.B0","frame_rate":"60000/1001","bandwidth":32000000}],
+            "audio":[{"baseUrl":"https://cdn/audio"}]}}""")
+        val stream = dashChoices(data,127).single()
+        assertEquals(59.94f,stream.fps,0.001f)
+        assertEquals(32000000,stream.bitrate)
+        assertEquals("hev1.2.4.L183.B0",stream.codecString)
+        assertEquals(QualityReason.IO,playbackFailure(2000))
+        val detail = MediaDetail(42,"format",stream.codecId,stream.codecString,stream.bitrate,stream.fps,
+            10,"c2.qti.hevc.decoder",0,1,"upos-sz-mirrorcos.bilivideo.com",206)
+        assertEquals(detail.csv(),MediaDetail.parse(detail.csv())?.csv())
+        val error = detail.failed(java.io.IOException("token=secret\nhttps://private"),"read")
+        assertEquals("",error.message)
+        assertNull(MediaDetail.parse(error.csv().replace("206","206,secret")))
     }
 
     @Test fun deviceSamplingIsRateLimitedAndSurvivesRelaunch() {

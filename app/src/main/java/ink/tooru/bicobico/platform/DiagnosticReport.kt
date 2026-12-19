@@ -3,6 +3,7 @@ package ink.tooru.bicobico.platform
 import ink.tooru.bicobico.data.AppEvent
 import ink.tooru.bicobico.data.DiagnosticRow
 import ink.tooru.bicobico.data.Metric
+import ink.tooru.bicobico.data.MediaDetail
 import ink.tooru.bicobico.data.QualityReason
 import ink.tooru.bicobico.data.qualityLabel
 import org.json.JSONArray
@@ -67,6 +68,14 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
             val code = if (v[6] == 0L) "" else " · ${v[6]}"
             add(CheckResult("最近画质异常","$from${codec(v[2])}$target · $cause$code"))
         }
+        rows.lastOrNull { it.media?.event == "failure" }?.media?.let { failure ->
+            val selected = rows.lastOrNull { it.media?.session == failure.session && it.media.event == "selected" }?.media
+            val codec = when (selected?.codec) { 7 -> "AVC"; 12 -> "HEVC"; 13 -> "AV1"; else -> "" }
+            val quality = sessions.find { it.values[0] == failure.session }?.values?.get(3)
+            val details = listOf(quality?.let { qualityLabel(it.toInt()) }.orEmpty(),codec,failure.stage,
+                failure.httpStatus.takeIf { it > 0 }?.let { "HTTP $it" }.orEmpty(),failure.chain,failure.message.replace('_',' '))
+            add(CheckResult("最近播放失败",details.filter { it.isNotEmpty() }.joinToString(" · ")))
+        }
         rows.lastOrNull { it.type == Metric.TRACK.name }?.values?.let {
             val track = if (it[1] == 1L) "音频" else "视频"
             val route = if (it[2] == 0L) "主线" else "备用 ${it[2]}"
@@ -109,7 +118,7 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 appendLine("\n【事件计数】")
                 counts.forEach { (name,n) -> appendLine("${AppEvent.valueOf(name).description}  $n") }
                 appendLine("\n【明细说明】")
-                appendLine("同一 sessionStartMs 代表同一次播放尝试，按时间取最后一行。-1 表示不可用。")
+                appendLine("同一 sessionStartMs 代表同一次播放尝试，PLAY 按时间取最后一行。-1 表示不可用。")
                 appendLine("PLAY：引擎 0 原生 / 1 Media3 / 2 实时 3D。阶段 0 准备 / 1 就绪 / 2 关闭 / 3 失败。首帧从会话创建至首次渲染。掉帧占渲染与丢弃帧总数的比例。缓冲占播放与就绪后等待时长的比例，含跳转，排除暂停。-1 表示无样本。")
                 appendLine("readyMs 为准备到就绪耗时。缓冲含拖动后的重新缓冲，非掉帧数。错误码 0 表示无具体代码。")
                 appendLine("DEPTH：0 CPU / 1 NPU 均衡 / 2 NPU 爆发 / 3 NPU 持续高性能。每组最多 300 次，耗时从读帧至深度上传，不含显示。")
@@ -117,6 +126,9 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 appendLine("DEVICE：启动时及有运行记录期间每隔至少 5 分钟采样，联网验证 1 通过 / 0 未通过。无操作期间可能没有样本。")
                 appendLine("QUALITY 记录画质切换及请求异常。画质或编码为 0 表示无对应分轨，status 为接口或播放器错误码，vipActive 为 1 有效 / 0 无效 / -1 未知。")
                 appendLine(QualityReason.entries.joinToString(" / ") { "${it.id} ${it.label}" })
+                appendLine("MEDIA：按 sessionStartMs 对照 PLAY，保留全部事件。selected 选源，format 实际输入，decoder 视频解码器，request 分轨请求，failure 播放失败。")
+                appendLine("codec 7 AVC / 12 HEVC / 13 AV1，0 未知。bitrate 单位 bit/s，fps 帧/秒，bitDepth 为亮度位深。空值或 -1 表示未采集。")
+                appendLine("request 的音视频和线路编号同 TRACK，连续相同成功请求合并。仅保留已知 CDN 域名、异常类型链及安全消息片段。io 表示未定位具体阶段。")
                 appendLine("TRACK：实际播放分轨异常。audio 0 视频 / 1 音频，routeIndex 0 主线 / 1 起备用，reading 0 打开 / 1 读取。可按 sessionStartMs 关联 PLAY，单条异常可能已由重试恢复。")
                 appendLine("DASH：dashState 0 未登录跳过 / 1 已检测 / 2 无样片 / 3 登录失效 / 4 播放信息失败 / 5 无可测轨。编码 7 AVC / 12 HEVC / 13 AV1。-7 不支持的线路、-8 登录状态变化、-9 超出时限。")
                 appendLine("PROBE：手动实测。状态列 -1 无样本、-2 DNS 失败、-3 TLS 失败、-4 超时、-5 连接失败、-6 响应异常。接口业务码单独记录。直连对照仅忽略 HTTP 代理，不绕过 VPN。公共 DNS 为阿里 A / AAAA 对照，重合数不同可能由调度导致。分协议 HTTPS 忽略 HTTP 代理。下载为图片或视频请求的有效吞吐，含连接开销。视频主备成功码 206，空闲和下载时延为同一目标的 TCP 443 中位数。jitterTenthsMs 为相邻回包延迟差的平均绝对值，单位 0.1 ms。")
@@ -130,6 +142,10 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
             }
             entry("03-events.txt") {
                 events.forEach { appendLine("${it.timestamp}  ${it.type}  ${it.event?.description}") }
+            }
+            entry("media.csv") {
+                appendLine("utc,${MediaDetail.HEADER}")
+                rows.forEach { row -> row.media?.let { appendLine("${row.timestamp},${it.csv()}") } }
             }
             for (metric in Metric.entries) entry("${metric.name.lowercase()}.csv") {
                 appendLine("utc,${metric.columns}")

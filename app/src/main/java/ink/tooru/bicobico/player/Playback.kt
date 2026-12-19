@@ -14,6 +14,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Format
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import ink.tooru.bicobico.data.MediaDetail
+import ink.tooru.bicobico.data.playbackFailure
+import ink.tooru.bicobico.data.QualityReason
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -73,6 +79,9 @@ internal fun mediaFailure(error: IOException): Long {
 private class TrackSource(private val http: HttpDataSource, private val alternatives: List<String>,
                           private val session: Long, private val audio: Boolean) : DataSource by http {
     private var preferred = 0
+    private var lastOpen: MediaDetail? = null
+    private fun requestDetail(index: Int, host: String?, status: Int) =
+        MediaDetail(session,"request",audio = if (audio) 1 else 0,route = index,host = host,httpStatus = status)
     private fun record(index: Int, error: IOException, reading: Boolean) {
         if (Thread.currentThread().isInterrupted) return
         Diagnostics.record(AppEvent.SOURCE_ERROR)
@@ -82,6 +91,7 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
         http.read(buffer,offset,length)
     } catch (e: IOException) {
+        Diagnostics.media(requestDetail(preferred,http.uri?.host,http.responseCode).failed(e,"read"))
         record(preferred,e,true)
         preferred = (preferred + 1) % (alternatives.size + 1)
         throw e
@@ -94,9 +104,15 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
                 val request = dataSpec.withUri(locations[index])
                 val size = http.open(if (request.position == 0L && request.length < 0)
                     request.withAdditionalHeaders(mapOf("Range" to "bytes=0-")) else request)
+                val detail = requestDetail(index,http.uri?.host ?: locations[index].host,http.responseCode)
+                if (detail != lastOpen) Diagnostics.media(detail)
+                lastOpen = detail
                 preferred = index
                 return size
             } catch (e: IOException) {
+                lastOpen = null
+                val status = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: http.responseCode
+                Diagnostics.media(requestDetail(index,http.uri?.host ?: locations[index].host,status).failed(e,"open"))
                 http.close()
                 record(index,e,false)
                 Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
@@ -180,6 +196,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
 
     fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
         metrics.begin(stream)
+        Diagnostics.media(MediaDetail(metrics.start,"selected",stream.codecId,stream.codecString,
+            stream.bitrate,stream.fps,host = Uri.parse(stream.url).host))
         val url = stream.url
         val obj = Entity()
         entity = obj
@@ -282,6 +300,23 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         }
         val p = builder.setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         exo = p
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format,
+                                                   decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                val codec = when (format.sampleMimeType) {
+                    "video/avc" -> 7
+                    "video/hevc" -> 12
+                    "video/av01" -> 13
+                    else -> 0
+                }
+                Diagnostics.media(MediaDetail(metrics.start,"format",codec,format.codecs,format.bitrate,
+                    format.frameRate,format.colorInfo?.lumaBitdepth ?: -1))
+            }
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                                                   initializedTimestampMs: Long, initializationDurationMs: Long) {
+                Diagnostics.media(MediaDetail(metrics.start,"decoder",decoder = decoderName))
+            }
+        })
         renderer?.let { stereoRenderer ->
             stereoRenderer.playbackRate = speed
             p.setVideoFrameMetadataListener { pts, _, format, _ ->
@@ -326,7 +361,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             }
             override fun onPlayerError(error: PlaybackException) {
                 errorCause = error.cause
-                fail("兼容播放失败 · ${error.errorCode}",error.errorCode)
+                fail("兼容播放失败 · ${error.errorCode}",error.errorCode,error)
             }
         })
         val audio = stream.audio
@@ -390,7 +425,24 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
 
-    fun fail(message: String,code: Int = 0) {
+    fun fail(message: String,code: Int = 0, cause: Throwable? = null) {
+        val http = generateSequence(cause) { it.cause }.take(12)
+            .filterIsInstance<HttpDataSource.HttpDataSourceException>().firstOrNull()
+        val stage = when {
+            http?.type == HttpDataSource.HttpDataSourceException.TYPE_OPEN -> "open"
+            http?.type == HttpDataSource.HttpDataSourceException.TYPE_READ -> "read"
+            code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "decoderInit"
+            else -> when (playbackFailure(code,cause)) {
+                QualityReason.PARSE -> "parse"
+                QualityReason.DECODE -> "decode"
+                QualityReason.TIMEOUT -> "timeout"
+                QualityReason.IO, QualityReason.NETWORK -> "io"
+                else -> if (ready) "playback" else "startup"
+            }
+        }
+        val failure = MediaDetail(metrics.start,"failure",stage = stage,host = http?.dataSpec?.uri?.host,
+            httpStatus = (http as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: -1)
+        Diagnostics.media(if (cause == null) failure else failure.failed(cause,stage))
         sampleFrames()
         metrics.finish(true,code)
         Diagnostics.record(AppEvent.PLAYER_ERROR)
@@ -526,7 +578,7 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         SpatialView(modifier = Modifier.fillMaxSize().depth(8.dp), initial = { content, _ ->
             try {
                 content.addEntity(session.attach(stream, start, w, h))
-            } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}") }
+            } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}",cause = e) }
         })
         LaunchedEffect(w,h,session.aspect,fit) { session.resize(w,h,fit) }
     }
