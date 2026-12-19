@@ -31,6 +31,30 @@ class TimelineSettingsTest {
         } as SharedPreferences
     }
 
+    @Test fun danmakuDefaultsApplyOnlyToUnsetPreferences() {
+        val prefs = preferences()
+        val opts = PlaybackOptions(prefs)
+        assertTrue(opts.spatialDan)
+        assertEquals(.6f,opts.alpha.floatValue,0f)
+        assertEquals(21f,opts.font.floatValue,0f)
+        assertEquals(6,opts.lines.intValue)
+        opts.alpha.floatValue = .85f
+        opts.font.floatValue = 23f
+        opts.lines.intValue = 4
+        opts.dan.value = false
+        opts.save()
+        val restored = PlaybackOptions(prefs)
+        assertTrue(restored.spatialDan)
+        assertEquals(.85f,restored.alpha.floatValue,0f)
+        assertEquals(23f,restored.font.floatValue,0f)
+        assertEquals(4,restored.lines.intValue)
+        assertFalse(restored.convert)
+        assertFalse(restored.dan.value)
+        restored.spatialDan = false
+        restored.save()
+        assertFalse(PlaybackOptions(prefs).spatialDan)
+    }
+
     @Test fun automaticTopBarIsDefaultAndReplacesControlsWithoutOverwritingOtherChoices() {
         val prefs = preferences()
         assertEquals(TopBarMode.AUTO,PlaybackOptions(prefs).timeline.top)

@@ -31,9 +31,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import com.pico.spatial.ui.foundation.layout.zOffset
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
+import com.pico.spatial.core.platform.SpatialBuild
 import com.pico.spatial.ui.foundation.hover.tween as hoverTween
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -457,8 +465,50 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
 }
 
 @Composable
+private fun BulletTimeLabel(text: String, millis: Long, links: BulletLinks?, font: Float,
+                            opacity: Float, jump: () -> Unit) {
+    val label = "弹幕跳转到 $text"
+    val group = remember { SpatialHoverEffectGroup.obtain() }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val spatial = remember { SpatialBuild.isSpatialPlatform() }
+    val hit = if (links == null) Modifier.clickable(onClick = jump) else {
+        val id = remember(links,millis) { Any() }
+        DisposableEffect(links,id) {
+            onDispose { links.labels.remove(id) }
+        }
+        // Keep the press on the canvas even when the label moves during a tap.
+        Modifier.onGloballyPositioned { coordinates ->
+            if (links.labels[id]?.first !== coordinates) links.labels[id] = coordinates to millis
+        }.semantics {
+            role = Role.Button
+            onClick { jump(); true }
+        }
+    }
+    Box {
+        val highlight = if (spatial && !hovered)
+            Modifier.spatialHoverEffectGroup(group.behavior(SpatialHoverEffectGroup.Behavior.Responder))
+                .spatialHoverEffect { hover -> alpha(if (hover.isActive) 1f else 0f) }
+        else Modifier.graphicsLayer { alpha = if (hovered) 1f else 0f }
+        Spacer(Modifier.matchParentSize().then(highlight)
+            .background(Color.White.copy(alpha = .32f),RoundedCornerShape(8.dp)))
+        Text(text,modifier = Modifier.semantics { contentDescription = label }
+            .spatialHoverEffectGroup(group.behavior(SpatialHoverEffectGroup.Behavior.Trigger))
+            .spatialHoverEffect { _ -> alpha(1f) }
+            .hoverable(source).then(hit),
+            color = Color(0xFF80CCFF).copy(alpha = opacity),fontSize = font.sp,
+            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+    }
+}
+
+private data class PlacedBullet(
+    val bullet: Bullet, val lane: Int, val overlay: String, val items: List<OverlayItem>, val linked: Boolean
+)
+
+@Composable
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
-                         opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean) {
+                         opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean,spatial: Boolean,
+                         links: BulletLinks?) {
     val liveBatch = remember(chat) {
         chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence,item.emotes) }
     }
@@ -502,16 +552,19 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().zOffset { 12.dp.toPx() }.clipToBounds()) {
+    if (first < 0) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = constraints.maxWidth.toFloat()
         val lineHeight = px * 1.42f
         val lanes = lines.coerceIn(1,(constraints.maxHeight*.65f/lineHeight).toInt().coerceAtLeast(1))
-        if (first < 0) return@BoxWithConstraints
         val previous = arrayOfNulls<Bullet>(lanes)
         val laneWidths = FloatArray(lanes)
-        for (i in first until minOf(data.size,first+200)) {
-            val b = data[i]
-            if (b.ms > clock) break
+        val planes = Array(if (spatial) bulletDepthsDp.size else 1) { mutableListOf<PlacedBullet>() }
+        // Keep loop exits outside keyed composition groups on the spatial Compose runtime.
+        val limit = minOf(data.size,first+200)
+        var i = first
+        while (i < limit && data[i].ms <= clock) {
+            val b = data[i++]
             val overlay = b.text.take(OVERLAY_LENGTH)
             key(b,revision) {
                 val duration = if (player.live || !player.ready) 0L else player.duration
@@ -529,39 +582,64 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                 if (lane >= 0) {
                     previous[lane] = b
                     laneWidths[lane] = measured
-                    val modifier = Modifier.wrapContentWidth(Alignment.Start,unbounded = true)
-                        .graphicsLayer {
-                            translationX = width - (width + size.width) * ((frame - b.ms) / travel.toFloat())
-                            translationY = lane * lineHeight + 6f
-                        }.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
+                    val linked = items.any { it.time != null }
+                    planes[bulletPlane(b.rowKey,spatial,linked)].add(PlacedBullet(b,lane,overlay,items,linked))
+                }
+            }
+        }
+
+        // Clip each depth independently. A shared clipping layer can flatten nested spatial offsets.
+        val bandHeight = with(density) { (lanes * lineHeight + 6f + px * .3f).toDp() }
+        for ((index,entries) in planes.withIndex()) {
+            if (entries.isNotEmpty()) key(index) {
+                Box(Modifier.fillMaxWidth().height(bandHeight)
+                    .zOffset { bulletDepthsDp[index].dp.toPx() }.clipToBounds()) {
+                    for ((b,lane,overlay,items,linked) in entries) key(b,revision) {
+                        val base = Modifier.wrapContentWidth(Alignment.Start,unbounded = true)
+                        // Place links at their actual layout coordinates so the spatial hit box follows the text.
+                        // Plain messages only move their drawing layer and never create a full-screen target.
+                        val motion = if (linked) base.layout { measurable, constraints ->
+                            val child = measurable.measure(constraints)
+                            layout(child.width,child.height) {
+                                val x = width - (width + child.width) * ((frame - b.ms) / travel.toFloat())
+                                child.placeWithLayer(x.roundToInt(),(lane * lineHeight + 6f).roundToInt())
+                            }
+                        } else base.graphicsLayer {
+                                translationX = width - (width + size.width) * ((frame - b.ms) / travel.toFloat())
+                                translationY = lane * lineHeight + 6f
+                            }
+                        val modifier = motion.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
                             .padding(horizontal = 5.dp)
-                    if (items.isEmpty()) {
-                        Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                            modifier = modifier)
-                    } else {
-                        Row(modifier,verticalAlignment = Alignment.CenterVertically) {
-                            @Composable fun segment(text: String, time: VideoTime? = null) {
-                                if (text.isEmpty()) return
-                                val target = if (time == null) Modifier else Modifier
-                                    .semantics { contentDescription = "弹幕跳转到 $text" }
-                                    .target { if (time.millis <= player.duration) player.seek(time.millis) }
-                                Text(text,modifier = target, color = (if (time == null) Color.White else Color(0xFF80CCFF)).copy(alpha = opacity),
-                                    fontSize = font.sp,fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+                        if (items.isEmpty()) {
+                            Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                                modifier = modifier)
+                        } else {
+                            Row(modifier,verticalAlignment = Alignment.CenterVertically) {
+                                @Composable fun segment(text: String, time: VideoTime? = null) {
+                                    if (text.isEmpty()) return
+                                    if (time == null) {
+                                        Text(text,color = Color.White.copy(alpha = opacity),fontSize = font.sp,
+                                            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+                                    } else BulletTimeLabel(text,time.millis,links,font,opacity) {
+                                        if (!player.locked && time.millis <= player.duration)
+                                            player.seek(time.millis,canvasOrigin = player.position)
+                                    }
+                                }
+                                var start = 0
+                                items.forEach { item ->
+                                    segment(overlay.substring(start,item.range.first))
+                                    val label = overlay.substring(item.range)
+                                    if (item.image == null) segment(label,item.time)
+                                    else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
+                                        alpha = opacity,error = {
+                                            Text(label,color = Color.White.copy(alpha = opacity),fontSize = (font*.44f).sp,
+                                                maxLines = 2,lineHeight = (font*.55f).sp)
+                                        })
+                                    start = item.range.last + 1
+                                }
+                                segment(overlay.substring(start))
                             }
-                            var start = 0
-                            items.forEach { item ->
-                                segment(overlay.substring(start,item.range.first))
-                                val label = overlay.substring(item.range)
-                                if (item.image == null) segment(label,item.time)
-                                else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
-                                    alpha = opacity,error = {
-                                        Text(label,color = Color.White.copy(alpha = opacity),fontSize = (font*.44f).sp,
-                                            maxLines = 2,lineHeight = (font*.55f).sp)
-                                    })
-                                start = item.range.last + 1
-                            }
-                            segment(overlay.substring(start))
                         }
                     }
                 }

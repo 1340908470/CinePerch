@@ -11,6 +11,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.semantics.*
 import com.pico.spatial.ui.design.Text
@@ -33,6 +35,14 @@ import okhttp3.Request
 import org.json.JSONObject
 import kotlin.math.abs
 
+internal object DanmakuDefaults {
+    const val SPATIAL = true
+    const val OPACITY = .6f
+    const val FONT = 21f
+    const val LINES = 6
+    const val DURATION = 7500
+}
+
 internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
     var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",false))
         private set
@@ -46,9 +56,9 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var pauseOnInput by mutableStateOf(prefs.getBoolean("pauseOnInput",true))
     var normalSpeed by mutableFloatStateOf(prefs.getFloat("normalSpeed",1f))
     val dan = mutableStateOf(prefs.getBoolean("dan",true))
-    val alpha = mutableFloatStateOf(prefs.getFloat("alpha",.85f))
-    val font = mutableFloatStateOf(prefs.getFloat("size",23f))
-    val lines = mutableIntStateOf(prefs.getInt("rows",4))
+    val alpha = mutableFloatStateOf(prefs.getFloat("alpha",DanmakuDefaults.OPACITY))
+    val font = mutableFloatStateOf(prefs.getFloat("size",DanmakuDefaults.FONT))
+    val lines = mutableIntStateOf(prefs.getInt("rows",DanmakuDefaults.LINES))
     val volume = mutableFloatStateOf(prefs.getFloat("volume",1f))
     val muted = mutableStateOf(prefs.getBoolean("muted",false))
     var brightness by mutableFloatStateOf(prefs.getFloat("brightness",1f))
@@ -61,7 +71,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
     var edgeFeather by mutableFloatStateOf(prefs.getFloat("edgeFeather",if (edgeBlur == 0f) 0f else .5f))
-    var danDuration by mutableIntStateOf(prefs.getInt("danDuration",7500))
+    var spatialDan by mutableStateOf(prefs.getBoolean("spatialDan",DanmakuDefaults.SPATIAL))
+    var danDuration by mutableIntStateOf(prefs.getInt("danDuration",DanmakuDefaults.DURATION))
     var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
     val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
@@ -131,7 +142,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("edgeFeather",edgeFeather)
             .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
-            .putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
+            .putBoolean("spatialDan",spatialDan).putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
     }
 }
 
@@ -153,13 +164,17 @@ internal fun seekTarget(start: Long, fraction: Float, duration: Long): Long =
 
 // A hover pointer from an Augment can accompany the new press on the video.
 internal fun canvasDown(changes: List<PointerInputChange>): PointerInputChange? =
-    changes.singleOrNull { it.pressed }?.takeUnless { it.previousPressed }
+    changes.singleOrNull { it.pressed }?.takeUnless { it.previousPressed || it.isConsumed }
+
+internal fun hoverOnly(changes: List<PointerInputChange>) =
+    changes.none { it.pressed || it.previousPressed }
 
 private suspend fun AwaitPointerEventScope.awaitCanvasDown(): PointerInputChange {
     while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
+        // Respect child controls that already consumed this press.
+        val event = awaitPointerEvent(PointerEventPass.Main)
         val down = canvasDown(event.changes) ?: continue
-        if (down.type != PointerType.Mouse || event.buttons.isPrimaryPressed) return down
+        if (down.type != PointerType.Mouse || !event.buttons.isSecondaryPressed) return down
     }
 }
 
@@ -205,9 +220,38 @@ private class Shots(private val info: JSONObject) {
     }
 }
 
+internal class BulletLinks {
+    var canvas: LayoutCoordinates? = null
+    val labels = mutableMapOf<Any, Pair<LayoutCoordinates, Long>>()
+
+    fun hit(point: androidx.compose.ui.geometry.Offset, padding: Float): Long? {
+        val root = canvas?.takeIf { it.isAttached } ?: return null
+        var closest = Float.POSITIVE_INFINITY
+        var result: Long? = null
+        for ((label, millis) in labels.values) {
+            if (!label.isAttached) continue
+            val rect = root.localBoundingBoxOf(label, clipBounds = false)
+            if (rect.right <= 0 || rect.left >= root.size.width || rect.isEmpty) continue
+            val distance = bulletHitDistance(rect, point, padding)
+            if (distance < closest) {
+                closest = distance
+                result = millis
+            }
+        }
+        return result
+    }
+}
+
+internal fun bulletHitDistance(rect: androidx.compose.ui.geometry.Rect, point: androidx.compose.ui.geometry.Offset,
+                               padding: Float): Float {
+    val dx = maxOf(rect.left - point.x, point.x - rect.right, 0f)
+    val dy = maxOf(rect.top - point.y, point.y - rect.bottom, 0f)
+    return if (dx <= padding && dy <= padding) dx * dx + dy * dy else Float.POSITIVE_INFINITY
+}
+
 @Composable
 internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
-                              chapters: List<VideoMark>,content: @Composable () -> Unit) {
+                              chapters: List<VideoMark>,bullets: @Composable (BulletLinks?) -> Unit,content: @Composable () -> Unit) {
     val account = LocalAccount.current
     var feedback by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Long?>(null) }
@@ -245,8 +289,10 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             feedback = "音量  ${(p.volume*100).toInt()}%"
         }
     }
+    val links = remember(p) { BulletLinks() }
     // Keep the recognizer above both hit targets. PICO can dispatch directly to SpatialView.
     Box(Modifier.fillMaxSize()
+        .onGloballyPositioned { links.canvas = it }
         .semantics {
             contentDescription = "视频画面"
             role = Role.Button
@@ -271,6 +317,8 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
             awaitEachGesture {
                 val down = awaitCanvasDown()
+                // Capture before the label scrolls away. A drag or hold still takes precedence.
+                val link = links.hit(down.position, 6.dp.toPx())
                 down.consume()
                 val slop = maxOf(viewConfiguration.touchSlop,10.dp.toPx())
                 android.util.Log.d("BiCoBiCo","Video press input=${down.type}")
@@ -298,7 +346,8 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val step = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (hoverOnly(event.changes)) continue
+                        val step = event.changes.firstOrNull { it.id == down.id && (it.pressed || it.previousPressed) } ?: break
                         if (event.changes.any { it.id != down.id && it.pressed }) {
                             android.util.Log.d("BiCoBiCo","Video gesture cancelled: multiple pointers")
                             break
@@ -311,7 +360,11 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             } else if (gesture == VideoGesture.LEVEL) {
                                 android.util.Log.i("BiCoBiCo",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")
                             } else if (gesture == VideoGesture.PENDING && step.uptimeMillis - down.uptimeMillis < 460) {
-                                if (isDoubleTap(step.uptimeMillis-lastTap,
+                                if (link != null && link <= p.duration && delta.getDistance() <= slop) {
+                                    lastTap = -1000L
+                                    android.util.Log.i("BiCoBiCo","Bullet time seek")
+                                    p.seek(link,canvasOrigin = initial)
+                                } else if (isDoubleTap(step.uptimeMillis-lastTap,
                                         (step.position-lastPoint).getDistance(),slop)) {
                                     feedback = if (p.playing) "暂停" else "播放"
                                     p.toggle()
@@ -353,9 +406,10 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             }
         },contentAlignment = Alignment.Center) {
         content()
-        // The 2D gaze target sits between the 8dp video surface and the 12dp bullet links.
+        // Keep the canvas gaze target behind all bullet planes.
         if (!locked) Spacer(Modifier.matchParentSize().zOffset { 10.dp.toPx() }
             .spatialHoverEffect { _ -> alpha(1f) })
+        bullets(links)
         Box(Modifier.matchParentSize().zOffset { 18.dp.toPx() }
             .background(if (p.stereo) Color.Transparent else Color.Black.copy((1f-options.brightness).coerceAtLeast(0f))),
             contentAlignment = Alignment.Center) {

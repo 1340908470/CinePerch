@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import ink.tooru.bicobico.content.canvasDown
+import ink.tooru.bicobico.content.hoverOnly
 import ink.tooru.bicobico.content.isDoubleTap
 import ink.tooru.bicobico.content.Replies
 import ink.tooru.bicobico.content.VideoGesture
@@ -47,6 +48,11 @@ class InputInteractionTest {
         assertNull(canvasDown(listOf(held)))
         assertNull(canvasDown(listOf(held,down)))
         assertNull(canvasDown(listOf(down,pointer(2,true,false))))
+        assertTrue(hoverOnly(listOf(hover)))
+        assertFalse(hoverOnly(listOf(hover,release)))
+        assertFalse(hoverOnly(listOf(hover,held)))
+        down.consume() // The time link accepted this press before the canvas.
+        assertNull(canvasDown(listOf(hover,down)))
     }
 
     @Test fun canvasPreviewTracksDragAndUndoUsesTheOriginalPosition() {

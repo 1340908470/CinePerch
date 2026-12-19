@@ -2,6 +2,15 @@ package ink.tooru.bicobico.content
 
 import ink.tooru.bicobico.data.Bullet
 
+// Keep a message on one plane for its entire lifetime, even on a single visible row.
+internal val bulletDepthsDp = listOf(12,36,60)
+internal fun bulletPlane(rowKey: Long, spatial: Boolean, linked: Boolean = false): Int = when {
+    !spatial -> 0
+    // Gaze is depth-tested even when the canvas can resolve a tap behind another plane.
+    linked -> bulletDepthsDp.lastIndex
+    else -> ((rowKey and 0xffffffffL) % bulletDepthsDp.size).toInt()
+}
+
 // Relative motion is linear. The narrowest gap occurs at entry or when the leader exits.
 private fun laneFits(width: Float, gap: Float, travel: Int, previousWidth: Float,
                       nextWidth: Float, headStart: Long): Boolean {

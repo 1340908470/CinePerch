@@ -336,10 +336,42 @@ internal fun CommunitySettings(opts: PlaybackOptions) {
 }
 
 @Composable
+internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
+    val alpha by opts.alpha
+    val font by opts.font
+    val lines by opts.lines
+    val controls: @Composable ColumnScope.() -> Unit = {
+        Setting("显示弹幕",opts.dan.value) { opts.dan.value = it }
+        Separator()
+        Setting("空间弹幕",opts.spatialDan) { opts.spatialDan = it }
+        Separator()
+        StepSetting("不透明度",(alpha*100).roundToInt(),15..100,5,"${(alpha*100).roundToInt()}%") { opts.alpha.floatValue = it/100f }
+        Separator()
+        StepSetting("字号",font.roundToInt(),14..34,1,"${font.roundToInt()} sp") { opts.font.floatValue = it.toFloat() }
+        Separator()
+        StepSetting("显示区域",lines,1..10,1,"$lines 行") { opts.lines.intValue = it }
+        Separator()
+        StepSetting("滚动时长",opts.danDuration,4000..14000,500,"${opts.danDuration/1000f} 秒") { opts.danDuration = it }
+    }
+    if (popup) Column(Modifier.fillMaxWidth(),content = controls) else Group("",controls)
+    SettingsReset {
+        opts.dan.value = true
+        opts.alpha.floatValue = DanmakuDefaults.OPACITY
+        opts.font.floatValue = DanmakuDefaults.FONT
+        opts.lines.intValue = DanmakuDefaults.LINES
+        opts.danDuration = DanmakuDefaults.DURATION
+        opts.spatialDan = DanmakuDefaults.SPATIAL
+    }
+}
+
+@Composable
 internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
-    active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
-    toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
-    lines: Int,setLines: (Int) -> Unit,feed: WatchFeed?,openCommunitySettings: () -> Unit) {
+    active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit,
+    feed: WatchFeed?,openCommunitySettings: () -> Unit) {
+    if (category == 1) {
+        DanmakuSettings(opts)
+        return
+    }
     when (category) {
         0 -> {
             Group("画面与声音") {
@@ -387,17 +419,6 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 }
             }
         }
-        1 -> Group("") {
-            Setting("显示弹幕",dan,change = toggleDan)
-            Separator()
-            StepSetting("不透明度",(alpha*100).roundToInt(),15..100,5,"${(alpha*100).roundToInt()}%") { setAlpha(it/100f) }
-            Separator()
-            StepSetting("字号",font.roundToInt(),14..34,1,"${font.roundToInt()} sp") { setFont(it.toFloat()) }
-            Separator()
-            StepSetting("显示区域",lines,1..10,1,"$lines 行",setLines)
-            Separator()
-            StepSetting("滚动时长",opts.danDuration,4000..14000,500,"${opts.danDuration/1000f} 秒") { opts.danDuration = it }
-        }
         2 -> {
             Group("") {
                 Setting("锁定播放控制",panels.locked) { panels.locked = it }
@@ -439,16 +460,20 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
             if (stereo && p?.depthReady == false) SettingHint("正在计算深度…",Modifier.padding(horizontal = 4.dp))
         }
     }
+    SettingsReset {
+        when (category) {
+            0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
+            2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
+                if (!live) opts.timeline = TimelineOptions() }
+            3 -> opts.resetStereo()
+        }
+    }
+}
+
+@Composable
+private fun SettingsReset(reset: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(48.dp).background(Color.White.copy(.23f),RoundedCornerShape(24.dp))
-        .target(RoundedCornerShape(24.dp)) {
-            when (category) {
-                0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
-                1 -> { toggleDan(true); setAlpha(.85f); setFont(23f); setLines(4); opts.danDuration = 7500 }
-                2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
-                    if (!live) opts.timeline = TimelineOptions() }
-                3 -> opts.resetStereo()
-            }
-        },contentAlignment = Alignment.Center) {
+        .target(RoundedCornerShape(24.dp),reset),contentAlignment = Alignment.Center) {
         Text("重置",color = PicoTheme.colorScheme.error,fontWeight = FontWeight.Medium,fontSize = 17.sp)
     }
 }

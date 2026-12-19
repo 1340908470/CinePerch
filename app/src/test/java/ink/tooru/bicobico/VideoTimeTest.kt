@@ -5,6 +5,26 @@ import org.junit.Test
 import ink.tooru.bicobico.data.Bullet
 
 class VideoTimeTest {
+    @Test fun movingTimeLinkUsesThePressPositionAndPrefersExactHits() {
+        val point = androidx.compose.ui.geometry.Offset(80f,30f)
+        val label = androidx.compose.ui.geometry.Rect(40f,20f,82f,42f)
+        assertEquals(0f,bulletHitDistance(label,point,6f),0f)
+        assertEquals(9f,bulletHitDistance(label.translate(-5f,0f),point,6f),0f)
+        assertTrue(bulletHitDistance(label.translate(-20f,0f),point,6f).isInfinite())
+        assertTrue(bulletHitDistance(label.translate(0f,18f),point,6f).isInfinite())
+    }
+
+    @Test fun spatialPlanesAreStableAcrossSegmentsAndIncludeLocallyPostedBullets() {
+        assertEquals(listOf(12,36,60),bulletDepthsDp)
+        val keys = listOf(0L,1L,2L,3L,4L,5L)
+        assertEquals(listOf(0,1,2,0,1,2),keys.map { bulletPlane(it,true) })
+        assertEquals(keys.map { bulletPlane(it,true) },keys.map { bulletPlane((5L shl 32) + it,true) })
+        assertEquals(setOf(0,1,2),(-3L..-1L).map { bulletPlane(it,true) }.toSet())
+        assertTrue(keys.all { bulletPlane(it,false) == 0 })
+        assertTrue(keys.all { bulletPlane(it,false,linked = true) == 0 })
+        assertTrue(keys.all { bulletDepthsDp[bulletPlane(it,true,linked = true)] == bulletDepthsDp.max() })
+    }
+
     @Test fun updateMembershipOnlyOnEntryOrFullExit() {
         val data = listOf(100L,100L,110L,500L).map { Bullet(it,"test") }
         assertEquals(110L,nextBulletChange(data,0,100,50))

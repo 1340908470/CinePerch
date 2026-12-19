@@ -185,6 +185,21 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: 
 }
 
 @Composable
+internal fun DanmakuTool(opts: PlaybackOptions) {
+    var expanded by remember(opts) { mutableStateOf(false) }
+    Box(contentAlignment = Alignment.Center) {
+        QuickToggleTool(R.drawable.ic_danmaku, "弹幕", opts.dan.value,
+            owner = opts, open = { expanded = !expanded }) {
+            expanded = false
+            opts.dan.value = it
+        }
+        if (expanded) PlayerSettingsPopup(312.dp, { expanded = false }) {
+            DanmakuSettings(opts,popup = true)
+        }
+    }
+}
+
+@Composable
 private fun SubtitleTool(state: SubtitleState) {
     DisposableEffect(state) { onDispose { state.expanded = false } }
     Box(contentAlignment = Alignment.Center) {
@@ -193,16 +208,24 @@ private fun SubtitleTool(state: SubtitleState) {
             state.expanded = false
             state.toggle(it)
         }
-        if (state.expanded) SpatialPopup(
-            popupPositionProvider = rememberSpatialPopupPositionProvider(
-                horizontalPlacement = HorizontalPlacement.center(offset = (-6).dp),
-                verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
-            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
-            onDismissRequest = { state.expanded = false }) {
-            Column(Modifier.width(264.dp).heightIn(max = 352.dp)
-                .verticalScroll(rememberScrollState()).padding(14.dp)) {
-                CompositionLocalProvider(LocalPlayerBar provides true) { SubtitleSettings(state) }
-            }
+        if (state.expanded) PlayerSettingsPopup(264.dp, { state.expanded = false }) {
+            SubtitleSettings(state)
+        }
+    }
+}
+
+@Composable
+private fun PlayerSettingsPopup(width: Dp, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    SpatialPopup(
+        popupPositionProvider = rememberSpatialPopupPositionProvider(
+            horizontalPlacement = HorizontalPlacement.center(offset = (-6).dp),
+            verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
+        defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
+        onDismissRequest = dismiss) {
+        Column(Modifier.width(width).heightIn(max = 352.dp)
+            .verticalScroll(rememberScrollState()).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CompositionLocalProvider(LocalPlayerBar provides true) { content() }
         }
     }
 }
@@ -374,7 +397,7 @@ internal fun StereoButton(active: Boolean, stereo: Boolean, opened: Boolean, ope
 }
 
 @Composable
-private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, opened: Boolean,
+private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, highlightOpen: Boolean = false,
                             active: Boolean = true, owner: Any? = null, open: () -> Unit, change: (Boolean) -> Unit) {
     var pending by remember(owner,active,checked) { mutableStateOf(false) }
     val currentOpen by rememberUpdatedState(open)
@@ -389,7 +412,7 @@ private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, opened: 
             }
         }
     }
-    Tool(icon,"$label · 单击设置，双击开关",active,checked || opened) {
+    Tool(icon,"$label · 单击设置，双击开关",active,checked || highlightOpen) {
         if (pending) {
             pending = false
             change(!checked)

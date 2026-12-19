@@ -75,10 +75,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     var attempt by remember { mutableIntStateOf(0) }
     var streamError by remember { mutableStateOf<String?>(null) }
     var start by remember { mutableLongStateOf(0L) }
-    var dan by opts.dan
-    var alpha by opts.alpha
-    var size by opts.font
-    var rows by opts.lines
+    val dan by opts.dan
+    val alpha by opts.alpha
+    val size by opts.font
+    val rows by opts.lines
     val emoteCatalog = remember {
         context.resources.openRawResource(R.raw.bili_emotes).bufferedReader().useLines(::readBulletEmotes)
     }
@@ -230,7 +230,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthPerformance,
-        opts.danDuration,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
+        opts.danDuration,opts.spatialDan,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
     }
@@ -463,13 +463,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             if (!portrait && stereoOpen) stereoPopup()
         }
     }
-    val danTool: @Composable () -> Unit = {
-        Tool(R.drawable.ic_danmaku,
-            if (dan) "关闭弹幕" else "开启弹幕", selected = dan) {
-            dan = !dan
-            prefs.edit().putBoolean("dan", dan).apply()
-        }
-    }
+    val danTool: @Composable () -> Unit = { DanmakuTool(opts) }
     val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
     fun setSettings(open: Boolean) {
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
@@ -520,8 +514,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     }
                     if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                     if (category == 0 && !clip.live) SubtitleSettings(subtitles)
-                    PlaybackSettings(panels,category,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
-                        size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
+                    PlaybackSettings(panels,category,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,
+                        feed,openCommunitySettings = { communityOpen = true })
                     if (category == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
                         SettingHint(if (bulletError) "弹幕暂不可用" else "当前分段暂无弹幕",Modifier.padding(horizontal = 4.dp))
                 }
@@ -659,7 +653,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val windowFocused = spatial.isFocused.value
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect)) {
-                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters) {
+                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,bullets = { links ->
+                            if (dan && showOverlay)
+                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links)
+                        }) {
                             if (!session.stereo && framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.aspect,aspect,framing.fit)
                                 Canvas(Modifier.fillMaxSize()) {
@@ -677,8 +674,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             }
                             VideoPanel(session,input,start,framing.fit,windowFocused)
                         }
-                        // Only time links intercept input above the video gesture surface.
-                        if (dan && showOverlay) BulletLayer(session, bullets, chat, alpha, size, rows,opts.danDuration,windowFocused)
                         if (showOverlay) subtitles.timeline?.let {
                             SubtitleLayer(session,it,Modifier.align(Alignment.BottomCenter).zOffset { 14.dp.toPx() })
                         }
