@@ -336,11 +336,10 @@ internal fun CommunitySettings(opts: PlaybackOptions) {
 }
 
 @Composable
-internal fun PlaybackSettings(panels: PlayerPanels,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
+internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit, dan: Boolean,
     toggleDan: (Boolean) -> Unit,alpha: Float,setAlpha: (Float) -> Unit,font: Float,setFont: (Float) -> Unit,
     lines: Int,setLines: (Int) -> Unit,feed: WatchFeed?,openCommunitySettings: () -> Unit) {
-    val category = panels.settingsTab
     when (category) {
         0 -> {
             Group("画面与声音") {

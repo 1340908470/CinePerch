@@ -134,31 +134,36 @@ internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: Play
                           hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
                           feedSettings: (@Composable () -> Unit)?, danmaku: @Composable () -> Unit) = with(state) {
     PlayerSideWindow(SubwindowPlacement.Right,tilt,sideHeight) {
+        val parent = thread
+        val tab = panels.rightTab(live,hasPlaylist,feedSettings != null)
+        val tabs = rightPanelTabs(live,hasPlaylist,feedSettings != null)
+        val motion = rememberPanelMotion(tabs,tab) { panels.right = it }
+        val swipe = if (parent == null) Modifier.panelSwipe(tabs,tab) { panels.right = it } else Modifier
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                val parent = thread
-                val tab = panels.rightTab(live,hasPlaylist,feedSettings != null)
-                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(48.dp).then(swipe).then(if (parent == null) Modifier.tabIndicator(motion) else Modifier), verticalAlignment = Alignment.CenterVertically) {
                     if (parent != null) {
                         BackButton { thread = null }
                         Text("共 ${parent.count} 条回复",color = primary,fontSize = 17.sp)
                     } else {
                         val number = total?.toLong() ?: count
-                        if (hasPlaylist) PlayerTab("播放列表",tab == 0,Modifier.weight(1.18f)) { panels.right = 0 }
-                        if (feedSettings != null) PlayerTab(FEED_TITLE,tab == 3,Modifier.weight(.92f)) { panels.right = 3 }
-                        PlayerTab(if (live) "直播弹幕" else "弹幕",tab == 1,
+                        if (0 in tabs) PlayerTab("播放列表",tab == 0,motion,tabs.indexOf(0),Modifier.weight(1.18f)) { panels.right = 0 }
+                        if (3 in tabs) PlayerTab(FEED_TITLE,tab == 3,motion,tabs.indexOf(3),Modifier.weight(.92f)) { panels.right = 3 }
+                        PlayerTab(if (live) "直播弹幕" else "弹幕",tab == 1,motion,tabs.indexOf(1),
                             Modifier.weight(if (hasPlaylist) .75f else 1.18f)) { if (!live) panels.right = 1 }
                         if (!live) PlayerTab("评论"+(number?.let { " "+countLabel(it) } ?: ""),
-                            tab == 2,Modifier.weight(if (feedSettings != null) 1.4f else 1.18f)) { panels.right = 2 }
+                            tab == 2,motion,tabs.indexOf(2),Modifier.weight(if (feedSettings != null) 1.4f else 1.18f)) { panels.right = 2 }
                     }
                 }
                 Rule()
-                when {
-                    tab == 0 -> queue()
-                    tab == 1 -> danmaku()
-                    tab == 3 && feedSettings != null -> feedSettings()
-                    parent != null -> key(parent.id) { ReplyList(clip.aid,state.repliesFor(parent),parent,player = player,clip = clip) }
-                    else -> ReplyList(clip.aid,state,null,player = player,clip = clip,sortChanged = { panels.newest = it })
+                PanelPager(tabs,motion,enabled = parent == null) { page ->
+                    when {
+                        page == 0 -> queue()
+                        page == 1 -> danmaku()
+                        page == 3 && feedSettings != null -> feedSettings()
+                        parent != null -> key(parent.id) { ReplyList(clip.aid,state.repliesFor(parent),parent,player = player,clip = clip) }
+                        else -> ReplyList(clip.aid,state,null,player = player,clip = clip,sortChanged = { panels.newest = it })
+                    }
                 }
             }
         }
@@ -166,12 +171,12 @@ internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: Play
 }
 
 @Composable
-internal fun PlayerTab(label: String, selected: Boolean, modifier: Modifier, select: () -> Unit) {
+internal fun PlayerTab(label: String, selected: Boolean, motion: PanelMotion, index: Int, modifier: Modifier, select: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val focused by interactions.collectIsFocusedAsState()
     val emphasized = hovered || focused
-    Box(modifier.height(48.dp).semantics { this.selected = selected }
+    Box(modifier.tabCenter(motion,index).height(48.dp).semantics { this.selected = selected }
         .spatialHoverEffect { context ->
             animation(hoverTween(durationMillis = if (context.isActive) 140 else 100)) {
                 scale(if (context.isActive) 1.08f else 1f)
@@ -181,10 +186,9 @@ internal fun PlayerTab(label: String, selected: Boolean, modifier: Modifier, sel
         .padding(horizontal = 4.dp),contentAlignment = Alignment.Center) {
         Text(label,fontSize = if (focused && !hovered) 18.sp else 17.sp,
             fontWeight = when { emphasized -> FontWeight.ExtraBold; selected -> FontWeight.Bold; else -> FontWeight.Medium },
-            color = when { selected -> pink; emphasized -> primary; else -> secondary },
+            color = androidx.compose.ui.graphics.lerp(if (emphasized) primary else secondary,pink,
+                (1f - kotlin.math.abs(motion.position - index)).coerceIn(0f,1f)),
             maxLines = 1,overflow = TextOverflow.Ellipsis)
-        if (selected) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
-            .size(26.dp,4.dp).background(pink,RoundedCornerShape(50)))
     }
 }
 

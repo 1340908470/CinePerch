@@ -4,8 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,23 +27,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal const val INFO_TAB = 4
-private val tabs = listOf("播放","弹幕","其他设置","3D","播放信息")
+internal val settingsTabs = listOf("播放","弹幕","其他设置","3D","播放信息")
 
 @Composable
-internal fun SettingsTabs(panels: PlayerPanels, modifier: Modifier) {
+internal fun SettingsTabs(panels: PlayerPanels, motion: PanelMotion, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         val width = maxWidth
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        val scroll = rememberScrollState()
+        val center = motion.centers[panels.settingsTab]
+        LaunchedEffect(center,scroll.viewportSize,scroll.maxValue) {
+            if (center != null && scroll.viewportSize > 0) {
+                val target = (center.toInt() - scroll.viewportSize / 2).coerceIn(0,scroll.maxValue)
+                scroll.animateScrollTo(target,androidx.compose.animation.core.tween(220))
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).tabIndicator(motion),
             horizontalArrangement = Arrangement.SpaceEvenly,verticalAlignment = Alignment.CenterVertically) {
-            tabs.forEachIndexed { i,label ->
+            settingsTabs.forEachIndexed { i,label ->
                 val selected = panels.settingsTab == i
-                val reveal = remember { BringIntoViewRequester() }
                 val long = label.length > 2
                 val minWidth = maxOf(if (long) 94.dp else 56.dp,width * (if (long) .275f else .15f))
-                PlayerTab(label,selected,Modifier.widthIn(min = minWidth).bringIntoViewRequester(reveal)) {
+                PlayerTab(label,selected,motion,i,Modifier.widthIn(min = minWidth)) {
                     if (!panels.locked) panels.settingsTab = i
                 }
-                LaunchedEffect(selected,width) { if (selected) reveal.bringIntoView() }
             }
         }
     }

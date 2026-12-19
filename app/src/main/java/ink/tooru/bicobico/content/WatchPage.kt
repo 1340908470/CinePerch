@@ -477,7 +477,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val subtitles = rememberSubtitles(detail?.clip,cachedSubtitles,settingsVisible && panels.settingsTab == 0,prefs)
     val settingsContent: @Composable () -> Unit = {
         var communityOpen by remember(panels.settingsTab,clip.live,panels.locked,settingsVisible) { mutableStateOf(false) }
-        val settingsScroll = key(panels.settingsTab) { rememberScrollState() }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             if (communityOpen) {
                 Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -493,34 +492,39 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 }
                 return@Column
             }
+            val categories = settingsTabs.indices.toList()
+            val motion = rememberPanelMotion(categories,panels.settingsTab) { panels.settingsTab = it }
             Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
-                SettingsTabs(panels,Modifier.weight(1f))
+                SettingsTabs(panels,motion,Modifier.weight(1f))
             }
-            if (panels.settingsTab == INFO_TAB) {
-                PlaybackInfoPanel(clip,playingTitle,quality,input,session,Modifier.weight(1f))
-                return@Column
-            }
-            Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (panels.settingsTab == 0 && !clip.live && !multiLine && !controls.showTimeline) Timeline(session, width = 296)
-                if (panels.settingsTab == 0 && !clip.live && !controls.showSkips) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
-                        Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
+            PanelPager(categories,motion,
+                enabled = !panels.locked) { category ->
+                if (category == INFO_TAB) {
+                    PlaybackInfoPanel(clip,playingTitle,quality,input,session,Modifier.weight(1f))
+                    return@PanelPager
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (category == 0 && !clip.live && !multiLine && !controls.showTimeline) Timeline(session, width = 296)
+                    if (category == 0 && !clip.live && !controls.showSkips) {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Tool(R.drawable.ic_skip_back_10,"后退 10 秒",active) { session?.seek(session.position - 10000) }
+                            Tool(R.drawable.ic_skip_forward_10,"前进 10 秒",active) { session?.seek(session.position + 10000) }
+                        }
                     }
+                    if (category == 0 && !controls.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
+                        stereoTool()
+                        VolumeTool(session,active)
+                        danTool()
+                    }
+                    if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
+                    if (category == 0 && !clip.live) SubtitleSettings(subtitles)
+                    PlaybackSettings(panels,category,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
+                        size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
+                    if (category == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
+                        SettingHint(if (bulletError) "弹幕暂不可用" else "当前分段暂无弹幕",Modifier.padding(horizontal = 4.dp))
                 }
-                if (panels.settingsTab == 0 && !controls.showExtras) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
-                    stereoTool()
-                    VolumeTool(session,active)
-                    danTool()
-                }
-                if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
-                if (panels.settingsTab == 0 && !clip.live) SubtitleSettings(subtitles)
-                PlaybackSettings(panels,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,dan,{ dan = it },alpha,{ alpha = it },
-                    size,{ size = it },rows,{ rows = it },feed,openCommunitySettings = { communityOpen = true })
-                if (panels.settingsTab == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
-                    SettingHint(if (bulletError) "弹幕暂不可用" else "当前分段暂无弹幕",Modifier.padding(horizontal = 4.dp))
             }
         }
     }
@@ -569,8 +573,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().height(48.dp)) {
-                    sections.forEach { name ->
+                val motion = rememberPanelMotion(sections,leftTab) { panels.left = it }
+                Row(Modifier.fillMaxWidth().height(48.dp).tabIndicator(motion).panelSwipe(sections,leftTab) { panels.left = it }) {
+                    sections.forEachIndexed { index,name ->
                         val label = if (name != "相关视频") name else when {
                             feed != null && sections.size >= 4 -> "相关"
                             clip.live -> "相关直播"
@@ -582,22 +587,22 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                             name == "相关视频" && label != "相关" -> 1.45f
                             else -> 1f
                         }
-                        PlayerTab(label,leftTab == name,Modifier.weight(weight)) { panels.left = name }
+                        PlayerTab(label,leftTab == name,motion,index,Modifier.weight(weight)) { panels.left = name }
                     }
                 }
-                key(leftTab) {
-                    if (leftTab == "章节") {
+                PanelPager(sections,motion) { section ->
+                    if (section == "章节") {
                         ChapterList(session,timeline.chapters,panels.locked)
                     } else PullRefresh(refresh = { reload++ }) {
                         LazyColumn(Modifier.fillMaxSize(),state = refreshList(),contentPadding = PaddingValues(bottom = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (leftTab == "简介") item {
+                            if (section == "简介") item {
                                 Column(Modifier.padding(top = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     VideoDetails(clip, detail?.info,videoActions,session,loadTags = feed == null) { navigation.searchTag(context,it) }
                                     if (clip.season > 0) FollowSeason(account,clip.season,clip.cinema)
                                 }
                             }
-                            if (leftTab == "选集" && ordered.size > 1) {
+                            if (section == "选集" && ordered.size > 1) {
                                 item {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Section("选集 · ${parts.size}")
@@ -612,7 +617,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                                             .choiceTarget(clip.key == part.key,RoundedCornerShape(13.dp)) { if (!panels.locked) open(part.copy(explicitPart = true)) }.padding(10.dp,8.dp), fontSize = 16.sp, lineHeight = 22.sp)
                                 }
                             }
-                            if (leftTab == "相关视频") {
+                            if (section == "相关视频") {
                                 item { Section(when { clip.live -> "相关直播"; clip.cinema -> "相关影视"; recError -> "热门推荐"; clip.season > 0 -> "相关番剧"; else -> "相关推荐" }) }
                                 if (suggestions.isEmpty()) item {
                                     when {
