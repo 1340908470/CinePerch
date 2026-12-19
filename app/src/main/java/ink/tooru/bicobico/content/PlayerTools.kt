@@ -51,7 +51,7 @@ import ink.tooru.bicobico.player.PlayerSize
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
 
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
-private val LocalToolTipDirection = staticCompositionLocalOf { TooltipDirection.Bottom }
+internal val LocalToolTipDirection = staticCompositionLocalOf { TooltipDirection.Bottom }
 
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit) {

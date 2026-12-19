@@ -29,7 +29,14 @@ internal class PhotoSource(private val view: PhotoView, private val request: (Bo
 internal fun rememberPhotoSource(url: String,v: PhotoView): PhotoSource {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    DisposableEffect(v) { onDispose { v.original?.delete() } }
+    DisposableEffect(v) {
+        onDispose {
+            v.original?.delete()
+            v.original=null
+            v.detail=false
+            v.notice=""
+        }
+    }
     return remember(v) {
         var pending: Job?=null
         PhotoSource(v) { pixel ->
@@ -49,12 +56,10 @@ internal fun rememberPhotoSource(url: String,v: PhotoView): PhotoSource {
                         }
                         dimensions
                     }
-                    v.pixels=size
-                    v.aspect=size.width/size.height
+                    v.originalSize(size,pixel)
                     v.original=file
                     v.detail=true
                     v.notice=""
-                    if (pixel) v.actualSize() else if (v.reading) v.read() else v.change(1f)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

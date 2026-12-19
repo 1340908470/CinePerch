@@ -59,22 +59,8 @@ internal fun PhotoActions(state: PhotoExport,url: String,number: Int) {
     }
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         if (state.job==null) {
-            var sharing by remember(url) { mutableStateOf(false) }
-            Box {
-                Tool(R.drawable.ic_share,"分享图片",selected=sharing) { sharing=true }
-                if (sharing) Menu(positionProvider=panelMenuPosition(),onDismissRequest={ sharing=false }) {
-                    Row(Modifier.padding(6.dp)) {
-                        Tool(R.drawable.ic_gallery_save,"保存到本地") {
-                            sharing=false
-                            state.original(context,url,number,false)
-                        }
-                        Tool(R.drawable.ic_share,"系统分享") {
-                            sharing=false
-                            state.original(context,url,number,true)
-                        }
-                    }
-                }
-            }
+            Tool(R.drawable.ic_gallery_save,"下载原图") { state.original(context,url,number,false) }
+            Tool(R.drawable.ic_share,"分享原图") { state.original(context,url,number,true) }
             if (SHOW_STEREO_PHOTO) Box {
                 var editing by remember(url) { mutableStateOf(false) }
                 Tool(R.drawable.ic_gallery_stereo,"转空间照片 · SBS",selected=editing) { editing=true }
