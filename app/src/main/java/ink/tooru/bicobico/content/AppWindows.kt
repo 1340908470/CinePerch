@@ -175,7 +175,8 @@ internal class HomeNavigation {
     }
 }
 // Only restore a window that this player actually minimized.
-internal class HomeWindow(private val minimize: () -> Boolean, private val show: () -> Boolean) {
+internal class HomeWindow(private val minimize: () -> Boolean, private val show: () -> Boolean,
+                          val minimizeContainer: () -> Boolean = { false }, val restoreContainer: () -> Boolean = { false }) {
     private var hiddenByPlayer = false
     fun hide() {
         if (!hiddenByPlayer) hiddenByPlayer = minimize()
@@ -238,6 +239,8 @@ internal class AppWindows {
                 // Finishing Player can make the app ineligible for background activity starts.
                 // Keep Home in its task and toggle its existing window instead.
                 val home = HomeWindow(
+                    minimizeContainer = { navigator.minimizeWindowContainer() },
+                    restoreContainer = { navigator.restoreWindowContainer() },
                     minimize = {
                         if (activity == null || activity.isFinishing ||
                             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false

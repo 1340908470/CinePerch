@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.geometry.isFinite
+import androidx.compose.ui.platform.LocalContext
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.*
@@ -252,6 +255,18 @@ internal fun bulletHitDistance(rect: androidx.compose.ui.geometry.Rect, point: a
 @Composable
 internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
                               chapters: List<VideoMark>,bullets: @Composable (BulletLinks?) -> Unit,content: @Composable () -> Unit) {
+    if (p.format.vr) {
+        Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
+            content()
+            if (!p.immersive) {
+                val hitSurface = if (locked) Modifier else Modifier.spatialHoverEffect { _ -> alpha(1f) }
+                Box(Modifier.matchParentSize().zOffset { 10.dp.toPx() }.then(hitSurface)
+                    .background(Color.Black.copy((1f-options.brightness).coerceAtLeast(.005f))))
+            }
+            bullets(null)
+        }
+        return
+    }
     val account = LocalAccount.current
     var feedback by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Long?>(null) }
@@ -426,4 +441,89 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             }
         }
     }
+}
+
+// Eye-hand rays can send hover-only packets between updates from the pinching hand.
+// Only the active hand's release ends a drag. Never project its release coordinates.
+internal fun panoramaPointer(changes: List<PointerInputChange>, active: PointerId?): PointerInputChange? =
+    if (active == null) changes.firstOrNull { it.pressed && !it.previousPressed }
+    else changes.firstOrNull { it.id == active && (it.pressed || it.previousPressed) }
+
+@Composable
+internal fun Modifier.panoramaInput(p: Playback, locked: Boolean): Modifier {
+    if (!p.format.vr || p.immersive || locked) return this
+    val context = LocalContext.current
+    var spatialDrag by remember(p) { mutableStateOf(false) }
+    return this
+        .pointerInput(p,context) {
+            detectSpatialDragGesture(context) { event ->
+                val delta = event.dragAmount
+                if (delta.x.isFinite() && delta.y.isFinite() && (delta.x != 0f || delta.y != 0f)) {
+                    spatialDrag = true
+                    p.look(p.angle.drag(p.format.projection,delta.x/size.width,delta.y/size.height))
+                }
+            }
+        }
+        .semantics {
+            contentDescription = "视频画面"
+            role = Role.Button
+            onClick("播放或暂停") { p.toggle(); true }
+        }
+        .pointerInput(p) {
+            val slop = viewConfiguration.touchSlop
+            var lastTap = -1000L
+            var lastPoint = androidx.compose.ui.geometry.Offset.Zero
+            awaitPointerEventScope {
+                var down: PointerInputChange? = null
+                var start = p.angle
+                var dragging = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    // Reacquire a new pinch after a system cancellation without a matching up.
+                    if (event.type == PointerEventType.Press && event.changes.none {
+                            it.id == down?.id && it.previousPressed && it.pressed
+                        }) {
+                        down = null
+                    }
+                    val first = down
+                    if (first == null && event.type == PointerEventType.Scroll) {
+                        event.changes.forEach { step ->
+                            val scroll = step.scrollDelta
+                            p.look(p.angle.drag(p.format.projection,-scroll.x*.05f,-scroll.y*.05f))
+                            step.consume()
+                        }
+                        continue
+                    }
+                    val step = panoramaPointer(event.changes,first?.id) ?: continue
+                    if (first == null) {
+                        if (step.type == PointerType.Mouse && event.buttons.isSecondaryPressed) continue
+                        spatialDrag = false
+                        down = step
+                        start = p.angle
+                        dragging = false
+                    } else if (step.pressed) {
+                        val delta = step.position - first.position
+                        if (!spatialDrag && delta.isFinite && (dragging || delta.getDistance() > slop)) {
+                            dragging = true
+                            lastTap = -1000L
+                            p.look(start.drag(p.format.projection,delta.x/size.width,delta.y/size.height))
+                        }
+                    } else {
+                        if (dragging || spatialDrag) {
+                            lastTap = -1000L
+                        } else if (step.uptimeMillis-first.uptimeMillis < 460) {
+                            if (isDoubleTap(step.uptimeMillis-lastTap,(first.position-lastPoint).getDistance(),slop)) {
+                                p.toggle()
+                                lastTap = -1000L
+                            } else {
+                                lastTap = step.uptimeMillis
+                                lastPoint = first.position
+                            }
+                        }
+                        down = null
+                    }
+                    if (dragging) step.consume()
+                }
+            }
+        }
 }

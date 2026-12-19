@@ -71,7 +71,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                          stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
+                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
     PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
@@ -118,8 +118,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                             Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
                                 quality()
                                 if (layout.showExtras) {
-                                    VolumeTool(p,active)
-                                    if (live) danTool()
+                                    stereoTool()
+                                    formatTool()
                                 }
                             }
                             transport()
@@ -127,7 +127,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (!live) SubtitleTool(subtitles)
-                                if (live && layout.showExtras) stereoTool()
+                                if (live && layout.showExtras) { VolumeTool(p,active); danTool() }
                                 actions()
                             }
                         }
@@ -136,7 +136,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                         val gap = 8
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-                            stereoTool()
+                            VolumeTool(p,active)
                             Timeline(p,width - 2 * (48 + gap))
                             danTool()
                         }
@@ -157,6 +157,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     quality()
                     if (layout.showExtras) {
                         stereoTool()
+                        formatTool()
                         VolumeTool(p,active)
                         danTool()
                     }

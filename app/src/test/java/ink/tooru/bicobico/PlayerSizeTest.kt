@@ -137,11 +137,11 @@ class PlayerSizeTest {
     }
 
     @Test fun controlsFitWithoutShrinkingTouchTargets() {
-        assertEquals(322,PlayerSize(504,896).timelineWidth)
+        assertEquals(274,PlayerSize(504,896).timelineWidth)
         for (width in 202..1800) {
             val bar = PlayerSize(360,width).controlsFor(portrait = width < 360)
             val buttons = 5 + (if (bar.showSkips) 2 else 0) +
-                (if (bar.showExtras) 3 else 0)
+                (if (bar.showExtras) 4 else 0)
             assertTrue(bar.timelineWidth >= 0)
             assertTrue(94 + buttons * 48 + bar.timelineWidth <= bar.windowWidth)
         }

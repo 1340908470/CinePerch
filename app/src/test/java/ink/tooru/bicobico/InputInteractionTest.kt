@@ -5,6 +5,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import ink.tooru.bicobico.content.canvasDown
 import ink.tooru.bicobico.content.hoverOnly
+import ink.tooru.bicobico.content.panoramaPointer
 import ink.tooru.bicobico.content.isDoubleTap
 import ink.tooru.bicobico.content.Replies
 import ink.tooru.bicobico.content.VideoGesture
@@ -53,6 +54,20 @@ class InputInteractionTest {
         assertFalse(hoverOnly(listOf(hover,held)))
         down.consume() // The time link accepted this press before the canvas.
         assertNull(canvasDown(listOf(hover,down)))
+    }
+
+    @Test fun panoramaTracksThePinchingHandAcrossHoverPackets() {
+        fun pointer(id: Long, pressed: Boolean, previous: Boolean) = PointerInputChange(
+            PointerId(id),100L,Offset(200f,30f),pressed,90L,Offset(140f,30f),previous,false)
+        val down = pointer(1,true,false)
+        val hover = pointer(2,false,false)
+        val move = pointer(1,true,true)
+        val release = pointer(1,false,true)
+        assertSame(down,panoramaPointer(listOf(hover,down),null))
+        assertNull(panoramaPointer(listOf(hover),down.id))
+        assertSame(move,panoramaPointer(listOf(pointer(2,true,false),move),down.id))
+        assertSame(release,panoramaPointer(listOf(hover,release),down.id))
+        assertNull(panoramaPointer(listOf(release),null))
     }
 
     @Test fun canvasPreviewTracksDragAndUndoUsesTheOriginalPosition() {

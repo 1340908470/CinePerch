@@ -56,7 +56,8 @@ internal data class StereoOptions(val tuning: StereoTuning = StereoTuning(), val
  */
 internal class StereoRenderer(private val context: Context, private val output: Surface,
     private val ready: (Surface) -> Unit, private val firstDepth: () -> Unit,
-    private val error: () -> Unit, private val sessionStart: Long = System.currentTimeMillis()) {
+    private val error: () -> Unit, private val sessionStart: Long = System.currentTimeMillis(),
+    private val format: VideoFormat = VideoFormat()) {
     private val stats = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) StereoStats() else null
     private val clock = StereoClock()
     private val thread = HandlerThread("StereoGL").apply { start() }
@@ -87,11 +88,11 @@ internal class StereoRenderer(private val context: Context, private val output: 
     }
     private var lastDepthSample = -1000L
     private var size = DepthProfile.cpu
-    private var preview = direct(size.pixels*4)
-    private var depth = direct(size.pixels)
+    private var preview = direct(if (format.render) 0 else size.pixels*4)
+    private var depth = direct(if (format.render) 0 else size.pixels)
     private var readback = DepthReadback(size)
     private var loading = false
-    private val hasNpu = DepthRuntime.available(context)
+    private val hasNpu = !format.render && DepthRuntime.available(context)
     private val loader = Executors.newSingleThreadExecutor()
     private var pending: DepthEstimator? = null
     @Volatile var playbackRate = 1f
@@ -198,7 +199,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         check(width >= SIDE && height >= SIDE)
         program = glCreateProgram()
         val status = IntArray(1)
-        for ((type, code) in listOf(GL_VERTEX_SHADER to VERTEX, GL_FRAGMENT_SHADER to FRAGMENT)) {
+        for ((type, code) in listOf(GL_VERTEX_SHADER to VERTEX, GL_FRAGMENT_SHADER to (if (format.render) FORMAT_FRAGMENT else FRAGMENT))) {
             val shader = glCreateShader(type)
             glShaderSource(shader,code)
             glCompileShader(shader)
@@ -229,6 +230,16 @@ internal class StereoRenderer(private val context: Context, private val output: 
         brightnessLoc = glGetUniformLocation(program,"brightness")
         transferLoc = glGetUniformLocation(program,"hdrTransfer")
         testLoc = glGetUniformLocation(program,"testMode")
+        if (format.render) {
+            cameraLoc = glGetUniformLocation(program,"camera")
+            layoutLoc = glGetUniformLocation(program,"layoutInfo")
+            adjustLoc = glGetUniformLocation(program,"adjustments")
+            glGenTextures(1,textures,0)
+            glBindTexture(GL_TEXTURE_EXTERNAL_OES,textures[0])
+            glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
+            return
+        }
         // 0 decoder, 1/2 displayed depth ping-pong, 3 latest estimate, 4 isolated preview.
         glGenFramebuffers(1,framebuffer,0)
         glGenTextures(textures.size,textures,0)
@@ -295,6 +306,11 @@ internal class StereoRenderer(private val context: Context, private val output: 
             }
             texture.getTransformMatrix(transform)
             glUniformMatrix4fv(matrix,1,false,transform,0)
+            if (format.render) {
+                draw()
+                converted = true
+                return
+            }
             val now = SystemClock.uptimeMillis()
             val frameEpoch = epoch
             if (renderEpoch != frameEpoch) {
@@ -529,7 +545,42 @@ internal class StereoRenderer(private val context: Context, private val output: 
         Log.i("BiCoBiCo","SBS projection verified: left first, near crossed, far uncrossed, vertical aligned, midpoint stable")
     }
 
+    private var cameraLoc = -1
+    private var layoutLoc = -1
+    private var adjustLoc = -1
+    private var angle = ViewAngle()
+    private var screenAspect = 16f/9f
+
+    private var sphereFormat: VideoFormat? = null
+    fun view(next: ViewAngle, ratio: Float, stage: VideoFormat?) {
+        gl.post {
+            if (closed) return@post
+            sphereFormat = stage
+            angle = next
+            screenAspect = ratio
+            if (converted) try { draw() } catch (e: Throwable) { failed(e) }
+        }
+    }
+
     private fun draw() {
+        if (format.render) {
+            val rad = Math.PI.toFloat()/180f
+            val format = sphereFormat ?: this.format
+            if (sphereFormat != null) glUniform4f(cameraLoc,angle.heading*rad,angle.elevation*rad,angle.zoom,-1f)
+            else glUniform4f(cameraLoc,angle.yaw*rad,angle.pitch*rad,angle.zoom,screenAspect)
+            val packing = when (format.packing) {
+                Packing.MONO, Packing.YOUTUBE -> 0f
+                Packing.TB, Packing.HALF_TB -> 2f
+                else -> 1f
+            }
+            val youtube = format.packing == Packing.YOUTUBE || format.packing == Packing.YOUTUBE_LR
+            glUniform3f(adjustLoc,if (angle.effect) 1f else 0f,angle.separation,if (youtube) 1f else 0f)
+            glUniform3f(layoutLoc,when (format.projection) {
+                Projection.FLAT -> 0f
+                Projection.HALF -> 180f*rad
+                Projection.FULL -> 360f*rad
+            },packing,if (options.reverse) 1f else 0f)
+        }
         val confidence = if (uploadedEpoch == epoch) clock.gain else 0f
         val tuning = options.tuning
         glUniform2f(shapeLoc,tuning.depth,tuning.pop)

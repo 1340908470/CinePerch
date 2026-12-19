@@ -44,10 +44,10 @@ internal data class PlayerSize(val height: Int, val width: Int) {
     }
 
     val showSkips get() = windowWidth >= 572
-    val showExtras get() = windowWidth >= 716
+    val showExtras get() = windowWidth >= 764
     val showTimeline get() = timelineWidth >= 142
     val timelineWidth get(): Int {
-        val buttons = 5 + (if (showSkips) 2 else 0) + (if (showExtras) 3 else 0)
+        val buttons = 5 + (if (showSkips) 2 else 0) + (if (showExtras) 4 else 0)
         // Below 190 dp the timeline omits total time to preserve the seek target.
         // Reserve the native toolbar's side insets before allocating the seek track.
         return (windowWidth - 94 - buttons * 48).coerceIn(0,370)

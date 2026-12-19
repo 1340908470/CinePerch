@@ -13,6 +13,9 @@ import ink.tooru.bicobico.player.PlayerSize
 
 fun mainApp(scope: SpatialAppScope) = with(scope) {
     val windows = AppWindows()
+    Stage(id = ink.tooru.bicobico.player.PANORAMA_STAGE) {
+        ink.tooru.bicobico.player.PanoramaScene()
+    }
     WindowContainer(id = "Gallery", form = Form.Planar,
         targetActivity = ink.tooru.bicobico.platform.GalleryActivity::class.java,
         defaultSize = WindowContainerSize(width = 1144.dp, height = 740.dp),

@@ -16,7 +16,8 @@ data class Clip(
     val explicitPart: Boolean = false, val seasonType: Int = 0, val historyMs: Long? = null, val recommendationTrack: String? = null,
     val viewedAt: Long = 0, val localHistory: Boolean = false,
     val linkTitles: Map<String,String> = emptyMap(),
-    val videoAspect: Float? = null
+    val videoAspect: Float? = null,
+    val panorama: Boolean = false
 ) {
     val live get() = room > 0
     val key = when {
@@ -280,6 +281,7 @@ internal fun video(j: JSONObject): Clip? {
         duration = j.optLong("duration"), views = j.optJSONObject("stat")?.optLong("view") ?: 0,
         info = j.str("desc"), linkTitles = j.linkTitles(), tag = j.str("tname"), mid = j.optJSONObject("owner")?.optLong("mid") ?: 0,
         videoAspect = j.videoAspect(),
+        panorama = j.optJSONObject("rights")?.optInt("is_360") == 1,
         danmaku = j.optJSONObject("stat")?.optLong("danmaku", -1)?.takeIf { it >= 0 })
 }
 

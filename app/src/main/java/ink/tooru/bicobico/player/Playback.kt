@@ -179,10 +179,45 @@ internal class SeekFeedback {
 /** One session owns one video entity. Layout changes only resize the mesh. */
 internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
                         stereo: Boolean = false, private var autoplay: Boolean = true,
-                        val audioMode: AudioMode = AudioMode.OFF,
+                        val audioMode: AudioMode = AudioMode.OFF, val format: VideoFormat = VideoFormat(),
+                        viewState: MutableState<ViewAngle> = mutableStateOf(ViewAngle()),
                         private val routes: StreamRoutes = StreamRoutes()) {
     var stereo by mutableStateOf(stereo)
         private set
+    var projectionFailed = false
+        private set
+    private var screenAspect = 16f / 9f
+    var angle by viewState
+        private set
+    fun look(next: ViewAngle) {
+        angle = next
+        renderer?.view(next,screenAspect,stageFormat.takeIf { immersive })
+    }
+    var immersive by mutableStateOf(false)
+        private set
+
+    var stageFormat by mutableStateOf(format)
+        private set
+
+    fun changeStageFormat(next: VideoFormat) {
+        if (!immersive || !next.vr || closed) return
+        stageFormat = next
+        renderer?.view(angle,screenAspect,next)
+    }
+
+    fun stageTexture(): SurfaceRenderTexture {
+        check(!closed && format.vr)
+        return requireNotNull(output?.texture)
+    }
+    fun setStageVisible(visible: Boolean) {
+        if (closed || visible == immersive) return
+        immersive = visible
+        entity?.enabled = !visible
+        renderer?.view(angle,screenAspect,stageFormat.takeIf { visible })
+        if (visible) visibility(true)
+    }
+
+    val displayAspect get() = format.aspect(aspect)
     private var panelAudio: PanelAudio? = null
     val playRequested get() = autoplay
     private inner class Output(val stereo: Boolean, val material: VideoMaterial) {
@@ -245,15 +280,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         renderer?.configure(stereoPrefs)
         pending?.renderer?.configure(stereoPrefs)
     }
-    val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
+    val engine get() = if (format.render) format.projection.label + " · " + format.packing.label else if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
 
     private fun videoMaterial(stereo: Boolean) = if (stereo) VideoMaterial(BlendingMode.TRANSPARENT, VideoDimensionMode.SIDE_BY_SIDE,
             MaterialCullingMode.BACK, Color4.TRANSPARENT)
+        else if (format.split) VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.SIDE_BY_SIDE, MaterialCullingMode.BACK)
         else VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.MONO, MaterialCullingMode.BACK)
 
     // Keep Media3, the audio panel, timeline and its buffered samples alive across flat/3D switches.
     fun switchOutput(stream: Stream, enabled: Boolean): Boolean {
-        if (closed || !ready || error != null || exo == null || ended) return false
+        if (closed || !ready || error != null || exo == null || format.render || ended) return false
         pending?.close()
         pending = null
         if (enabled == stereo) return true
@@ -296,12 +332,20 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         }
         fun failed() {
             if (closed || (pending !== next && output !== next)) return
-            fail("视频输出初始化失败")
+            projectionFailed = format.render
+            fail(if (format.render) "视频投影初始化失败" else "视频输出初始化失败")
         }
-        val texture = if (enabled) {
-            val ratio = aspect.coerceIn(.3f,3f)
+        val texture = if (format.vr) {
+            val eyes = if (format.split) 2 else 1
+            val ratio = 2 // Both VR projections use the entire sphere for posture adjustment.
+            val stacked = format.packing == Packing.TB
+            val sourceHeight = stream.height / if (stacked) 2 else 1
+            val h = sourceHeight.coerceIn(810,minOf(1920,4096/(eyes*ratio)))
+            SurfaceRenderTexture(eyes * ratio * h,h)
+        } else if (enabled || format.render) {
+            val ratio = displayAspect.coerceIn(.3f,3f)
             val height = minOf(1280, (1440 / ratio).toInt())
-            SurfaceRenderTexture(2 * (height * ratio).toInt(),height)
+            SurfaceRenderTexture((if (enabled || format.split) 2 else 1) * (height * ratio).toInt(),height)
         } else if (stream.width > 0 && stream.height > 0)
             SurfaceRenderTexture(stream.width,stream.height) else SurfaceRenderTexture()
         next.texture = texture
@@ -310,8 +354,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val surface = requireNotNull(texture.acquireSurface())
         next.surface = surface
         if (output == null) requireNotNull(entity).components.set(VideoComponent(requireNotNull(mesh),next.material))
-        if (enabled) {
-            next.renderer = StereoRenderer(context,surface,sessionStart = metrics.start,
+        if (enabled || format.render) {
+            next.renderer = StereoRenderer(context,surface,format = format,sessionStart = metrics.start,
                 ready = { input -> handler.post {
                     try { bind(input) } catch (e: Exception) {
                         Log.w("BiCoBiCo","Video output bind failed: ${e.javaClass.simpleName}")
@@ -322,6 +366,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 error = { handler.post { failed() } })
             requireNotNull(next.renderer).apply {
                 configure(stereoPrefs)
+                if (format.render) view(angle,screenAspect,stageFormat.takeIf { immersive })
                 start()
             }
         } else bind(surface)
@@ -504,7 +549,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
 
     fun resize(w: Float, h: Float, fit: PictureFit) {
         val obj = entity ?: return
-        val next = try { videoMesh(w,h,aspect,fit) } catch (e: Exception) {
+        screenAspect = w/h
+        if (format.render) (renderer ?: pending?.renderer)?.view(angle,screenAspect,stageFormat.takeIf { immersive })
+        val next = try { videoMesh(w,h,if (format.vr) screenAspect else displayAspect,fit) } catch (e: Exception) {
             Log.w("BiCoBiCo","Video mesh unavailable: ${e.javaClass.simpleName}")
             return
         }
@@ -652,7 +699,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         exo?.volume = gain
     }
     fun visibility(active: Boolean) {
-        if (closed || active == foreground) return
+        if (closed || active == foreground || (!active && immersive)) return
         foreground = active
         if (!active) {
             resumeOnStart = !inputPause.active && autoplay && (playing || !ready || exo?.playWhenReady == true)
