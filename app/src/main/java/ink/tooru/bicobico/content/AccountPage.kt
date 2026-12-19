@@ -90,7 +90,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
     if (loggingIn) { Login(account) { loggingIn = false }; return }
     if (user == null) {
         if (about) {
-            AboutPage(Modifier.fillMaxSize().padding(38.dp, 22.dp)) { about = false }
+            AboutPage(account,Modifier.fillMaxSize().padding(38.dp, 22.dp)) { about = false }
             return
         }
         Column(Modifier.fillMaxSize().padding(38.dp, 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -175,7 +175,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
         }
         Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (about) {
-                AboutPage { about = false }
+                AboutPage(account) { about = false }
                 return@Column
             }
             if (target.shelf == Shelf.PROFILE) {

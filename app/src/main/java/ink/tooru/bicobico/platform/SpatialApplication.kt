@@ -19,7 +19,7 @@ class SpatialApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        Diagnostics.start(noBackupFilesDir)
+        Diagnostics.start(noBackupFilesDir) { sampleDeviceState() }
         launch(::mainApp)
     }
 }

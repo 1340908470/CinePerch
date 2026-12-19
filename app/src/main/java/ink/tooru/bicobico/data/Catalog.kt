@@ -214,9 +214,9 @@ internal fun qualityLabel(q: Int) = when (q) {
     else -> "默认"
 }
 
-private fun JSONObject.mediaUrl() = str("baseUrl").ifBlank { str("base_url") }.secureUrl()
+internal fun JSONObject.mediaUrl() = str("baseUrl").ifBlank { str("base_url") }.secureUrl()
 
-private fun JSONObject.backups(): List<String> {
+internal fun JSONObject.backups(): List<String> {
     val list = optJSONArray("backupUrl") ?: optJSONArray("backup_url") ?: return emptyList()
     return (0 until list.length()).map { list.optString(it).secureUrl() }
         .filter { it.isNotBlank() && it != mediaUrl() }.distinct().take(3)

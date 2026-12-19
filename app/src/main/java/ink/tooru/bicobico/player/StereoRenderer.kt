@@ -11,6 +11,9 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import ink.tooru.bicobico.data.AppEvent
+import ink.tooru.bicobico.data.Diagnostics
+import ink.tooru.bicobico.data.Metric
 import java.util.concurrent.Executors
 
 // Keep the stored R7 strength values. The result is the maximum left/right separation
@@ -53,7 +56,7 @@ internal data class StereoOptions(val tuning: StereoTuning = StereoTuning(), val
  */
 internal class StereoRenderer(private val context: Context, private val output: Surface,
     private val ready: (Surface) -> Unit, private val firstDepth: () -> Unit,
-    private val error: () -> Unit) {
+    private val error: () -> Unit, private val sessionStart: Long = System.currentTimeMillis()) {
     private val stats = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) StereoStats() else null
     private val clock = StereoClock()
     private val thread = HandlerThread("StereoGL").apply { start() }
@@ -63,6 +66,25 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private val budget = DepthBudget()
     private val power = context.getSystemService(android.os.PowerManager::class.java)
     private var thermalCheck = 0L
+    private var thermalLevel = -1
+    private val timings = LongArray(300)
+    private var timingCount = 0
+    private var timingProfile = DepthProfile.cpu
+
+    private fun flushTimings() {
+        val n = timingCount
+        if (n == 0) return
+        val samples = timings.copyOf(n).apply { sort() }
+        val profile = timingProfile
+        Diagnostics.measure(Metric.DEPTH,sessionStart,when {
+            !profile.npu -> 0L
+            profile.power == DepthPower.BALANCED -> 1L
+            profile.power == DepthPower.BURST -> 2L
+            else -> 3L
+        },profile.width.toLong(),profile.height.toLong(),sourceFps.toLong(),n.toLong(),
+            samples.first(),samples.sum()/n,samples[(n*95-1)/100],samples.last(),thermalLevel.toLong())
+        timingCount = 0
+    }
     private var lastDepthSample = -1000L
     private var size = DepthProfile.cpu
     private var preview = direct(size.pixels*4)
@@ -300,7 +322,13 @@ internal class StereoRenderer(private val context: Context, private val output: 
         if (closed || busy || renderEpoch != epoch) return
         val now = SystemClock.uptimeMillis()
         if (now >= thermalCheck) {
-            budget.thermal(power?.currentThermalStatus ?: 0,now)
+            val wasSuspended = budget.suspended
+            val level = power?.currentThermalStatus ?: -1
+            if (level != thermalLevel) flushTimings()
+            thermalLevel = level
+            budget.thermal(level.coerceAtLeast(0),now)
+            if (wasSuspended != budget.suspended) Diagnostics.record(
+                if (budget.suspended) AppEvent.THERMAL_PAUSE else AppEvent.THERMAL_RESUME)
             thermalCheck = now + 1000
         }
         if (budget.suspended) return
@@ -407,7 +435,12 @@ internal class StereoRenderer(private val context: Context, private val output: 
             glBindTexture(GL_TEXTURE_2D,textures[3])
             glTexSubImage2D(GL_TEXTURE_2D,0,0,0,size.width,size.height,GL_RED,GL_UNSIGNED_BYTE,depth)
             check(glGetError() == GL_NO_ERROR)
-            if (size == budget.current && !loading) budget.record(SystemClock.uptimeMillis()-start)
+            val elapsed = SystemClock.uptimeMillis()-start
+            if (size == budget.current && !loading) budget.record(elapsed)
+            if (size != timingProfile) flushTimings()
+            timingProfile = size
+            timings[timingCount++] = elapsed
+            if (timingCount == timings.size || !converted) flushTimings()
             clock.received(now)
             // A paused decoder may have no next frame. Only settle its own last sample.
             val sampledFrame = lastFrameAt
@@ -513,6 +546,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
     fun close(onClosed: () -> Unit) {
         closed = true
         gl.post {
+            flushTimings()
             decoder?.release()
             source?.release()
             if (display != EGL_NO_DISPLAY) {

@@ -48,12 +48,43 @@ import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import ink.tooru.bicobico.data.Bili
 import ink.tooru.bicobico.data.AppEvent
 import ink.tooru.bicobico.data.Diagnostics
+import ink.tooru.bicobico.data.Metric
+import ink.tooru.bicobico.data.PlaybackMetrics
 import ink.tooru.bicobico.data.Stream
 import kotlinx.coroutines.delay
 
+internal fun playbackHttp(dash: Boolean, live: Boolean = false) = DefaultHttpDataSource.Factory()
+    .setUserAgent(if (dash) Bili.WEB_UA else Bili.UA)
+    .setConnectTimeoutMs(3500)
+    .setDefaultRequestProperties(if (live) mapOf("Referer" to "https://live.bilibili.com/") else
+        mapOf("Referer" to "https://www.bilibili.com/", "Origin" to "https://www.bilibili.com"))
+
+internal fun mediaFailure(error: IOException): Long {
+    if (error is HttpDataSource.InvalidResponseCodeException) return error.responseCode.toLong()
+    return when (error.cause ?: error) {
+        is java.net.UnknownHostException -> -2
+        is javax.net.ssl.SSLException -> -3
+        is java.io.InterruptedIOException -> -4
+        else -> -5
+    }
+}
+
 /** Retry only CDN alternatives supplied for this exact track. Preserve byte offsets on seeks. */
-private class TrackSource(private val http: HttpDataSource, private val alternatives: List<String>) : DataSource by http {
+private class TrackSource(private val http: HttpDataSource, private val alternatives: List<String>,
+                          private val session: Long, private val audio: Boolean) : DataSource by http {
     private var preferred = 0
+    private fun record(index: Int, error: IOException, reading: Boolean) {
+        if (Thread.currentThread().isInterrupted) return
+        Diagnostics.record(AppEvent.SOURCE_ERROR)
+        Diagnostics.measure(Metric.TRACK,session,if (audio) 1L else 0L,index.toLong(),
+            if (reading) 1L else 0L,mediaFailure(error))
+    }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
+        http.read(buffer,offset,length)
+    } catch (e: IOException) {
+        record(preferred,e,true)
+        throw e
+    }
     override fun open(dataSpec: DataSpec): Long {
         val locations = listOf(dataSpec.uri) + alternatives.map(Uri::parse)
         for (i in locations.indices) {
@@ -66,7 +97,7 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
                 return size
             } catch (e: IOException) {
                 http.close()
-                Diagnostics.record(AppEvent.SOURCE_ERROR)
+                record(index,e,false)
                 Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
                     ((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: e.javaClass.simpleName))
                 if (Thread.currentThread().isInterrupted || i == locations.lastIndex) throw e
@@ -134,6 +165,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var muted by mutableStateOf(false)
     var volume by mutableFloatStateOf(1f)
     private var stereoPrefs = StereoOptions()
+    private val metrics = PlaybackMetrics(if (stereo) 2 else if (fallback) 1 else 0,live)
     internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, edgeFeather: Float, brightness: Float, performance: Boolean) {
         stereoPrefs = stereoPrefs.copy(tuning=tuning,reverse=reverse,edgeBlur=edgeBlur,edgeFeather=edgeFeather,
             brightness=brightness,performance=performance)
@@ -142,6 +174,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     val engine get() = if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
 
     fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
+        metrics.begin(stream)
         val url = stream.url
         val obj = Entity()
         entity = obj
@@ -173,6 +206,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             obj.components.set(VideoComponent(panel, mat))
             if (stereo) {
                 renderer = StereoRenderer(context, requireNotNull(surface),
+                    sessionStart = metrics.start,
                     ready = { input -> handler.post { if (!closed) openCompatibility(stream,start,input) } },
                     firstDepth = { handler.post { if (!closed) depthReady = true } },
                     error = { handler.post { if (!closed) fail("实时 3D 初始化失败") } }).also {
@@ -187,6 +221,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             p.registerCypressMediaPlayerCallback(object : CypressMediaPlayerCallback {
                 fun dispatch(block: () -> Unit) { handler.post { if (!closed) block() } }
                 override fun onPrepared() = dispatch {
+                    metrics.ready()
                     ready = true
                     duration = p.getDuration().coerceAtLeast(0)
                     if (!live && start in 1 until duration) {
@@ -219,7 +254,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     tick()
                 }
                 override fun onError(error: CypressMediaPlayerErrorCode) = dispatch {
-                    fail("PICO 播放失败 · ${error.code}")
+                    fail("PICO 播放失败 · ${error.code}",error.code.toInt())
                 }
             })
             val accepted = if (!live && stream.length > 0) {
@@ -233,10 +268,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
 
     private fun openCompatibility(stream: Stream, start: Long, input: Surface) {
-        val http = DefaultHttpDataSource.Factory().setUserAgent(if (stream.audio == null) Bili.UA else Bili.WEB_UA)
-            .setConnectTimeoutMs(3500)
-            .setDefaultRequestProperties(if (live) mapOf("Referer" to "https://live.bilibili.com/") else
-                mapOf("Referer" to "https://www.bilibili.com/", "Origin" to "https://www.bilibili.com"))
+        val http = playbackHttp(stream.audio != null,live)
         val builder = ExoPlayer.Builder(context)
         if (audioMode != AudioMode.OFF) {
             val audio = PanelAudio(context,requireNotNull(entity),audioMode) { fail("空间音频不可用") }
@@ -260,13 +292,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 renderer?.playbackRate = playbackParameters.speed
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
+                metrics.size(videoSize.width,videoSize.height)
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                     Log.i("BiCoBiCo","Decoded video ${videoSize.width}x${videoSize.height}")
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
+                metrics.buffering(state == Player.STATE_BUFFERING && p.playWhenReady)
                 if (state == Player.STATE_READY) {
+                    metrics.ready()
                     if (!ready) {
                         Diagnostics.record(AppEvent.PLAYER_READY)
                         Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
@@ -276,19 +311,24 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 ended = state == Player.STATE_ENDED
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                metrics.buffering(playWhenReady && p.playbackState == Player.STATE_BUFFERING)
                 renderer?.paused = !playWhenReady
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onPlayerError(error: PlaybackException) { fail("兼容播放失败 · ${error.errorCode}") }
+            override fun onRenderedFirstFrame() { metrics.firstFrame() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                metrics.playing(isPlaying)
+                playing = isPlaying
+            }
+            override fun onPlayerError(error: PlaybackException) { fail("兼容播放失败 · ${error.errorCode}",error.errorCode) }
         })
         val audio = stream.audio
         if (audio != null) {
-            fun track(url: String, alternatives: List<String>) = ProgressiveMediaSource.Factory {
-                TrackSource(http.createDataSource(),alternatives)
+            fun track(url: String, alternatives: List<String>, sound: Boolean = false) = ProgressiveMediaSource.Factory {
+                TrackSource(http.createDataSource(),alternatives,metrics.start,sound)
             }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(0))
                 .createMediaSource(MediaItem.fromUri(url))
             p.setMediaSource(MergingMediaSource(true,track(stream.url,stream.videoBackup),
-                track(audio,stream.audioBackup)))
+                track(audio,stream.audioBackup,true)))
         } else p.setMediaItem(MediaItem.fromUri(stream.url))
         if (!live && start > 0) p.seekTo(start)
         p.prepare()
@@ -297,6 +337,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
 
     private fun videoSize(w: Int, h: Int) {
+        metrics.size(w,h)
         if (w > 0 && h > 0) aspect = w.toFloat() / h
     }
 
@@ -326,14 +367,24 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         player.seekTo(ms)
     }
 
+    private fun sampleFrames() {
+        exo?.videoDecoderCounters?.let {
+            it.ensureUpdated()
+            metrics.frames(it.renderedOutputBufferCount,it.droppedBufferCount)
+        }
+    }
+
     fun tick() {
+        if (!closed) { sampleFrames(); metrics.tick(speed) }
         if (closed || !ready || error != null) return
         if (pendingNativeSeekUntil > android.os.SystemClock.elapsedRealtime()) return
         position = (native?.getCurrentPosition() ?: exo?.currentPosition ?: 0).coerceAtLeast(0)
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
 
-    fun fail(message: String) {
+    fun fail(message: String,code: Int = 0) {
+        sampleFrames()
+        metrics.finish(true,code)
         Diagnostics.record(AppEvent.PLAYER_ERROR)
         Log.w("BiCoBiCo",message)
         error = message
@@ -413,6 +464,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
     fun close() {
         if (closed) return
+        sampleFrames()
+        metrics.finish(false)
         closed = true
         handler.removeCallbacksAndMessages(null)
         native?.unregisterCypressMediaPlayerCallback()

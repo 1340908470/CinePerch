@@ -4,8 +4,6 @@ import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.time.Instant
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +19,9 @@ internal enum class AppEvent(val description: String) {
     PLAYER_READY("播放器就绪"), SOURCE_ERROR("媒体源读取失败"), PLAYER_ERROR("播放失败"),
     TIMEOUT("网络超时"), DNS_ERROR("域名解析失败"), TLS_ERROR("安全连接失败"),
     IO_ERROR("读写或连接失败"), RATE_LIMIT("请求受限"), AUTH_REQUIRED("需要登录"),
-    SERVICE_ERROR("服务返回错误"), LOAD_ERROR("内容加载失败");
+    SERVICE_ERROR("服务返回错误"), LOAD_ERROR("内容加载失败"),
+    DEPTH_CPU("NPU 运行失败，已触发 CPU 回退"), THERMAL_PAUSE("热保护暂停估深"),
+    THERMAL_RESUME("热保护解除，恢复估深");
 
     companion object {
         fun failure(error: Throwable) = when (error) {
@@ -37,46 +37,107 @@ internal enum class AppEvent(val description: String) {
     }
 }
 
-internal class EventJournal(directory: File, private val maxBytes: Long = 16 * 1024) {
-    private val current = File(directory, "events.log")
-    private val previous = File(directory, "events.old")
+internal const val HISTORY_MS = 72L * 60 * 60 * 1000
+private const val HOUR = 3600000L
 
-    fun append(event: AppEvent) {
-        if (current.length() >= maxBytes) {
-            Files.move(current.toPath(), previous.toPath(), StandardCopyOption.REPLACE_EXISTING)
+// Persist only fixed categories and numeric measurements. No free-form strings from callers.
+internal enum class Metric(val columns: String) {
+    TRACK("sessionStartMs,audio,routeIndex,reading,status"),
+    HTTP("scope,httpCode,headersMs"),
+    PLAY("sessionStartMs,engine,live,quality,width,height,readyMs,bufferCount,bufferMs,phase,errorCode,speedPercent,firstFrameMs,renderedFrames,droppedFrames,playingMs"),
+    DEPTH("sessionStartMs,backend,width,height,sourceFps,samples,minMs,meanMs,p95Ms,maxMs,thermal"),
+    DEVICE("availableMemoryMiB,heapUsedMiB,freeStorageMiB,thermal,batteryPercent,networkValidated"),
+    PROBE("vpn,systemProxy,privateDns,dnsMs,ipv4Count,ipv6Count,ipv4TcpMs,ipv6TcpMs,pingReplies,pingAvgMs,httpCode,apiCode,apiMs,tlsMs,directHttp,directCode,directMs,cdnBytes,cdnMs,cdnStatus,routeChanged,pingSent,minMs,p50Ms,p95Ms,maxMs,jitterTenthsMs,ipFamily,mtu,dnsServers,rssiDbm,frequencyMHz,linkMbps,publicA,sharedA,aMs,publicAAAA,sharedAAAA,aaaaMs,v4Http,v4Code,v4Ms,v6Http,v6Code,v6Ms,videoStatus,videoBytes,videoMs,backupStatus,idleTcpMs,idleSamples,loadedTcpMs,loadedSamples,dashStatus,dashBackupStatus,dashState,dashQuality,dashCodec,audioStatus,audioBackup,avc,avcBackup,hevc,hevcBackup,av1,av1Backup");
+    val count = columns.split(',').size
+}
+
+internal data class DiagnosticRow(val time: Long, val type: String, val values: List<Long> = emptyList()) {
+    val event get() = AppEvent.entries.find { it.name == type }
+    val timestamp get() = Instant.ofEpochMilli(time).toString()
+    fun encode() = (listOf(time,type) + values).joinToString(" ")
+    companion object {
+        fun parse(line: String, legacy: Boolean = false): DiagnosticRow? {
+            if (line.length > 1024) return null
+            val parts = line.split(' ')
+            if (parts.size < 2) return null
+            val raw = parts[0].toLongOrNull() ?: return null
+            if (raw !in 0L..(if (legacy) 253402300799L else 253402300799999L)) return null
+            val time = if (legacy) raw*1000 else raw
+            val type = parts[1]
+            if (parts.size == 2 && AppEvent.entries.any { it.name == type }) return DiagnosticRow(time,type)
+            if (legacy) return null
+            val metric = Metric.entries.find { it.name == type } ?: return null
+            val size = parts.size-2
+            if (size != metric.count && !(metric == Metric.PLAY && size == 12 || metric == Metric.PROBE && size in listOf(30,55))) return null
+            return DiagnosticRow(time,type,parts.drop(2).map { it.toLongOrNull() ?: return null } + List(metric.count-size) { -1L })
         }
-        current.appendText("${Instant.now().epochSecond} ${event.name}\n")
+    }
+}
+
+internal class EventJournal(private val directory: File, private val sampleDevice: (() -> List<Long>)? = null) {
+    private var lastHour = -1L
+    private var lastSample = -1L
+    private fun files() = directory.listFiles()?.filter {
+        it.isFile && (it.name in listOf("events.old","events.log") || it.name.matches(Regex("diag-[0-9]+\\.log")))
+    }.orEmpty()
+
+    fun append(row: DiagnosticRow) {
+        val hour = row.time/HOUR
+        if (hour != lastHour) {
+            files().forEach {
+                val bucket = it.name.removePrefix("diag-").removeSuffix(".log").toLongOrNull()
+                val expired = if (bucket == null) it.lastModified() < row.time-HISTORY_MS
+                    else bucket < hour-HISTORY_MS/HOUR
+                if (expired) it.delete()
+            }
+            lastHour = hour
+        }
+        val file = File(directory,"diag-$hour.log")
+        file.appendText(row.encode()+"\n")
+        // Opportunistic sampling on the journal worker, with no background timer.
+        if (sampleDevice != null && (lastSample < 0 || row.time-lastSample >= 300000)) {
+            lastSample = row.time
+            val sample = try { sampleDevice() } catch (_: Exception) { return }
+            if (sample.size == Metric.DEVICE.count) {
+                file.appendText(DiagnosticRow(row.time,Metric.DEVICE.name,sample).encode()+"\n")
+            }
+        }
     }
 
-    // Decode and reconstruct every line, including files left by an older app version.
-    fun recent(): List<String> = listOf(previous, current).filter { it.isFile }.flatMap { file ->
-        file.useLines { lines ->
-            lines.mapNotNull { line ->
-                val seconds = line.substringBefore(' ').toLongOrNull() ?: return@mapNotNull null
-                if (seconds !in 0L..253402300799L) return@mapNotNull null
-                val name = line.substringAfter(' ')
-                val event = AppEvent.entries.find { it.name == name } ?: return@mapNotNull null
-                "${Instant.ofEpochSecond(seconds)}  ${event.name}  ${event.description}"
-            }.toList()
+    fun recent(now: Long = System.currentTimeMillis()): List<DiagnosticRow> = buildList {
+        for (file in files().sortedBy { if (it.name == "events.old") 0L else it.lastModified() }) {
+            val legacy = file.name.startsWith("events.")
+            file.forEachLine { line ->
+                val row = DiagnosticRow.parse(line,legacy)
+                if (row != null && row.time in (now-HISTORY_MS)..now) add(row)
+            }
         }
-    }.takeLast(300)
+    }.sortedBy { it.time }
 }
 
 internal object Diagnostics {
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(io)
-    private var journal: EventJournal? = null
+    @Volatile private var journal: EventJournal? = null
 
-    fun start(directory: File) {
-        journal = EventJournal(directory)
+    fun start(directory: File, sampleDevice: () -> List<Long>) {
+        journal = EventJournal(directory,sampleDevice)
         record(AppEvent.START)
     }
 
-    fun record(event: AppEvent) {
+    fun record(event: AppEvent) = write(DiagnosticRow(System.currentTimeMillis(),event.name))
+    fun measure(metric: Metric, vararg values: Long) {
+        if (values.size == metric.count) write(DiagnosticRow(System.currentTimeMillis(),metric.name,values.toList()))
+    }
+    suspend fun saveProbe(values: List<Long>) = withContext(io) {
+        require(values.size == Metric.PROBE.count)
+        requireNotNull(journal).append(DiagnosticRow(System.currentTimeMillis(),Metric.PROBE.name,values))
+    }
+    private fun write(row: DiagnosticRow) {
         val log = journal ?: return
         scope.launch {
             // An unavailable or full filesystem must not interrupt playback.
-            try { log.append(event) } catch (_: IOException) { }
+            try { log.append(row) } catch (_: IOException) { }
         }
     }
 

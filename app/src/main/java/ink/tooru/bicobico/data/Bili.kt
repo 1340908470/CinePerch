@@ -18,7 +18,7 @@ object Bili {
     const val UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     // DASH playback uses the desktop web endpoint and matching media request profile.
     const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    val client = OkHttpClient.Builder().callTimeout(16, TimeUnit.SECONDS).build()
+    val client = OkHttpClient.Builder().addInterceptor(RequestMetrics).callTimeout(16, TimeUnit.SECONDS).build()
 
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", if (url.startsWith(LIVE)) WEB_UA else UA)
         .header("Referer", if (url.startsWith(LIVE)) "https://live.bilibili.com/" + url.substringAfter("gethistory?roomid=","") else "https://www.bilibili.com/").build()

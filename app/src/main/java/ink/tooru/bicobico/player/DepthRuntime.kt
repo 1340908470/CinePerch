@@ -72,6 +72,7 @@ internal object DepthRuntime {
         if (!profile.npu || (error !is Exception && error !is LinkageError) ||
             error is java.util.concurrent.CancellationException) throw error
         unavailable = true
+        ink.tooru.bicobico.data.Diagnostics.record(ink.tooru.bicobico.data.AppEvent.DEPTH_CPU)
         Log.w("BiCoBiCo","ZipDepth NPU failed, using CPU 256x256",error)
     }
 }
