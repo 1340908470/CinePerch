@@ -6,6 +6,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.*
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +33,7 @@ import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.Text
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
+import kotlinx.coroutines.launch
 
 private data class Creator(val mid: Long, val name: String, val avatar: String)
 
@@ -129,8 +133,10 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
     val end = rememberPageEnd(grid, posts.size, refreshId)
     val detail = selected
     if (detail != null) {
-        PostDetail(account, detail, open, { history.add(detail); selected = it }) {
-            selected = history.removeLastOrNull()
+        key(detail.id) {
+            PostDetail(account, detail, open, { history.add(detail); selected = it }) {
+                selected = history.removeLastOrNull()
+            }
         }
         return
     }
@@ -156,12 +162,12 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
                 Column(Modifier.fillMaxWidth().semantics { contentDescription = label }
                     .target(RoundedCornerShape(18.dp)) { selected = post }
                     .padding(14.dp,10.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PostBody(post, false, open)
+                    PostBody(post, open)
                     post.original?.let { original ->
                         Column(Modifier.fillMaxWidth().background(primary.copy(alpha = .06f), RoundedCornerShape(14.dp))
                             .target(RoundedCornerShape(14.dp)) { selected = original }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("@${original.author}", Modifier.author(original.mid), color = pink, fontSize = 17.sp)
-                            PostBody(original, false, open)
+                            PostBody(original, open)
                         }
                     }
                     PostFooter(post)
@@ -201,21 +207,40 @@ private fun PostDetail(account: Account, post: Post, open: (Clip) -> Unit, origi
                 Text(if (current.submission) "投稿详情" else "动态详情",color = primary,fontSize = 21.sp,
                     fontWeight = FontWeight.Bold)
             }
-            PullRefresh(control = control,refresh = { request++ }) {
-                Column(Modifier.fillMaxSize().verticalScroll(refreshScroll()).padding(12.dp,10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PostHeader(current)
-                    PostBody(current,true,open)
-                    current.original?.let { source ->
-                        Column(Modifier.fillMaxWidth().background(primary.copy(.06f),RoundedCornerShape(18.dp))
-                            .target(RoundedCornerShape(18.dp)) { original(source) }.padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PostHeader(source)
-                            PostBody(source,true,open)
+            val pager = rememberPagerState { current.pictures.size }
+            val quoted = current.original
+            val quotedPager = rememberPagerState { quoted?.pictures?.size ?: 0 }
+            PullRefresh(Modifier.fillMaxWidth().weight(1f),control = control,refresh = { request++ }) {
+                val scroll = refreshScroll()
+                Box(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(12.dp,10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PostHeader(current)
+                        PostBody(current,open,pager)
+                        quoted?.let { source ->
+                            Column(Modifier.fillMaxWidth().background(primary.copy(.06f),RoundedCornerShape(18.dp))
+                                .target(RoundedCornerShape(18.dp)) { original(source) }.padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PostHeader(source)
+                                PostBody(source,open,quotedPager)
+                            }
+                        }
+                        if (unavailable) Notice("未能加载完整动态") { request++ }
+                    }
+                    if (scroll.canScrollBackward) {
+                        Box(Modifier.align(Alignment.BottomEnd).padding(20.dp).size(48.dp)
+                            .clip(CircleShape).windowMaterial().target(CircleShape) {
+                                owner.launch { scroll.animateScrollTo(0) }
+                            },contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_back_to_top),"回到顶部",Modifier.size(24.dp),tint = primary)
                         }
                     }
-                    PostFooter(current)
-                    if (unavailable) Notice("未能加载完整动态") { request++ }
                 }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (current.pictures.size > 1) PictureStrip(current.pictures,pager)
+                if (quoted != null && quoted.pictures.size > 1) PictureStrip(quoted.pictures,quotedPager)
+                PostFooter(current)
             }
         }
         Spacer(Modifier.fillMaxHeight().width(1.dp).background(primary.copy(.11f)))
@@ -256,13 +281,17 @@ private fun PostHeader(post: Post, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PostBody(post: Post, detail: Boolean, open: (Clip) -> Unit) {
+private fun PostBody(post: Post, open: (Clip) -> Unit, pager: PagerState? = null) {
+    val detail = pager != null
     if (post.article.isNotBlank()) Text(post.article, fontWeight = FontWeight.Bold, color = primary,
         fontSize = 20.sp, maxLines = if (detail) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
     if (post.text.isNotBlank() && post.text != post.article) {
         EmoteText(post.text,post.emotes,if (detail) 20 else 18,if (detail) 30 else 26,if (detail) Int.MAX_VALUE else 5)
     }
-    if (post.pictures.isNotEmpty()) Pictures(post.pictures,detail)
+    if (post.pictures.isNotEmpty()) {
+        if (pager != null) PostPictures(post.pictures,pager)
+        else Pictures(post.pictures,detail = false)
+    }
     post.video?.let { video ->
         Column(Modifier.fillMaxWidth().target { open(video) }.padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp))

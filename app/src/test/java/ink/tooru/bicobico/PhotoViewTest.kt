@@ -6,6 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PhotoViewTest {
+    @Test fun detailUsesFullWidthAndInterpolatesHeightDuringSwipe() {
+        val wide = 16f/9
+        val tall = .25f
+        assertEquals(360f,postPictureHeight(640f,wide,tall,0f),.01f)
+        assertEquals(2560f,postPictureHeight(640f,tall,wide,0f),.01f)
+        assertEquals(1460f,postPictureHeight(640f,wide,tall,.5f),.01f)
+        assertEquals(1460f,postPictureHeight(640f,tall,wide,-.5f),.01f)
+    }
+
     @Test fun smallPreviewStartsAboveMinimumAndCanShrinkBeforeOriginalDownload() {
         val v=PhotoView()
         v.frame=Size(800f,600f)
