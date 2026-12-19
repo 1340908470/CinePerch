@@ -42,6 +42,7 @@ private const val HOUR = 3600000L
 
 // Persist only fixed categories and numeric measurements. No free-form strings from callers.
 internal enum class Metric(val columns: String) {
+    QUALITY("requested,fromQuality,fromCodec,toQuality,toCodec,reason,status,vipActive"),
     TRACK("sessionStartMs,audio,routeIndex,reading,status"),
     HTTP("scope,httpCode,headersMs"),
     PLAY("sessionStartMs,engine,live,quality,width,height,readyMs,bufferCount,bufferMs,phase,errorCode,speedPercent,firstFrameMs,renderedFrames,droppedFrames,playingMs"),

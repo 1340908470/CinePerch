@@ -81,7 +81,7 @@ class DiagnosticsDeviceTest {
                     files[entry.name] = zip.readBytes().decodeToString()
                 }
             }
-            assertEquals(9,files.size)
+            assertEquals(10,files.size)
             assertTrue(files.getValue("device.csv").trim().lines().size >= 2)
             assertEquals(72,JSONObject(files.getValue("02-checks.json")).getInt("historyHours"))
             assertTrue(files.getValue("03-events.txt").contains("HOME_READY"))

@@ -196,7 +196,8 @@ data class Detail(val clip: Clip, val parts: List<Clip> = emptyList(), val info:
 data class Stream(val url: String, val quality: Int, val options: List<Int>, val length: Long,
     val audio: String? = null, val width: Int = 0, val height: Int = 0, val labels: Map<Int,String> = emptyMap(),
     val videoBackup: List<String> = emptyList(), val audioBackup: List<String> = emptyList(),
-    val marks: List<VideoMark> = emptyList())
+    val marks: List<VideoMark> = emptyList(), val codecId: Int = 0,
+    val codecString: String = "", val bitrate: Int = -1, val fps: Float = -1f)
 
 internal fun qualityLabel(q: Int) = when (q) {
     127 -> "8K"
@@ -222,23 +223,9 @@ internal fun JSONObject.backups(): List<String> {
         .filter { it.isNotBlank() && it != mediaUrl() }.distinct().take(3)
 }
 
-internal fun dashStream(data: JSONObject, requested: Int): Stream? {
-    val dash = data.optJSONObject("dash") ?: return null
-    val video = dash.optJSONArray("video").objects().filter { it.optInt("id") > 0 && it.mediaUrl().isNotEmpty() }
-    val qualities = video.map { it.optInt("id") }.distinct().sortedDescending()
-    if (qualities.isEmpty()) return null
-    val selected = qualities.firstOrNull { it <= requested } ?: qualities.last()
-    val track = video.filter { it.optInt("id") == selected }.minBy {
-        when (it.optInt("codecid")) { 7 -> 0; 12 -> 1; else -> 2 }
-    }
-    val audio = dash.optJSONArray("audio").objects().filter { it.mediaUrl().isNotEmpty() }
-        .maxByOrNull { it.optInt("bandwidth") } ?: return null
-    val labels = data.optJSONArray("support_formats").objects().associate {
-        it.optInt("quality") to it.str("new_description").ifBlank { it.str("display_desc") }
-    }.filterValues { it.isNotBlank() }
-    return Stream(track.mediaUrl(),selected,qualities,0,audio.mediaUrl(),track.optInt("width"),track.optInt("height"),labels,track.backups(),audio.backups())
-}
-class ServiceError(message: String) : Exception(message)
+internal fun dashStream(data: JSONObject, requested: Int) = dashChoices(data,requested).firstOrNull()
+
+class ServiceError(message: String, val status: Int = 0, cause: Throwable? = null) : Exception(message,cause)
 
 fun timeLabel(seconds: Long): String {
     val n = seconds.coerceAtLeast(0)

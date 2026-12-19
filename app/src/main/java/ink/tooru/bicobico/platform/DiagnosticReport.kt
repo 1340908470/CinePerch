@@ -3,6 +3,8 @@ package ink.tooru.bicobico.platform
 import ink.tooru.bicobico.data.AppEvent
 import ink.tooru.bicobico.data.DiagnosticRow
 import ink.tooru.bicobico.data.Metric
+import ink.tooru.bicobico.data.QualityReason
+import ink.tooru.bicobico.data.qualityLabel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
@@ -57,6 +59,14 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
             val first = if (recent[12] < 0) "无样本" else "${recent[12]} ms"
             "首帧 $first · 掉帧 ${percent(recent[14],recent[13]+recent[14])} · 缓冲 ${percent(recent[8],recent[15]+recent[8])}"
         }))
+        rows.lastOrNull { it.type == Metric.QUALITY.name }?.values?.let { v ->
+            val cause = QualityReason.entries.find { it.id.toLong() == v[5] }?.label ?: "未知"
+            val from = qualityLabel(v[1].takeIf { it > 0 }?.toInt() ?: v[0].toInt())
+            fun codec(id: Long) = when (id) { 7L -> " AVC"; 12L -> " HEVC"; 13L -> " AV1"; else -> "" }
+            val target = if (v[3] > 0) " → " + qualityLabel(v[3].toInt()) + codec(v[4]) else ""
+            val code = if (v[6] == 0L) "" else " · ${v[6]}"
+            add(CheckResult("最近画质异常","$from${codec(v[2])}$target · $cause$code"))
+        }
         rows.lastOrNull { it.type == Metric.TRACK.name }?.values?.let {
             val track = if (it[1] == 1L) "音频" else "视频"
             val route = if (it[2] == 0L) "主线" else "备用 ${it[2]}"
@@ -105,6 +115,8 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 appendLine("DEPTH：0 CPU / 1 NPU 均衡 / 2 NPU 爆发 / 3 NPU 持续高性能。每组最多 300 次，耗时从读帧至深度上传，不含显示。")
                 appendLine("HTTP：共享客户端的请求，0 其他 / 1 站点接口 / 2 分段请求。状态码 0 为传输失败。响应头耗时不含正文下载。")
                 appendLine("DEVICE：启动时及有运行记录期间每隔至少 5 分钟采样，联网验证 1 通过 / 0 未通过。无操作期间可能没有样本。")
+                appendLine("QUALITY 记录画质切换及请求异常。画质或编码为 0 表示无对应分轨，status 为接口或播放器错误码，vipActive 为 1 有效 / 0 无效 / -1 未知。")
+                appendLine(QualityReason.entries.joinToString(" / ") { "${it.id} ${it.label}" })
                 appendLine("TRACK：实际播放分轨异常。audio 0 视频 / 1 音频，routeIndex 0 主线 / 1 起备用，reading 0 打开 / 1 读取。可按 sessionStartMs 关联 PLAY，单条异常可能已由重试恢复。")
                 appendLine("DASH：dashState 0 未登录跳过 / 1 已检测 / 2 无样片 / 3 登录失效 / 4 播放信息失败 / 5 无可测轨。编码 7 AVC / 12 HEVC / 13 AV1。-7 不支持的线路、-8 登录状态变化、-9 超出时限。")
                 appendLine("PROBE：手动实测。状态列 -1 无样本、-2 DNS 失败、-3 TLS 失败、-4 超时、-5 连接失败、-6 响应异常。接口业务码单独记录。直连对照仅忽略 HTTP 代理，不绕过 VPN。公共 DNS 为阿里 A / AAAA 对照，重合数不同可能由调度导致。分协议 HTTPS 忽略 HTTP 代理。下载为图片或视频请求的有效吞吐，含连接开销。视频主备成功码 206，空闲和下载时延为同一目标的 TCP 443 中位数。jitterTenthsMs 为相邻回包延迟差的平均绝对值，单位 0.1 ms。")

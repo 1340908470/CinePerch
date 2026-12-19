@@ -59,6 +59,7 @@ class DiagnosticsTest {
         File(directory.root,"diag-1.log").writeText(
             "$now HTTP 1 429 125\n$now HTTP 2 200 token=secret\n$now PLAY secret\n" +
             "$now START\n$now START https://example.com\n$now DEPTH 1 2 3\n" +
+            "$now QUALITY 127 120 12 120 13 6 4001 1\n" +
             "$now PLAY 1735689601000 2 0 80 1920 1080 300 2 410 3 4001 100\n" +
             "$now DEPTH 1735689601000 3 320 320 60 300 5 10 14 20 2\n")
         val report = DiagnosticReport(now, emptyList(),EventJournal(directory.root).recent(now))
@@ -71,7 +72,9 @@ class DiagnosticsTest {
                 files[entry.name] = zip.readBytes().decodeToString()
             }
         }
-        assertEquals(9,files.size)
+        assertEquals(10,files.size)
+        assertTrue(files.getValue("quality.csv").contains("127,120,12,120,13,6,4001,1"))
+        assertTrue(files.getValue("01-summary.txt").contains("4K HEVC → 4K AV1 · 解码失败"))
         assertTrue(files.values.none { it.contains("secret") || it.contains("https:") })
         assertEquals(72,JSONObject(files.getValue("02-checks.json")).getInt("historyHours"))
         assertTrue(files.getValue("01-summary.txt").contains("429"))

@@ -121,24 +121,54 @@ object Bili {
         }
     }
 
-    internal suspend fun playback(c: Clip, quality: Int, account: Account, progressive: Boolean = false): Stream = withContext(Dispatchers.IO) {
-        if (c.live) return@withContext account.livePlayback(c.room,quality)
-        var marks = emptyList<VideoMark>()
-        if (!progressive) {
-            val formats = try {
-                if (c.episode == 0L) account.videoFormats(c,quality)
-                else account.read("/pgc/player/web/v2/playurl?ep_id=${c.episode}&cid=${c.cid}&qn=$quality&fnval=4048&fnver=0&fourk=1")
+    internal data class Sources(val tracks: List<Stream>, val reason: QualityReason? = null)
+
+    internal suspend fun playback(c: Clip, quality: Int, account: Account, progressive: Boolean = false,
+                                  previousMarks: List<VideoMark> = emptyList()): Sources = withContext(Dispatchers.IO) {
+        if (c.live) return@withContext Sources(listOf(account.livePlayback(c.room,quality)))
+        var marks = previousMarks
+        var reason: QualityReason? = null
+        suspend fun formats(q: Int): JSONObject? {
+            try {
+                return if (c.episode == 0L) account.videoFormats(c,q)
+                else account.read("/pgc/player/web/v2/playurl?ep_id=${c.episode}&cid=${c.cid}&qn=$q&fnval=4048&fnver=0&fourk=1")
                     .optJSONObject("video_info")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (e: SignedOut) { throw e }
-              catch (_: Exception) { null }
-            if (formats != null && !formats.optBoolean("is_drm") && formats.optInt("is_drm") == 0 &&
-                formats.optInt("is_preview") == 0 && !formats.optBoolean("is_preview")) {
-                if (c.episode > 0) marks = streamMarks(formats)
-                val dash = dashStream(formats,quality)
-                if (dash != null) return@withContext dash.copy(marks = marks)
+              catch (e: Exception) {
+                reason = if (e is IOException || e.cause is IOException) QualityReason.NETWORK else QualityReason.API
+                qualityEvent(q,null,null,requireNotNull(reason),account.user,(e as? ServiceError)?.status ?: 0)
+                return null
             }
         }
+        if (!progressive) {
+            val first = formats(quality) ?: if (reason == QualityReason.NETWORK) {
+                kotlinx.coroutines.delay(350)
+                reason = null
+                formats(quality)
+            } else null
+            if (first != null && first.usableFormats()) {
+                if (c.episode > 0) marks = streamMarks(first)
+                val missing = first.missingQuality(quality,account.user)
+                val extra = missing?.let { formats(it) }?.takeIf { it.usableFormats() }
+                var rejected = false
+                val choices = dashChoices(first,quality,extra) { track ->
+                    deviceSupports(track).also { if (!it && track.optInt("id") == quality) rejected = true }
+                }.map { it.copy(marks = marks) }
+                if (choices.firstOrNull()?.quality == quality) return@withContext Sources(choices)
+                reason = if (rejected) QualityReason.DEVICE else first.restriction(quality,account.user)
+                    ?: reason ?: QualityReason.MISSING
+                qualityEvent(quality,null,choices.firstOrNull(),requireNotNull(reason),account.user)
+                if (choices.isNotEmpty()) return@withContext Sources(choices,reason)
+            } else if (reason == null) {
+                reason = if (first == null) QualityReason.API else QualityReason.RESTRICTED
+                qualityEvent(quality,null,null,requireNotNull(reason),account.user)
+            }
+        }
+        Sources(listOf(progressiveStream(c,quality,account,marks)),reason)
+    }
+
+    private suspend fun progressiveStream(c: Clip, quality: Int, account: Account, marks: List<VideoMark>): Stream {
         val path = when {
             c.episode > 0 -> "/pgc/player/web/playurl/html5?ep_id=${c.episode}&cid=${c.cid}&qn=$quality&fnval=1&platform=html5"
             else -> "/x/player/playurl?bvid=${c.bvid}&cid=${c.cid}&qn=$quality&fnval=0&platform=html5"
@@ -151,7 +181,7 @@ object Bili {
         if (body.optInt("is_preview") == 1 || body.optBoolean("is_preview") || body.optBoolean("is_drm") || body.optInt("is_drm") == 1)
             throw ServiceError("当前内容需要会员权限或受版权保护")
         val result = stream(body, false).copy(marks = (marks + streamMarks(body)).distinctBy { it.kind })
-        if (c.episode == 0L && result.length > 0) return@withContext result
+        if (c.episode == 0L && result.length > 0) return result
         val urls = streamCandidates(body)
         val check = client.newBuilder().callTimeout(5,TimeUnit.SECONDS).build()
         for (url in urls) {
@@ -160,14 +190,14 @@ object Bili {
                 check.newCall(probe).execute().use { response ->
                     if (response.isSuccessful) {
                         val length = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                        return@withContext result.copy(url = url, length = if (response.code == 206)
+                        return result.copy(url = url, length = if (response.code == 206)
                             length ?: result.length else 0L)
                     }
                 }
             } catch (_: IOException) { }
         }
         if (c.episode > 0) throw ServiceError("暂时无法连接片源，请换一集或重试")
-        result
+        return result
     }
 
     suspend fun tags(bvid: String) = withContext(Dispatchers.IO) {

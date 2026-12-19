@@ -83,6 +83,7 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
         http.read(buffer,offset,length)
     } catch (e: IOException) {
         record(preferred,e,true)
+        preferred = (preferred + 1) % (alternatives.size + 1)
         throw e
     }
     override fun open(dataSpec: DataSpec): Long {
@@ -153,6 +154,10 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var ready by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var ended by mutableStateOf(false)
+    var errorCause: Throwable? = null
+        private set
+    var errorCode = 0
+        private set
     var error by mutableStateOf<String?>(null)
     var duration by mutableLongStateOf(0)
     var position by mutableLongStateOf(0)
@@ -186,7 +191,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         else VideoMaterial(BlendingMode.OPAQUE, VideoDimensionMode.MONO, MaterialCullingMode.BACK)
         material = mat
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
-        Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} options=${stream.options} dash=${stream.audio != null}")
+        Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
         Diagnostics.record(when {
             !fallback -> AppEvent.PLAYER_NATIVE
             stereo -> AppEvent.PLAYER_3D
@@ -319,13 +324,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 metrics.playing(isPlaying)
                 playing = isPlaying
             }
-            override fun onPlayerError(error: PlaybackException) { fail("兼容播放失败 · ${error.errorCode}",error.errorCode) }
+            override fun onPlayerError(error: PlaybackException) {
+                errorCause = error.cause
+                fail("兼容播放失败 · ${error.errorCode}",error.errorCode)
+            }
         })
         val audio = stream.audio
         if (audio != null) {
             fun track(url: String, alternatives: List<String>, sound: Boolean = false) = ProgressiveMediaSource.Factory {
                 TrackSource(http.createDataSource(),alternatives,metrics.start,sound)
-            }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(0))
+            }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(2))
                 .createMediaSource(MediaItem.fromUri(url))
             p.setMediaSource(MergingMediaSource(true,track(stream.url,stream.videoBackup),
                 track(audio,stream.audioBackup,true)))
@@ -387,6 +395,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         metrics.finish(true,code)
         Diagnostics.record(AppEvent.PLAYER_ERROR)
         Log.w("BiCoBiCo",message)
+        errorCode = code
         error = message
         playing = false
     }
@@ -505,7 +514,7 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
     LaunchedEffect(session, session.ready) {
         if (!session.ready) {
             delay(18000)
-            if (!session.ready && session.error == null) session.fail("连接超时")
+            if (!session.ready && session.error == null) session.fail("连接超时",PlaybackException.ERROR_CODE_TIMEOUT)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -60,6 +60,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val resolutionKey = if (source.live) "liveResolution" else "resolution"
     var quality by remember { mutableIntStateOf(prefs.getInt(resolutionKey,if (source.live) 10000 else 80)) }
     var trackOptions by remember { mutableStateOf(emptyList<Int>()) }
+    var remaining by remember { mutableStateOf(emptyList<Stream>()) }
+    var previousMarks by remember { mutableStateOf(emptyList<VideoMark>()) }
+    var previousQuality by remember { mutableIntStateOf(0) }
     var progressive by remember { mutableStateOf(false) }
     var qualityNotice by remember { mutableStateOf("") }
     var stream by remember { mutableStateOf<Stream?>(null) }
@@ -123,18 +126,22 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
         catch (e: Exception) { infoError = e.readable(); recLoading = false }
     }
-    LaunchedEffect(detail?.clip?.key, quality, attempt, progressive) {
+    LaunchedEffect(detail?.clip?.key, quality, attempt, progressive, account.checking) {
+        if (account.checking) return@LaunchedEffect
         val c = detail?.clip ?: return@LaunchedEffect
         streamError = null
         try {
-            val loaded = Bili.playback(c,quality,account,progressive)
+            val sources = Bili.playback(c,quality,account,progressive,previousMarks)
+            val loaded = sources.tracks.first()
+            remaining = sources.tracks.drop(1)
             if (loaded.audio != null) trackOptions = loaded.options
             stream = loaded.copy(options = (loaded.options + trackOptions).distinct())
             if (c.live && attempt > 0 && loaded.quality != quality)
                 qualityNotice = "当前直播画质为 " + (loaded.labels[loaded.quality] ?: liveQualityLabel(loaded.quality))
-            if (!c.live && (progressive || (attempt > 0 && loaded.quality != quality)))
-                qualityNotice = "当前片源已切换至 ${qualityLabel(loaded.quality)}"
+            if (!c.live && !progressive && (sources.reason != QualityReason.MISSING || attempt > 0))
+                previousQuality = quality
         }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { streamError = e.readable() }
     }
     var relatedRequest by remember { mutableIntStateOf(0) }
@@ -289,7 +296,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (session?.error != null && session.audioMode != AudioMode.OFF) {
             preservePlayback()
             audioFailed = true
-            qualityNotice = "已切换至普通音频"
             return@LaunchedEffect
         }
         if (session?.error != null && stereo) {
@@ -299,8 +305,18 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (session?.error != null && input?.audio != null && !progressive) {
             if (session.position > 0) start = session.position
             previousAspect = session.aspect
-            stream = null
-            progressive = true
+            val next = remaining.firstOrNull()
+            val reason = playbackFailure(session.errorCode,session.errorCause)
+            qualityEvent(quality,input,next,reason,account.user,session.errorCode)
+            if (previousQuality == 0) previousQuality = input.quality
+            if (next != null) {
+                remaining = remaining.drop(1)
+                stream = next
+            } else {
+                previousMarks = input.marks
+                stream = null
+                progressive = true
+            }
             return@LaunchedEffect
         }
         if (session?.error != null && fallback && source.live && input != null && input.videoBackup.isNotEmpty()) {
@@ -322,11 +338,24 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
         if (q != quality) prefs.edit().putInt(resolutionKey,q).apply()
         qualityNotice = ""
+        remaining = emptyList()
+        previousMarks = emptyList()
+        previousQuality = 0
+        trackOptions = emptyList()
         stream = null; progressive = false; fallback = false; quality = q; attempt++
         if (detail == null) reload++
     }
-    val failure = infoError ?: streamError ?: session?.error
-    val active = session?.ready == true && failure == null
+    // Recoverable errors are handled above. Never flash the terminal retry panel between players.
+    val recovering = session?.error != null && (session.audioMode != AudioMode.OFF || stereo ||
+        (input?.audio != null && !progressive) || !fallback || (source.live && input?.videoBackup?.isNotEmpty() == true))
+    val failure = infoError ?: streamError ?: session?.error?.takeUnless { recovering }
+    val active = session?.ready == true && !recovering && failure == null
+    LaunchedEffect(session,active) {
+        if (active && !source.live && input != null) {
+            downgradeNotice(previousQuality,input.quality)?.let { qualityNotice = it }
+            previousQuality = input.quality
+        }
+    }
     val timeline = rememberVideoTimeline(detail,input,cachedChapters,opts.timeline,opts.communitySources,
         session?.duration ?: 0L,reload)
     val marks = rememberPlayerMarks(session,timeline,panels.locked,clip.key)

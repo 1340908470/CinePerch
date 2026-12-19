@@ -77,13 +77,18 @@ internal fun scanStatus(code: Int) = when (code) {
 
 internal data class Profile(val id: Long, val name: String, val face: String, val level: Int,
     val vip: String, val coins: Double, val following: Long? = null, val fans: Long? = null,
-    val posts: Long? = null, val signature: String = "")
+    val posts: Long? = null, val signature: String = "", val vipActive: Boolean? = null)
 
 internal fun profile(data: JSONObject): Profile {
     if (!data.optBoolean("isLogin") || data.optLong("mid") <= 0) throw SignedOut()
     return Profile(data.getLong("mid"), data.str("uname"), data.str("face").secureUrl(),
         data.optJSONObject("level_info")?.optInt("current_level") ?: 0,
-        data.optJSONObject("vip_label")?.str("text").orEmpty(), data.optDouble("money", 0.0))
+        data.optJSONObject("vip_label")?.str("text").orEmpty(), data.optDouble("money", 0.0),
+        vipActive = when (data.optInt("vipStatus",data.optJSONObject("vip")?.optInt("status",-1) ?: -1)) {
+            1 -> true
+            0 -> false
+            else -> null
+        })
 }
 
 // This client never follows redirects or shares a cookie jar with covers, playback or the browser.
@@ -236,7 +241,7 @@ internal class Account(context: Context) {
                 }
                 if (!response.isSuccessful) trace(null,null)
                 if (feed) feedLimit(response.code,response.header("Retry-After"))?.let { throw it }
-                if (!response.isSuccessful) throw ServiceError("请求失败 · HTTP ${response.code}")
+                if (!response.isSuccessful) throw ServiceError("请求失败 · HTTP ${response.code}",response.code)
                 val root = JSONObject(response.body?.string() ?: throw IOException())
                 if (url == "$API/x/web-interface/nav") {
                     // The public navigation response also supplies image metadata to signed-out viewers.
@@ -248,8 +253,8 @@ internal class Account(context: Context) {
                 when (code) {
                     0 -> Unit
                     -101 -> throw SignedOut()
-                    -352, -412 -> throw ServiceError("访问暂时受限，请稍后重试")
-                    else -> throw ServiceError(root.str("message").take(60).ifBlank { "暂时无法加载" })
+                    -352, -412 -> throw ServiceError("访问暂时受限，请稍后重试",code)
+                    else -> throw ServiceError(root.str("message").take(60).ifBlank { "暂时无法加载" },code)
                 }
                 (root.optJSONObject("data") ?: root.optJSONObject("result") ?: JSONObject().put("items", root.optJSONArray("data"))) to Cookie.parseAll(request.url, response.headers)
             }
@@ -346,7 +351,7 @@ internal class Account(context: Context) {
         val keys = wbiImages
         if (keys != null) {
             val query = videoQuery(fields,keys,System.currentTimeMillis()/1000)
-            if (query != null) return get("/x/player/wbi/playurl?$query")
+            if (query != null && user != null) return get("/x/player/wbi/playurl?$query")
         }
         return read("/x/player/playurl?" + fields.entries.joinToString("&") { "${it.key}=${it.value}" })
     }
@@ -462,7 +467,7 @@ internal class Account(context: Context) {
                 is java.net.SocketTimeoutException -> "请求超时，请重试"
                 is java.net.UnknownHostException -> "无法连接到哔哩哔哩"
                 else -> "网络连接失败 · ${e.javaClass.simpleName}"
-            })
+            }, cause = e)
         } catch (e: SignedOut) {
             if (cookie == auth) {
                 logout()
