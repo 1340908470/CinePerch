@@ -207,9 +207,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val input = stream
     var audioFailed by remember(attempt) { mutableStateOf(false) }
     val audioMode = if (audioFailed) AudioMode.OFF else opts.audioMode
+    val routes = remember(input) { ink.tooru.bicobico.player.StreamRoutes() }
     val session = remember(input, fallback, attempt, stereo, audioMode) {
         input?.let { Playback(context.applicationContext, source.live,
-            fallback || stereo || it.audio != null || audioMode != AudioMode.OFF, stereo, autoplay, audioMode).also { next ->
+            fallback || stereo || it.audio != null || audioMode != AudioMode.OFF, stereo, autoplay, audioMode, routes).also { next ->
             next.aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else previousAspect
             next.volume = volume
             next.muted = muted

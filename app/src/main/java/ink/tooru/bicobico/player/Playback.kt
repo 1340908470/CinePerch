@@ -24,7 +24,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import android.net.Uri
@@ -76,9 +75,17 @@ internal fun mediaFailure(error: IOException): Long {
 }
 
 /** Retry only CDN alternatives supplied for this exact track. Preserve byte offsets on seeks. */
-private class TrackSource(private val http: HttpDataSource, private val alternatives: List<String>,
-                          private val session: Long, private val audio: Boolean) : DataSource by http {
-    private var preferred = 0
+private class TrackSource(private val factory: HttpDataSource.Factory, private val alternatives: List<String>,
+                          private val session: Long, private val audio: Boolean, private val routes: TrackRoutes)
+    : androidx.media3.datasource.BaseDataSource(true) {
+    private class Connection(val http: HttpDataSource, val index: Int, val length: Long,
+                             val buffer: ByteArray, val buffered: Int) : AutoCloseable {
+        var offset = 0
+        override fun close() = http.close()
+    }
+    private var current: Connection? = null
+    override fun getUri() = current?.http?.uri
+    override fun getResponseHeaders() = current?.http?.responseHeaders ?: emptyMap()
     private var lastOpen: MediaDetail? = null
     private fun requestDetail(index: Int, host: String?, status: Int) =
         MediaDetail(session,"request",audio = if (audio) 1 else 0,route = index,host = host,httpStatus = status)
@@ -88,39 +95,66 @@ private class TrackSource(private val http: HttpDataSource, private val alternat
         Diagnostics.measure(Metric.TRACK,session,if (audio) 1L else 0L,index.toLong(),
             if (reading) 1L else 0L,mediaFailure(error))
     }
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
-        http.read(buffer,offset,length)
-    } catch (e: IOException) {
-        Diagnostics.media(requestDetail(preferred,http.uri?.host,http.responseCode).failed(e,"read"))
-        record(preferred,e,true)
-        preferred = (preferred + 1) % (alternatives.size + 1)
-        throw e
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val c = requireNotNull(current)
+        val size = try {
+            if (c.offset < c.buffered) {
+                val n = minOf(length,c.buffered - c.offset)
+                c.buffer.copyInto(buffer,offset,c.offset,c.offset+n)
+                c.offset += n
+                n
+            } else c.http.read(buffer,offset,length)
+        } catch (e: IOException) {
+            Diagnostics.media(requestDetail(c.index,c.http.uri?.host,c.http.responseCode).failed(e,"read"))
+            record(c.index,e,true)
+            routes.failed(c.index,alternatives.size + 1)
+            throw e
+        }
+        if (size > 0) bytesTransferred(size)
+        return size
     }
+
     override fun open(dataSpec: DataSpec): Long {
+        transferInitializing(dataSpec)
         val locations = listOf(dataSpec.uri) + alternatives.map(Uri::parse)
-        for (i in locations.indices) {
-            val index = (preferred + i) % locations.size
+        val start = android.os.SystemClock.elapsedRealtime()
+        val c = routes.open(locations.size) { index ->
+            val http = factory.createDataSource()
             try {
                 val request = dataSpec.withUri(locations[index])
                 val size = http.open(if (request.position == 0L && request.length < 0)
                     request.withAdditionalHeaders(mapOf("Range" to "bytes=0-")) else request)
-                val detail = requestDetail(index,http.uri?.host ?: locations[index].host,http.responseCode)
-                if (detail != lastOpen) Diagnostics.media(detail)
-                lastOpen = detail
-                preferred = index
-                return size
-            } catch (e: IOException) {
-                lastOpen = null
+                // A CDN may send headers and stall. Only accept it once media bytes arrive.
+                val prefix = ByteArray(16384)
+                val n = if (size == 0L) 0 else http.read(prefix,0,prefix.size)
+                if (n < 0 && size > 0) throw java.io.EOFException()
+                Connection(http,index,size,prefix,n)
+            } catch (e: Exception) {
                 val status = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: http.responseCode
-                Diagnostics.media(requestDetail(index,http.uri?.host ?: locations[index].host,status).failed(e,"open"))
-                http.close()
-                record(index,e,false)
-                Log.i("BiCoBiCo","Media source ${index+1}/${locations.size} failed: " +
-                    ((e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: e.javaClass.simpleName))
-                if (Thread.currentThread().isInterrupted || i == locations.lastIndex) throw e
+                runCatching { http.close() }
+                if (e is IOException) {
+                    Diagnostics.media(requestDetail(index,locations[index].host,status).failed(e,"open"))
+                    record(index,e,false)
+                }
+                throw e
             }
         }
-        throw IOException("Missing media URL")
+        current = c
+        val detail = requestDetail(c.index,c.http.uri?.host ?: locations[c.index].host,c.http.responseCode)
+        if (detail != lastOpen) {
+            Diagnostics.media(detail)
+            Log.i("BiCoBiCo","Track audio=$audio route=${c.index} firstBytesMs=${android.os.SystemClock.elapsedRealtime()-start}")
+        }
+        lastOpen = detail
+        transferStarted(dataSpec)
+        return c.length
+    }
+
+    override fun close() {
+        val c = current ?: return
+        current = null
+        try { c.close() } finally { transferEnded() }
     }
 }
 
@@ -145,7 +179,8 @@ internal class SeekFeedback {
 /** One session owns one video entity. Layout changes only resize the mesh. */
 internal class Playback(private val context: Context, val live: Boolean, val fallback: Boolean,
                         val stereo: Boolean = false, private var autoplay: Boolean = true,
-                        val audioMode: AudioMode = AudioMode.OFF) {
+                        val audioMode: AudioMode = AudioMode.OFF,
+                        private val routes: StreamRoutes = StreamRoutes()) {
     private var panelAudio: PanelAudio? = null
     val playRequested get() = autoplay
     private var renderer: StereoRenderer? = null
@@ -295,6 +330,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private fun openCompatibility(stream: Stream, start: Long, input: Surface) {
         val http = playbackHttp(stream.audio != null,live)
         val builder = ExoPlayer.Builder(context)
+        if (!live) builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(50000,50000,900,2500).build())
         if (audioMode != AudioMode.OFF) {
             val audio = PanelAudio(context,requireNotNull(entity),audioMode) { fail("空间音频不可用") }
             panelAudio = audio
@@ -374,7 +411,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val audio = stream.audio
         if (audio != null) {
             fun track(url: String, alternatives: List<String>, sound: Boolean = false) = ProgressiveMediaSource.Factory {
-                TrackSource(http.createDataSource(),alternatives,metrics.start,sound)
+                TrackSource(http,alternatives,metrics.start,sound,if (sound) routes.audio else routes.video)
             }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(2))
                 .createMediaSource(MediaItem.fromUri(url))
             p.setMediaSource(MergingMediaSource(true,track(stream.url,stream.videoBackup),
