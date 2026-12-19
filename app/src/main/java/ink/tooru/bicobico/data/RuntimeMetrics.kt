@@ -43,7 +43,8 @@ internal class PlaybackMetrics(private val engine: Long, private val live: Boole
     private var phase = 0L
     private var code = 0L
     private var speed = 1f
-    private var firstFrameMs = -1L
+    var firstFrameMs = -1L
+        private set
     private var playStart = -1L
     private var played = 0L
     private var rendered = -1L

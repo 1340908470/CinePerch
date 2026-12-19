@@ -56,6 +56,16 @@ private val decoders by lazy {
     MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filterNot { it.isEncoder }
 }
 
+internal fun decoderAcceleration(name: String): String? = try {
+    decoders.find { it.name == name }?.let {
+        when {
+            it.isHardwareAccelerated -> "硬件解码"
+            it.isSoftwareOnly -> "软件解码"
+            else -> null
+        }
+    }
+} catch (_: RuntimeException) { null }
+
 internal fun deviceSupports(track: JSONObject): Boolean {
     val mime = when (track.optInt("codecid")) {
         7 -> "video/avc"

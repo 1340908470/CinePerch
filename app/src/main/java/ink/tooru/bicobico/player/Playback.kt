@@ -156,6 +156,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private var pendingNativeSeekUntil = 0L
     private var source: RangeSource? = null
     private var exo: ExoPlayer? = null
+    private var videoDecoder: String? = null
+    private var audioDecoder: String? = null
     private var target: SurfaceRenderTexture? = null
     private var surface: Surface? = null
     private var entity: Entity? = null
@@ -314,7 +316,12 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             }
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
                                                    initializedTimestampMs: Long, initializationDurationMs: Long) {
+                videoDecoder = decoderName
                 Diagnostics.media(MediaDetail(metrics.start,"decoder",decoder = decoderName))
+            }
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                                                   initializedTimestampMs: Long, initializationDurationMs: Long) {
+                audioDecoder = decoderName
             }
         })
         renderer?.let { stereoRenderer ->
@@ -408,6 +415,28 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         position = ms
         pendingNativeSeekUntil = android.os.SystemClock.elapsedRealtime() + 1500L
         player.seekTo(ms)
+    }
+
+    // Called on the player thread only while the information tab is visible.
+    fun playbackStats(): PlaybackStats {
+        val p = exo?.takeUnless { closed }
+        val counters = p?.videoDecoderCounters?.also { it.ensureUpdated() }
+        return PlaybackStats(
+            engine = if (fallback && !stereo) "Media3 · ExoPlayer" else engine,
+            state = when {
+                error != null -> "播放失败"
+                ended -> "已结束"
+                p?.playbackState == Player.STATE_BUFFERING -> "缓冲中"
+                playing -> "播放中"
+                ready -> "已暂停"
+                else -> "加载中"
+            },
+            position = position, duration = duration, speed = speed, volume = if (muted) 0f else volume,
+            audioMode = audioMode.label, firstFrameMs = metrics.firstFrameMs,
+            bufferedMs = p?.totalBufferedDuration, rendered = counters?.renderedOutputBufferCount,
+            dropped = counters?.droppedBufferCount, width = p?.videoSize?.width ?: 0, height = p?.videoSize?.height ?: 0,
+            video = p?.videoFormat, audio = p?.audioFormat, videoDecoder = videoDecoder, audioDecoder = audioDecoder
+        )
     }
 
     private fun sampleFrames() {

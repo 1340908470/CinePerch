@@ -495,9 +495,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
             Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_cross,"关闭播放与弹幕设置") { setSettings(false) }
-                listOf("播放","弹幕","其他设置","3D").forEachIndexed { i,label ->
-                    PlayerTab(label,panels.settingsTab == i,Modifier.weight(if (i == 2) 1.5f else 1f)) { if (!panels.locked) panels.settingsTab = i }
-                }
+                SettingsTabs(panels,Modifier.weight(1f))
+            }
+            if (panels.settingsTab == INFO_TAB) {
+                PlaybackInfoPanel(clip,playingTitle,quality,input,session,Modifier.weight(1f))
+                return@Column
             }
             Column(Modifier.weight(1f).verticalScroll(settingsScroll).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
