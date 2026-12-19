@@ -33,6 +33,9 @@ internal data class PlayerSize(val height: Int, val width: Int) {
     // A portrait toolbar can extend under the side panels without widening the video.
     fun controlsFor(portrait: Boolean) = if (portrait) copy(width = width.coerceAtLeast(812)) else this
 
+    // The quality button starts at the left edge of the centered multi-row bar.
+    fun stackedMenuInset(barWidth: Int) = (barWidth - windowWidth).coerceAtLeast(0) / 2f
+
     fun sideHeight(barWidth: Int, barHeight: Int, belowPicture: Boolean): Int = when {
         barWidth > windowWidth || barHeight <= 0 -> height
         belowPicture -> height + BAR_GAP + barHeight

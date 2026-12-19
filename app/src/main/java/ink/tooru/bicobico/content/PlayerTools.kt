@@ -318,7 +318,7 @@ internal fun Choice(label: String, selected: Boolean, select: () -> Unit) {
 }
 
 @Composable
-internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, change: (Int) -> Unit) {
+internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, stackedInset: Dp?, change: (Int) -> Unit) {
     var expanded by remember(input) { mutableStateOf(false) }
     val quality = input?.quality ?: 0
     Box {
@@ -340,7 +340,7 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, change:
             contentAlignment = Alignment.Center) {
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
         }
-        if (expanded && input != null) Menu(positionProvider = aboveBar(), onDismissRequest = { expanded = false }) {
+        if (expanded && input != null) Menu(positionProvider = aboveBar(stackedInset), onDismissRequest = { expanded = false }) {
             Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
                 Text("画质",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
                 input.options.sortedDescending().forEach { q ->
@@ -355,8 +355,9 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, change:
 }
 
 @Composable
-private fun aboveBar() = rememberMenuPositionProvider(
-    horizontalPlacement = HorizontalPlacement.alignEnd(),
+private fun aboveBar(stackedInset: Dp?) = rememberMenuPositionProvider(
+    horizontalPlacement = if (stackedInset != null) HorizontalPlacement.alignStart(offset = stackedInset)
+        else HorizontalPlacement.alignEnd(),
     verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
 )
 

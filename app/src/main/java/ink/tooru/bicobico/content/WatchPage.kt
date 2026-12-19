@@ -348,8 +348,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val stacked = multiLine && !panels.locked
     val belowPicture = stacked || (portrait && !panels.locked)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
+    val barWidth = with(density) { barSize.width.toDp().value.roundToInt() }
     val sideHeight = with(density) {
-        layout.sideHeight(barSize.width.toDp().value.roundToInt(),barSize.height.toDp().value.roundToInt(),belowPicture)
+        layout.sideHeight(barWidth,barSize.height.toDp().value.roundToInt(),belowPicture)
     }
     // Persist the last accepted size even when another clip is opened immediately after a drag.
     DisposableEffect(prefs,profile.key) {
@@ -417,7 +418,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     val qualityMenu: @Composable () -> Unit = {
-        QualityMenu(input,active,source.live) { retry(it) }
+        val inset = if (stacked) layout.stackedMenuInset(barWidth).dp else null
+        QualityMenu(input,active,source.live,inset) { retry(it) }
     }
     var stereoOpen by remember(portrait,panels.locked,active) { mutableStateOf(false) }
     val stereoPopup: @Composable () -> Unit = {

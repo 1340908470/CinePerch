@@ -14,6 +14,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerSizeTest {
+    @Test fun stackedQualityMenuStaysInsideThePictureWindow() {
+        assertEquals(0f,PlayerSize.fit(560,16f/9).stackedMenuInset(810),0f)
+        assertEquals(182f,PlayerSize.fit(768,9f/16).stackedMenuInset(796),0f)
+        assertEquals(60f,PlayerSize.fit(360,0.5f).stackedMenuInset(440),0f)
+    }
+
     @Test fun openingWaitsForTheRequestedOrientationAndSavedHeight() {
         val portrait = PlayerSize.fit(768,9f/16)
         assertFalse(portrait.matchesWindow(996f,631f))
