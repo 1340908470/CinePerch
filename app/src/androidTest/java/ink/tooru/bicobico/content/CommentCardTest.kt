@@ -64,6 +64,22 @@ class CommentCardTest {
         assertEquals("https://www.bilibili.com/bangumi/play/ep12345",scan(long))
     }
 
+    @Test fun shareRendersLinkTitle() = runBlocking {
+        val url = "https://b23.tv/abc"
+        val title = "海边列车的夏日旅行"
+        val comment = Comment("橘子汽水不加冰","终于找到这段风景的出处了！\n推荐 $url，\n傍晚那段真的很美。",
+            likes = 2316, count = 86, level = 5, timestamp = 1786876920, linkTitles = mapOf(url to title))
+        val card = context.commentCard(clip,comment)
+        val expected = context.commentCard(clip,comment.copy(message = comment.message.replace(url,title)))
+        assertFalse(card.sameAs(expected))
+        assertTrue((265 until 550).any { y ->
+            (75 until 1005).any { x -> card.getPixel(x,y) == 0xff405984.toInt() }
+        })
+        java.io.File(context.cacheDir,"comment-link.png").outputStream().use {
+            assertTrue(card.compress(Bitmap.CompressFormat.PNG,100,it))
+        }
+    }
+
     @Test fun shareAndSaveSameCard() = runBlocking {
         val comment = Comment("橘子汽水不加冰","小时候坐火车，\n总觉得月亮在跟着我跑。\n长大了才发现，\n它也陪我回了好多次家。",
             likes = 2316, count = 86, level = 5, timestamp = 1786876920)

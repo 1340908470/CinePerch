@@ -99,7 +99,7 @@ internal fun EmoteText(body: String, icons: Map<String,String>, font: Int, line:
         val owner = LocalSpaceOwner.current
         val style = PicoTheme.typography.bodyMedium.copy(fontSize = font.sp,lineHeight = line.sp,fontWeight = FontWeight.SemiBold)
         links.forEach { link ->
-            val supplied = linkTitles?.get(link.original) ?: linkTitles?.get(link.url)
+            val supplied = link.suppliedTitle(linkTitles)
             val label = key(link.url,supplied) {
                 val title by produceState(supplied) {
                     if (supplied.isNullOrBlank()) value = pageTitle(link.url)

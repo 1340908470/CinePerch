@@ -1,9 +1,33 @@
 package ink.tooru.bicobico.content
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 internal data class WebLink(val range: IntRange, val original: String, val url: String) {
+    fun suppliedTitle(titles: Map<String,String>?) = titles?.get(original) ?: titles?.get(url)
     fun label(title: String?) = title?.trim()?.takeIf { it.isNotEmpty() } ?: original
+}
+
+internal suspend fun commentCardText(body: String, titles: Map<String,String>,
+                                     onLink: (IntRange) -> Unit = {},
+                                     lookup: suspend (String) -> String? = ::pageTitle): String = coroutineScope {
+    val links = webLinks(body)
+    if (links.isEmpty()) return@coroutineScope body
+    val previews = links.filter { it.suppliedTitle(titles).isNullOrBlank() }
+        .map { it.url }.distinct().associateWith { async { lookup(it) } }
+    buildString {
+        var start = 0
+        for (link in links) {
+            append(body, start, link.range.first)
+            val title = link.suppliedTitle(titles)
+            val offset = length
+            append(link.label(if (title.isNullOrBlank()) previews.getValue(link.url).await() else title))
+            onLink(offset until length)
+            start = link.range.last + 1
+        }
+        append(body, start, body.length)
+    }
 }
 
 private val webAddress = Regex(

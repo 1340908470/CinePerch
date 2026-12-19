@@ -2,6 +2,9 @@ package ink.tooru.bicobico.content
 
 import android.content.Context
 import android.graphics.*
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ReplacementSpan
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
@@ -37,7 +40,37 @@ internal suspend fun Context.commentCard(clip: Clip, comment: Comment, post: Pos
     val avatar = async { cardAvatar(comment.avatar) }
     val cover = async { loadCardImage(clip.cover, 1080) }
     val pictures = comment.pictures.take(9).map { async { loadCardImage(it.url, 640) } }
-    drawCard(clip, comment, avatar.await(), cover.await(), pictures.awaitAll(),post?.link ?: clip.cardLink)
+    val ranges = mutableListOf<IntRange>()
+    val message = SpannableString(commentCardText(comment.message.trim(), comment.linkTitles, onLink = { ranges.add(it) }))
+    for (range in ranges) {
+        message.setSpan(CardLinkSpan(this@commentCard, message.substring(range)), range.first, range.last + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    drawCard(clip, comment, avatar.await(), cover.await(), pictures.awaitAll(), post?.link ?: clip.cardLink, message)
+}
+
+// Keep the icon and its single-line label together, scaled from the 16sp comment row.
+private class CardLinkSpan(context: Context, label: String) : ReplacementSpan() {
+    private val ink = text(56, 0xff405984.toInt()).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+    }
+    private val icon = context.getDrawable(R.drawable.ic_link)!!.mutate().apply {
+        setTint(ink.color)
+        setBounds(0, 0, 56, 56)
+    }
+    private val title = TextUtils.ellipsize(label, ink, 212 * 3.5f - 67, TextUtils.TruncateAt.END).toString()
+
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?) =
+        67 + kotlin.math.ceil(ink.measureText(title)).toInt()
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float,
+                      top: Int, y: Int, bottom: Int, paint: Paint) {
+        canvas.withSave {
+            translate(x, y + (ink.ascent() + ink.descent()) / 2 - 28)
+            icon.draw(this)
+        }
+        canvas.drawText(title, x + 67, y.toFloat(), ink)
+    }
 }
 
 internal suspend fun Context.postCard(post: Post): Bitmap = withContext(Dispatchers.Default) {
@@ -163,8 +196,7 @@ internal suspend fun Context.videoCard(clip: Clip): Bitmap = withContext(Dispatc
 }
 
 private fun Context.drawCard(clip: Clip?, c: Comment, avatar: Bitmap, cover: Bitmap?, pictures: List<Bitmap?>,
-                             link: String?): Bitmap {
-    val message = c.message.trim()
+                             link: String?, message: CharSequence = c.message.trim()): Bitmap {
     val body = StaticLayout.Builder.obtain(message, 0, message.length, text(56, bold = true), 930)
         .setIncludePad(false).setLineSpacing(18f, 1f).setMaxLines(32)
         .setEllipsize(TextUtils.TruncateAt.END).build()

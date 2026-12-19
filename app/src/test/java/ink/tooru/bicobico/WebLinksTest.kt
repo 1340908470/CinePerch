@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WebLinksTest {
+    @Test fun shareUsesCommentTitlesAndPreservesSurroundingText() = kotlinx.coroutines.runBlocking {
+        val calls = mutableListOf<String>()
+        val text = commentCardText("看 b23.tv/abc，example.org！\nexample.org 或 example.net。",
+            mapOf("https://b23.tv/abc" to "视频标题")) { url ->
+            calls.add(url)
+            if (url == "https://example.org") " 网页标题 " else null
+        }
+        assertEquals("看 视频标题，网页标题！\n网页标题 或 example.net。", text)
+        assertEquals(listOf("https://example.org", "https://example.net"), calls)
+    }
+
     @Test fun displayedTitleNeverReplacesOriginalAddress() {
         val raw = "b23.tv/AbCd?a=1&b=%2F#part"
         val link = webLinks(raw).single()
