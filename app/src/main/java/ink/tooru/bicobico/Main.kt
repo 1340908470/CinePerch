@@ -24,6 +24,7 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
     }
     WindowContainer(id = CREATOR_WINDOW, form = Form.Planar,
         targetActivity = CreatorActivity::class.java,
+        enableMaterialBackground = false,
         defaultSize = WindowContainerSize(width = 960.dp, height = 740.dp)) {
         with(windows) { Creator() }
     }

@@ -16,8 +16,6 @@ import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
-import com.pico.spatial.ui.foundation.material.backgroundMaterial
-import com.pico.spatial.ui.platform.Material
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -82,7 +80,7 @@ internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
         LaunchedEffect(Unit) { shown = true }
         val slide by animateFloatAsState(if (shown) 1f else 0f,tween(170),label = "提示")
         Row(Modifier.graphicsLayer { translationX = (1-slide)*8.dp.toPx(); alpha = slide }
-            .clip(CircleShape).backgroundMaterial(enable = true,style = Material.Regular)
+            .clip(CircleShape).windowMaterial()
             .padding(start = 16.dp,end = 3.dp),verticalAlignment = Alignment.CenterVertically) {
             if (change != null) {
                 Text("已跳至 ${timeLabel(change.destination/1000)}",color = primary,fontSize = 14.sp)

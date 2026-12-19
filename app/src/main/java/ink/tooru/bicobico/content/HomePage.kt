@@ -224,8 +224,9 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     val mine = !searching && channel == Channel.MINE
     if (showNavigation) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
-        enableMaterialBackground = true, cornerRadius = 32.dp) {
+        enableMaterialBackground = false, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().clip(CircleShape).windowMaterial())
             Box(Modifier.size(56.dp).choiceTarget(mine,CircleShape) {
                 if (mine) control.reselect()
                 else { navigation.search = null; channel = Channel.MINE }

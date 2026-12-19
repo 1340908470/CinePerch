@@ -41,8 +41,6 @@ import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
-import com.pico.spatial.ui.foundation.material.backgroundMaterial
-import com.pico.spatial.ui.platform.Material
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
@@ -77,7 +75,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
     PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
-                .backgroundMaterial(enable = true,style = Material.Regular).padding(4.dp)
+                .windowMaterial().padding(4.dp)
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
                 else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }

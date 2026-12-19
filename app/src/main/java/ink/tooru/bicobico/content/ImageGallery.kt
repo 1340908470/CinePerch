@@ -31,8 +31,6 @@ import coil.request.ImageRequest
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.gesture.detectSpatialScaleGesture
-import com.pico.spatial.ui.foundation.material.backgroundMaterial
-import com.pico.spatial.ui.platform.Material
 import com.pico.spatial.ui.platform.containers.*
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.Picture
@@ -163,7 +161,7 @@ private fun ZoomControl(view: PhotoView,width: Dp) {
 @Composable
 private fun FloatingTool(icon: Int,label: String,enabled: Boolean=true,click: ()->Unit) {
     Box(Modifier.size(40.dp).clip(CircleShape)
-        .backgroundMaterial(enable=true,style=Material.Regular),contentAlignment=Alignment.Center) {
+        .windowMaterial(),contentAlignment=Alignment.Center) {
         CompositionLocalProvider(LocalToolTipDirection provides TooltipDirection.Right) {
             if (enabled) Tool(icon,label,click=click)
             else Icon(painterResource(icon),label,Modifier.size(38.dp)
@@ -175,7 +173,7 @@ private fun FloatingTool(icon: Int,label: String,enabled: Boolean=true,click: ()
 
 @Composable
 private fun Modifier.glass(shape: RoundedCornerShape = RoundedCornerShape(24.dp)) =
-    clip(shape).backgroundMaterial(enable=true,style=Material.Regular)
+    clip(shape).windowMaterial()
 
 internal class PhotoView {
     var zoom by mutableFloatStateOf(1f)
@@ -283,7 +281,7 @@ internal class PhotoView {
 @Composable
 private fun MiniMap(url: String,v: PhotoView) {
     val accent = pink
-    Column(Modifier.clip(RoundedCornerShape(10.dp)).backgroundMaterial(enable=true,style=Material.Regular)
+    Column(Modifier.clip(RoundedCornerShape(10.dp)).windowMaterial()
         .padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Box(Modifier.width(92.dp).height((92f/v.ratio).coerceIn(44f,180f).dp)
             .pointerInput(v) {

@@ -62,6 +62,8 @@ internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {
         if (left) NormalizedPoint3D.Right else NormalizedPoint3D.Left)
 }
 
+internal fun Modifier.windowMaterial() = backgroundMaterial(enable = true, style = Material.Thick)
+
 @Composable
 internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: Int, content: @Composable () -> Unit) {
     val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
@@ -74,7 +76,7 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
     ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
         Box(Modifier.size(360.dp,sideHeight.dp).clip(RoundedCornerShape(32.dp))
-            .backgroundMaterial(enable = true,style = Material.Regular).onGloballyPositioned {
+            .windowMaterial().onGloballyPositioned {
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
         }) {
@@ -264,7 +266,8 @@ internal class AppWindows {
                     }
                 }
             }
-            Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()) {
+            Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()
+                .clip(RoundedCornerShape(32.dp)).windowMaterial()) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
                 CommunityScope(account, opener.loading, navigator::openCreator) {

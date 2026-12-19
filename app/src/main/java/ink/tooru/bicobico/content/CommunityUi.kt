@@ -172,7 +172,8 @@ private fun CreatorContent(account: Account, mid: Long, back: (() -> Unit)?, ope
         problem = ""
         try { card = account.creator(mid) } catch (e: Exception) { problem = e.readable() }
     }
-    Column(Modifier.fillMaxSize().then(if (back == null) Modifier else Modifier.padding(26.dp,18.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().then(if (back == null) Modifier else Modifier
+        .clip(RoundedCornerShape(32.dp)).windowMaterial().padding(26.dp,18.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val c = card
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(primary.copy(.055f))) {
             if (!c?.banner.isNullOrBlank()) AsyncImage(c?.banner,null,Modifier.matchParentSize(),contentScale = ContentScale.Crop)
