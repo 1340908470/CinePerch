@@ -1,3 +1,6 @@
+import com.android.build.api.instrumentation.*
+import org.objectweb.asm.*
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -99,4 +102,57 @@ configurations.all {
         exclude("androidx.compose.ui", "ui-text")
         exclude("androidx.compose.foundation", "foundation")
     }
+}
+
+// Media3 1.6.1 HevcConfig.parseImpl assumes a nonempty VPS layer list when a
+// 3D reference display SEI is present. Single-layer streams may have no entries.
+// Branch to the existing null-VPS path and keep stereoMode unset in that case.
+abstract class HevcLayerGuard : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) =
+        classData.className == "androidx.media3.extractor.HevcConfig"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor) =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(access: Int, name: String, descriptor: String,
+                                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
+                val target = super.visitMethod(access, name, descriptor, signature, exceptions)
+                if (name != "parseImpl") return target
+                return object : MethodVisitor(Opcodes.ASM9, target) {
+                    private var skipStereo: Label? = null
+                    private var guarded = false
+
+                    override fun visitJumpInsn(opcode: Int, label: Label) {
+                        if (opcode == Opcodes.IFNULL) skipStereo = label
+                        super.visitJumpInsn(opcode, label)
+                    }
+
+                    override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {
+                        super.visitFieldInsn(opcode, owner, name, descriptor)
+                        if (opcode != Opcodes.GETFIELD || name != "layerInfos" ||
+                            owner != "androidx/media3/container/NalUnitUtil\$H265VpsData") return
+                        check(!guarded && descriptor == "Lcom/google/common/collect/ImmutableList;")
+                        val nonEmpty = Label()
+                        // Stack at this point is [leftViewId, layerInfos].
+                        mv.visitInsn(Opcodes.DUP)
+                        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "com/google/common/collect/ImmutableList",
+                            "isEmpty", "()Z", false)
+                        mv.visitJumpInsn(Opcodes.IFEQ, nonEmpty)
+                        mv.visitInsn(Opcodes.POP2)
+                        mv.visitJumpInsn(Opcodes.GOTO, checkNotNull(skipStereo))
+                        mv.visitLabel(nonEmpty)
+                        guarded = true
+                    }
+
+                    override fun visitEnd() {
+                        check(guarded) { "Recheck Media3 HevcConfig before applying the layer guard" }
+                        super.visitEnd()
+                    }
+                }
+            }
+        }
+}
+
+androidComponents.onVariants { variant ->
+    variant.instrumentation.transformClassesWith(HevcLayerGuard::class.java, InstrumentationScope.ALL) {}
+    variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
 }
