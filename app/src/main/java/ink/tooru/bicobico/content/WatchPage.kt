@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.pico.spatial.ui.platform.containers.WindowContainerScope
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
 import ink.tooru.bicobico.R
@@ -630,37 +631,6 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        key(maxWidth) {
-            if (immersive) {
-                com.pico.spatial.ui.design.windows.Toolbar {
-                    if ((!active || session.recovering) && failure == null) LoadingTool()
-                    else Tool(if (session.playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        if (session.playing) "暂停" else "播放") { session.toggle() }
-                    if (!source.live) Timeline(session,300)
-                    Box {
-                        Tool(R.drawable.ic_video_format,"全景设置",selected = formatOpen) { formatOpen = true }
-                        if (formatOpen) FormatPopup(session.stageFormat,session,portrait,
-                            { formatOpen = false },{ toggleStage() }) { choice ->
-                            if (choice == null) session.look(ViewAngle())
-                            else session.changeStageFormat(choice)
-                        }
-                    }
-                    Tool(R.drawable.ic_player_focus_exit,"退出全景",selected = true) { toggleStage() }
-                }
-            } else PlayerTools(session,active,source.live,controls,settings = settingsVisible,focused = focused,locked = panels.locked,
-                stacked = stacked, belowPicture = belowPicture, onBarSize = { barSize = it },
-                unlock = { panels.locked = false },
-                toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
-                reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
-                settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,formatTool = formatTool,danTool = danTool,
-                loading = (!active || session.recovering) && failure == null)
-        }
-        // The portrait toolbar extends under both side windows. Anchor to the picture instead.
-        if (portrait && stereoOpen) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)) {
-                Box(Modifier.size(2.dp)) { stereoPopup() }
-            }
-        }
         if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
         if (!immersive && active && marks != null && session.duration > 0 && timeline.showTopBar) {
             TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels)
@@ -816,6 +786,42 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 }
             } else if (!active) Text(if (fallback) "正在尝试兼容播放…" else "正在加载视频…",
                 color = Color.White, fontSize = 20.sp)
+        }
+    }
+    // Compose the controls after the canvas so the tilted Augment owns the
+    // overlapping upper row and the menus opened from it stay in front.
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(10f)) {
+        key(maxWidth) {
+            if (immersive) {
+                com.pico.spatial.ui.design.windows.Toolbar {
+                    if ((!active || session.recovering) && failure == null) LoadingTool()
+                    else Tool(if (session.playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                        if (session.playing) "暂停" else "播放") { session.toggle() }
+                    if (!source.live) Timeline(session,300)
+                    Box {
+                        Tool(R.drawable.ic_video_format,"全景设置",selected = formatOpen) { formatOpen = true }
+                        if (formatOpen) FormatPopup(session.stageFormat,session,portrait,
+                            { formatOpen = false },{ toggleStage() }) { choice ->
+                            if (choice == null) session.look(ViewAngle())
+                            else session.changeStageFormat(choice)
+                        }
+                    }
+                    Tool(R.drawable.ic_player_focus_exit,"退出全景",selected = true) { toggleStage() }
+                }
+            } else PlayerTools(session,active,source.live,controls,settings = settingsVisible,focused = focused,locked = panels.locked,
+                stacked = stacked, belowPicture = belowPicture, onBarSize = { barSize = it },
+                bottomTiltDegrees = opts.playerBarTiltDegrees,
+                unlock = { panels.locked = false },
+                toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
+                reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
+                settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,formatTool = formatTool,danTool = danTool,
+                loading = (!active || session.recovering) && failure == null)
+        }
+        // The portrait toolbar extends under both side windows. Anchor to the picture instead.
+        if (portrait && stereoOpen) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)) {
+                Box(Modifier.size(2.dp)) { stereoPopup() }
+            }
         }
     }
     if (!focused && !immersive) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,sideHeight = sideHeight,

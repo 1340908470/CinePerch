@@ -79,6 +79,9 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
     val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
+    var playerBarTiltDegrees by mutableIntStateOf(
+        prefs.getInt("playerBarTiltDegrees",DEFAULT_PLAYER_BAR_TILT).coerceIn(playerBarTiltRange)
+    )
     var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
     private fun readPolicy(key: String, defaults: SkipPolicy): SkipPolicy {
         // Older builds wrote Auto=true even if the user never picked a mode.
@@ -145,6 +148,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("edgeFeather",edgeFeather)
             .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
+            .putInt("playerBarTiltDegrees",playerBarTiltDegrees)
             .putBoolean("spatialDan",spatialDan).putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
     }
 }

@@ -41,6 +41,8 @@ import com.pico.spatial.ui.foundation.tooltip
 import com.pico.spatial.ui.graphics.TooltipDirection
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.geometry.Rotation3D
+import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import ink.tooru.bicobico.R
@@ -85,11 +87,12 @@ internal fun LoadingTool(label: String = "正在加载视频") {
 @Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
                          stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
+                         bottomTiltDegrees: Int,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
                          subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit,
                          loading: Boolean = false) {
-    PlayerBarWindow(belowPicture, layout) {
+    PlayerBarWindow(belowPicture, layout, bottomTiltDegrees) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(RoundedCornerShape(24.dp))
                 .windowMaterial().padding(4.dp)
@@ -190,12 +193,19 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
 }
 
 @Composable
-private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: @Composable () -> Unit) {
+private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, bottomTiltDegrees: Int,
+                            content: @Composable () -> Unit) {
     if (belowPicture) {
         // Anchor below the picture without resizing the video.
         val clearance = layout.windowHeight - layout.height
         Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
-            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,0.dp),cornerRadius = 24.dp,
+            // Keep the bar in front of the video window where the tilted top
+            // row overlaps its lower edge. +Z points toward the viewer.
+            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,12.dp),
+            // Keep the upper control row anchored beside the picture, then tilt
+            // the rest of the bar upward around that edge.
+            rotation3D = Rotation3D(-bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
+            cornerRadius = 24.dp,
             enableMaterialBackground = true) {
             content()
         }

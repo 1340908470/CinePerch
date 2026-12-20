@@ -433,6 +433,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                         opts.tiltDegrees = it
                     }
                 }
+                Separator()
+                StepSetting("底栏倾角",opts.playerBarTiltDegrees,playerBarTiltRange,1,
+                    "${opts.playerBarTiltDegrees}°") {
+                    opts.playerBarTiltDegrees = it
+                }
             }
             if (panels.focused) SettingHint("退出聚焦模式后将显示侧面板",Modifier.padding(horizontal = 4.dp))
             if (!live) {
@@ -464,6 +469,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         when (category) {
             0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
             2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
+                opts.playerBarTiltDegrees = DEFAULT_PLAYER_BAR_TILT
                 if (!live) opts.timeline = TimelineOptions() }
             3 -> opts.resetStereo()
         }
