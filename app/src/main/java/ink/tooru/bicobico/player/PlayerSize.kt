@@ -15,10 +15,19 @@ internal enum class PlayerHeightProfile(val key: String, val defaultHeight: Int)
     FEED("feedPictureHeight",720);
 
     companion object {
+        private const val LEGACY_LANDSCAPE_DEFAULT = 560
+
         fun select(aspect: Float, feed: Boolean) = when {
             feed -> FEED
             aspect < 1f -> PORTRAIT
             else -> LANDSCAPE
+        }
+
+        fun restore(profile: PlayerHeightProfile, saved: Int?): Int {
+            val value = saved ?: profile.defaultHeight
+            return if (profile == LANDSCAPE && value == LEGACY_LANDSCAPE_DEFAULT) {
+                profile.defaultHeight
+            } else value
         }
     }
 }
@@ -55,7 +64,7 @@ internal data class PlayerSize(val height: Int, val width: Int) {
 
     companion object {
         const val BAR_GAP = 8
-        const val DEFAULT = 560
+        const val DEFAULT = 520
         const val TOOLBAR_FRACTION = 64f / 568f
         const val MIN = 360
         const val MAX = 1512

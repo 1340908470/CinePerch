@@ -47,6 +47,7 @@ import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.PlayerSize
+import kotlin.math.roundToInt
 
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
 
@@ -70,7 +71,7 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
 
 @Composable
 internal fun LoadingTool(label: String = "正在加载视频") {
-    val transition = rememberInfiniteTransition(label = "闁圭虎鍘介弬渚€宕濋悩鐑樼グ")
+    val transition = rememberInfiniteTransition(label = "播放加载旋转")
     val angle by transition.animateFloat(0f,360f,
         infiniteRepeatable(tween(760,easing = LinearEasing)),label = "播放加载旋转")
     IconButton(onClick = {}, shape = CircleShape,
@@ -127,7 +128,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     live -> 432
                     else -> 500
                 }
-                val width = (layout.windowWidth - 24).coerceIn(minimum,802)
+                val width = (layout.windowWidth * .8f).roundToInt().coerceIn(minimum,800)
                 Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                     // Keep hints outside the two rows so they never cover the timeline controls.
                     val direction = if (live) TooltipDirection.Bottom else TooltipDirection.Top
@@ -266,7 +267,7 @@ internal fun VolumeTool(p: Playback?, active: Boolean) {
             defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
             disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
             val level = if (muted) 0f else p.volume
-            VerticalControl(level,"闂傚﹥濞婇崳铏规嫬閸愵厼螡",174.dp) { p.adjustVolume(it) }
+            VerticalControl(level,"音量控制",174.dp) { p.adjustVolume(it) }
         }
     }
 }
@@ -378,7 +379,7 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, stacked
             quality == 74 -> "720P60"
             else -> qualityLabel(quality)
         }
-        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "闂侇偄顦扮€氥劑鎮介弰蹇撶獩",direction = LocalToolTipDirection.current)
+        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "画质",direction = LocalToolTipDirection.current)
             .then(if (active) Modifier.target(CircleShape) { expanded = true } else Modifier).padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center) {
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
@@ -406,14 +407,14 @@ private fun aboveBar(stackedInset: Dp?) = rememberMenuPositionProvider(
 
 @Composable
 internal fun DepthMode(opts: PlaybackOptions) {
-    OptionGrid(listOf("闁秆冩穿閵嗏偓","闁诡儸鍡楀幋"),if (opts.depthPerformance) 1 else 0,2,"闁规亽鍔庨幃濠偽熼垾宕囩") {
+    OptionGrid(listOf("均衡","性能"),if (opts.depthPerformance) 1 else 0,2,"深度模式") {
         opts.depthPerformance = it == 1
     }
 }
 
 @Composable
 internal fun StereoButton(active: Boolean, stereo: Boolean, opened: Boolean, open: () -> Unit, change: (Boolean) -> Unit) {
-    QuickToggleTool(R.drawable.ic_player_cube, "閻庡湱鍋炲?2D 閺?3D", stereo, opened, active, open = open, change = change)
+    QuickToggleTool(R.drawable.ic_player_cube, "实时转 3D", stereo, opened, active, open = open, change = change)
 }
 
 @Composable
@@ -453,7 +454,7 @@ internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Setting("实时转换",stereo) { if (active) change(it) }
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    Text("闁规亽鍔庨幃濠偽熼垾宕囩",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
+                    Text("深度模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
                     Box(Modifier.weight(1f)) { DepthMode(opts) }
                 }
                 StereoSliders(opts.tuningState,opts,compact = true)

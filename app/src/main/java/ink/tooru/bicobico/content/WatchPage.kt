@@ -395,7 +395,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val density = LocalDensity.current
     val profile = PlayerHeightProfile.select(aspect,feed != null)
     var pictureHeight by remember(prefs,profile.key) {
-        mutableIntStateOf(prefs.getInt(profile.key,profile.defaultHeight))
+        val saved = prefs.getInt(profile.key,0).takeIf { it > 0 }
+        val restored = PlayerHeightProfile.restore(profile,saved)
+        if (saved != null && saved != restored) prefs.edit().putInt(profile.key,restored).apply()
+        mutableIntStateOf(restored)
     }
     val layout = PlayerSize.fit(panels.focusHeight ?: pictureHeight,aspect)
     val portrait = sourceAspect < 1f || aspect < 1f

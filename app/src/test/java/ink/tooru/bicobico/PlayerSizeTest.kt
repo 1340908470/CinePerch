@@ -15,17 +15,17 @@ import org.junit.Test
 
 class PlayerSizeTest {
     @Test fun stackedQualityMenuStaysInsideThePictureWindow() {
-        assertEquals(0f,PlayerSize.fit(560,16f/9).stackedMenuInset(810),0f)
+        assertEquals(0f,PlayerSize.fit(520,16f/9).stackedMenuInset(810),0f)
         assertEquals(182f,PlayerSize.fit(768,9f/16).stackedMenuInset(796),0f)
         assertEquals(60f,PlayerSize.fit(360,0.5f).stackedMenuInset(440),0f)
     }
 
     @Test fun openingWaitsForTheRequestedOrientationAndSavedHeight() {
         val portrait = PlayerSize.fit(768,9f/16)
-        assertFalse(portrait.matchesWindow(996f,631f))
+        assertFalse(portrait.matchesWindow(924f,586f))
         assertTrue(portrait.matchesWindow(432f,866f))
-        val wide = PlayerSize.fit(560,16f/9)
-        assertTrue(wide.matchesWindow(996f,631f))
+        val wide = PlayerSize.fit(520,16f/9)
+        assertTrue(wide.matchesWindow(924f,586f))
         assertFalse(wide.matchesWindow(432f,866f))
         assertFalse(PlayerSize.fit(720,16f/9).matchesWindow(996f,631f))
     }
@@ -75,7 +75,7 @@ class PlayerSizeTest {
         fun height(aspect: Float, feed: Boolean = false) = PlayerHeightProfile.select(aspect,feed).let {
             saved[it.key] ?: it.defaultHeight
         }
-        assertEquals(560,PlayerHeightProfile.LANDSCAPE.defaultHeight)
+        assertEquals(520,PlayerHeightProfile.LANDSCAPE.defaultHeight)
         assertEquals(768,height(9f/16))
         assertEquals(432,PlayerSize.fit(height(9f/16),9f/16).width)
         assertEquals(720,height(16f/9,true))
@@ -111,12 +111,12 @@ class PlayerSizeTest {
     }
 
     @Test fun fixedHeightForEveryAspect() {
-        val cases = listOf(16f/9 to 996, 4f/3 to 747, 9f/16 to 315, 2.39f to 1338, 1f to 560)
+        val cases = listOf(16f/9 to 924, 4f/3 to 693, 9f/16 to 293, 2.39f to 1243, 1f to 520)
         for ((ratio,width) in cases) {
             val size = PlayerSize.fit(PlayerSize.DEFAULT,ratio)
             assertEquals(width,size.width)
-            assertEquals(560,size.height)
-            assertEquals(631,size.windowHeight)
+            assertEquals(520,size.height)
+            assertEquals(586,size.windowHeight)
         }
     }
 

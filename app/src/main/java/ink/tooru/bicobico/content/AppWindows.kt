@@ -161,6 +161,36 @@ internal class HomeNavigation {
     var playingClip by mutableStateOf<Clip?>(null)
     var homeMaskDismissed by mutableStateOf(false)
     var homeHidden by mutableStateOf(false)
+    var restoreHomeContainer: (() -> Boolean)? = null
+    private var homeRestarted = false
+
+    fun markHomeStarted() {
+        homeRestarted = false
+    }
+
+    fun restoreOrLaunch(context: Context): Boolean {
+        val home = homeWindow
+        if (home?.restore() == true) return true
+        if (restoreHomeContainer?.invoke() == true) return true
+        if (home != null && !home.hiddenByPlayerNow) return false
+        if (homeRestarted) return true
+        homeRestarted = true
+        val task = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
+            it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
+        }
+        if (task != null) {
+            Log.i("BiCoBiCo","Bringing Home task to front task=${task.taskInfo.taskId}")
+            task.moveToFront()
+            return true
+        }
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        Log.i("BiCoBiCo","Launching Home activity")
+        context.startActivity(intent)
+        return true
+    }
 
     fun searchTag(context: Context, tag: String) {
         val term = tagKeyword(tag)
@@ -178,6 +208,7 @@ internal class HomeNavigation {
 internal class HomeWindow(private val minimize: () -> Boolean, private val show: () -> Boolean,
                           val minimizeContainer: () -> Boolean = { false }, val restoreContainer: () -> Boolean = { false }) {
     private var hiddenByPlayer = false
+    val hiddenByPlayerNow get() = hiddenByPlayer
     fun hide() {
         if (!hiddenByPlayer) hiddenByPlayer = minimize()
     }
@@ -238,6 +269,7 @@ internal class AppWindows {
             DisposableEffect(activity) {
                 // Finishing Player can make the app ineligible for background activity starts.
                 // Keep Home in its task and toggle its existing window instead.
+                navigation.markHomeStarted()
                 val home = HomeWindow(
                     minimizeContainer = { navigator.minimizeWindowContainer() },
                     restoreContainer = { navigator.restoreWindowContainer() },
@@ -248,7 +280,12 @@ internal class AppWindows {
                             // Keep the Android Activity visible to the lifecycle. Hiding its
                             // view directly leaves SpatialLaunchActivity in an invalid state
                             // when the headset resumes it after another app was foregrounded.
-                            val minimized = navigator.minimizeWindowContainer()
+                            val minimized = navigator.minimizeWindowContainer() || run {
+                                // Some PICO runtimes do not expose container minimization.
+                                // Keep the legacy visibility fallback for those devices.
+                                activity.setVisible(false)
+                                true
+                            }
                             if (minimized) {
                                 navigation.homeHidden = true
                                 Log.i("BiCoBiCo","Home container minimized task=${activity.taskId}")
@@ -259,7 +296,10 @@ internal class AppWindows {
                     show = {
                         if (activity == null || activity.isFinishing || activity.isDestroyed) false
                         else {
-                            val restored = navigator.restoreWindowContainer()
+                            val restored = navigator.restoreWindowContainer() || run {
+                                activity.setVisible(true)
+                                true
+                            }
                             if (restored) {
                                 navigation.homeHidden = false
                                 Log.i("BiCoBiCo","Home container restored task=${activity.taskId}")
@@ -268,6 +308,7 @@ internal class AppWindows {
                         }
                     }
                 )
+                navigation.restoreHomeContainer = { navigator.restoreWindowContainer() }
                 navigation.homeWindow = home
                 onDispose {
                     if (navigation.homeWindow === home) {
@@ -369,13 +410,18 @@ internal class AppWindows {
                     // Restore before the last foreground window disappears. A normal pause
                     // (system UI or focus change) must leave Home hidden.
                     val closing = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_PAUSE && player?.isFinishing == true) home?.restore()
+                        Log.i("BiCoBiCo","Player lifecycle $event finishing=${player?.isFinishing}")
+                        if (event == Lifecycle.Event.ON_DESTROY ||
+                            event == Lifecycle.Event.ON_STOP && player?.isFinishing == true) {
+                            Log.i("BiCoBiCo","Restoring Home after player close")
+                            navigation.restoreOrLaunch(context)
+                        }
                     }
                     lifecycle?.addObserver(closing)
                     home?.hide()
                     onDispose {
                         lifecycle?.removeObserver(closing)
-                        home?.restore()
+                        navigation.restoreOrLaunch(context)
                     }
                 }
             }
