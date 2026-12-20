@@ -21,6 +21,8 @@ internal class BulletArchive(private val catalog: Map<String,String> = emptyMap(
     private val segments = mutableStateMapOf<Long,Unit>()
     val loaded get() = segments.size
     var current by mutableLongStateOf(1L)
+    var requested by mutableLongStateOf(0L)
+        private set
     val failed get() = failedSegment == current
     val ready get() = hasSegment(current)
     private var failedSegment by mutableStateOf<Long?>(null)
@@ -34,6 +36,10 @@ internal class BulletArchive(private val catalog: Map<String,String> = emptyMap(
     }
 
     fun retryMissing() { retry++ }
+
+    fun request(part: Long) {
+        if (part > 0L) requested = part
+    }
 
     fun hasSegment(part: Long) = part in segments
 
@@ -79,22 +85,25 @@ internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long,
     val segment = bulletSegment(position).coerceAtMost(count)
     val needed = clip.cid > 0 && !clip.live && (enabled || archive.expanded)
     val progress by rememberUpdatedState(position / 100)
-    LaunchedEffect(archive,needed,segment,archive.retry) {
+    LaunchedEffect(archive,needed,segment,archive.requested,archive.loaded,archive.retry) {
         archive.current = segment
-        if (!needed || archive.hasSegment(segment)) return@LaunchedEffect
+        if (!needed) return@LaunchedEffect
+        val target = if (!archive.hasSegment(segment)) segment
+            else archive.requested.takeIf { it > 0L } ?: segment
+        if (archive.hasSegment(target)) return@LaunchedEffect
         while (isActive) {
             try {
-                archive.load(segment) {
-                    fetchWithRetry { mobileBullets(Bili.client,clip.cid,segment) }
+                archive.load(target) {
+                    fetchWithRetry { mobileBullets(Bili.client,clip.cid,target) }
                 }
-                android.util.Log.i("BiCoBiCo","Danmaku segment=$segment/$count total=${archive.items.size}")
+                android.util.Log.i("BiCoBiCo","Danmaku segment=$target/$count total=${archive.items.size}")
                 break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Diagnostics.record(AppEvent.failure(e))
                 val reason = if (e is ServiceError) e.message else e.javaClass.simpleName
-                android.util.Log.w("BiCoBiCo","Danmaku segment=$segment/$count failed=$reason")
+                android.util.Log.w("BiCoBiCo","Danmaku segment=$target/$count failed=$reason")
                 // Wait for fresh playback progress and avoid hammering a rejecting service.
                 delay(if (e is ServiceError) 30000L else 5000L)
                 val last = progress

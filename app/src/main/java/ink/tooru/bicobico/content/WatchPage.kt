@@ -630,7 +630,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         key(maxWidth) {
             if (immersive) {
                 com.pico.spatial.ui.design.windows.Toolbar {
-                    if (!active && failure == null) LoadingTool()
+                    if ((!active || session.recovering) && failure == null) LoadingTool()
                     else Tool(if (session.playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                         if (session.playing) "暂停" else "播放") { session.toggle() }
                     if (!source.live) Timeline(session,300)
@@ -650,7 +650,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,formatTool = formatTool,danTool = danTool,
-                loading = !active && failure == null)
+                loading = (!active || session.recovering) && failure == null)
         }
         // The portrait toolbar extends under both side windows. Anchor to the picture instead.
         if (portrait && stereoOpen) {

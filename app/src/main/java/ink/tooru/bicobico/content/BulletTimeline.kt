@@ -3,6 +3,7 @@ package ink.tooru.bicobico.content
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import ink.tooru.bicobico.data.bulletSegment
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
@@ -92,13 +93,20 @@ internal fun BulletTimeline(player: Playback?, archive: BulletArchive, count: Lo
             else if (distance > 0 || list.firstVisibleItemScrollOffset != 0) list.animateScrollToItem(first)
         }
     }
+    LaunchedEffect(archive, count) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.index } }
+            .conflate().collect { visible ->
+                if (visible.isEmpty() || bullets.isEmpty()) return@collect
+                val first = visible.first()
+                val last = visible.last()
+                if (first <= 2) bullets.getOrNull(first)?.let { archive.request((bulletSegment(it.ms) - 1L).coerceAtLeast(1L)) }
+                if (last >= bullets.lastIndex - 4) bullets.lastOrNull()?.let { archive.request((bulletSegment(it.ms) + 1L).coerceAtMost(count)) }
+            }
+    }
+    LaunchedEffect(archive, count, archive.items.size, archive.loaded) {
+        if (archive.items.size < 10 && archive.loaded < count) archive.request((archive.current + 1L).coerceAtMost(count))
+    }
     Row(Modifier.fillMaxWidth().height(46.dp),verticalAlignment = Alignment.CenterVertically) {
-        val status = when {
-            archive.failed -> "当前分段加载失败 · ${bullets.size} 条"
-            archive.loaded >= count -> "全部弹幕 · ${bullets.size} 条"
-            else -> "已加载 ${bullets.size} 条 · ${archive.loaded}/$count 段"
-        }
-        Text(status,Modifier.weight(1f),color = secondary,fontSize = 15.sp)
         if (archive.failed) RefreshButton("重试加载弹幕",onClick = archive::retryMissing)
         else Text(timeLabel((player?.position ?: 0L)/1000),color = secondary,fontSize = 15.sp)
     }

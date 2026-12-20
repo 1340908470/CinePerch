@@ -256,6 +256,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     val continuePlaying get() = playing || inputPause.active || resumeOnStart
     var ready by mutableStateOf(false)
     var playing by mutableStateOf(false)
+    /** A native Cypress pause can be caused by a transient surface or decoder stall. */
+    var recovering by mutableStateOf(false)
+        private set
     var ended by mutableStateOf(false)
     var errorCause: Throwable? = null
         private set
@@ -413,10 +416,33 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 override fun onStarted() = dispatch {
                     Log.i("BiCoBiCo","Cypress started")
                     Diagnostics.record(AppEvent.PLAYER_READY)
-                    playing = true; ended = false; error = null
+                    playing = true; recovering = false; ended = false; error = null
                 }
-                override fun onPaused() = dispatch { playing = false }
-                override fun onStopped() = dispatch { playing = false }
+                override fun onPaused() = dispatch {
+                    playing = false
+                    Log.w("BiCoBiCo","Cypress paused autoplay=$autoplay foreground=$foreground inputPause=${inputPause.active}")
+                    if (autoplay && foreground && !inputPause.active && !closed) {
+                        recovering = true
+                        handler.postDelayed({
+                            if (!closed && autoplay && foreground && !inputPause.active && !playing) {
+                                Log.i("BiCoBiCo","Cypress pause recovery")
+                                native?.resume()
+                            }
+                        },220L)
+                        handler.postDelayed({
+                            if (!closed && autoplay && foreground && !inputPause.active && !playing) {
+                                Log.i("BiCoBiCo","Cypress pause recovery fallback")
+                                native?.play()
+                            }
+                        },700L)
+                        handler.postDelayed({ if (!closed && !playing) recovering = false },1200L)
+                    } else recovering = false
+                }
+                override fun onStopped() = dispatch {
+                    playing = false
+                    recovering = false
+                    Log.w("BiCoBiCo","Cypress stopped autoplay=$autoplay foreground=$foreground")
+                }
                 override fun onCompleted() = dispatch {
                     // Cypress may signal completion on a truncated CDN read. Preserve the last
                     // sampled position before getCurrentPosition() jumps to the end.
@@ -673,6 +699,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private fun pause() { native?.pause(); exo?.pause() }
     private fun play() {
         autoplay = true
+        recovering = native != null
         if (ended) { seek(0); native?.play() } else native?.resume()
         exo?.play()
     }
@@ -682,6 +709,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         resumeOnStart = false
         if (playing) {
             autoplay = false
+            recovering = false
             pause()
         } else play()
     }
