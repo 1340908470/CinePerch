@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextStyle
 import com.pico.spatial.ui.foundation.layout.zOffset
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
@@ -497,7 +500,8 @@ private fun BulletTimeLabel(text: String, millis: Long, links: BulletLinks?, fon
             .spatialHoverEffect { _ -> alpha(1f) }
             .hoverable(source).then(hit),
             color = Color(0xFF80CCFF).copy(alpha = opacity),fontSize = font.sp,
-            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
     }
 }
 
@@ -613,14 +617,16 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                         if (items.isEmpty()) {
                             Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
                                 fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                                modifier = modifier)
+                                modifier = modifier,
+                                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
                         } else {
                             Row(modifier,verticalAlignment = Alignment.CenterVertically) {
                                 @Composable fun segment(text: String, time: VideoTime? = null) {
                                     if (text.isEmpty()) return
                                     if (time == null) {
                                         Text(text,color = Color.White.copy(alpha = opacity),fontSize = font.sp,
-                                            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false)
+                                            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false,
+                                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
                                     } else BulletTimeLabel(text,time.millis,links,font,opacity) {
                                         if (!player.locked && time.millis <= player.duration)
                                             player.seek(time.millis,canvasOrigin = player.position)
@@ -634,7 +640,8 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                                     else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
                                         alpha = opacity,error = {
                                             Text(label,color = Color.White.copy(alpha = opacity),fontSize = (font*.44f).sp,
-                                                maxLines = 2,lineHeight = (font*.55f).sp)
+                                                maxLines = 2,lineHeight = (font*.55f).sp,
+                                                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
                                         })
                                     start = item.range.last + 1
                                 }

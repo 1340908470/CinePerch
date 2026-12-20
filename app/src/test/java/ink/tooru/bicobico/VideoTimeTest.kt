@@ -68,6 +68,17 @@ class VideoTimeTest {
         assertEquals(6200L,timer.advance(1400,5000,2f))
         assertEquals(6200L,timer.advance(1416,5100,2f))
     }
+    @Test fun clockCatchesUpToARefreshWithoutAVisiblePause() {
+        val timer = BulletClock(0,0)
+        var previous = 0L
+        for (t in 16L..240L step 16L) {
+            val sample = if (t >= 96L) 120L else 0L
+            val now = timer.advance(t,sample,1f)
+            assertTrue(now >= previous)
+            if (t >= 112L) assertTrue(now - previous >= 12L)
+            previous = now
+        }
+    }
     @Test fun frameLoopSleepsInGapsAndRestartsOnSeek() {
         val batch = listOf(100L,100L,110L,500L).map { Bullet(it,"弹幕") }
         assertEquals(-1,firstVisibleBullet(emptyList(),100,50))

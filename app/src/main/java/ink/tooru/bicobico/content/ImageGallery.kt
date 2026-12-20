@@ -69,6 +69,7 @@ internal fun GalleryWindow(args: Bundle?) {
         val source = key(index) { rememberPhotoSource(urls[index],view) }
         LaunchedEffect(view) {
             snapshotFlow { view.previewReady && !view.frame.isEmpty() }.first { it }
+            view.fit()
             if (view.longImage && view.original == null) source.load()
         }
         Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -217,7 +218,7 @@ internal class PhotoView {
             // Downsampled previews provide an aspect ratio, not the original pixel dimensions.
             if (!sampled) pixels=size
         }
-        if (!previewReady && longImage) fitWidth() else change(1f)
+        if (!previewReady) fit() else change(1f)
         previewReady=true
     }
     fun fit() {

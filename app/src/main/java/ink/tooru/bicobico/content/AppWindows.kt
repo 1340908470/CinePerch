@@ -72,10 +72,10 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
         anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
         alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft,
         offset = DpOffset3D(if (leftSide) (-24).dp else 24.dp,0.dp,0.dp),
-        rotation3D = panelRotation(side,angle), enableMaterialBackground = false
+        rotation3D = panelRotation(side,angle), cornerRadius = 24.dp, enableMaterialBackground = true
     ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
-        Box(Modifier.size(360.dp,sideHeight.dp).clip(RoundedCornerShape(32.dp))
+        Box(Modifier.size(360.dp,sideHeight.dp).clip(RoundedCornerShape(24.dp))
             .windowMaterial().onGloballyPositioned {
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
@@ -245,19 +245,26 @@ internal class AppWindows {
                         if (activity == null || activity.isFinishing ||
                             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false
                         else {
-                            navigation.homeHidden = true
-                            activity.setVisible(false)
-                            Log.i("BiCoBiCo","Home hidden task=${activity.taskId}")
-                            true
+                            // Keep the Android Activity visible to the lifecycle. Hiding its
+                            // view directly leaves SpatialLaunchActivity in an invalid state
+                            // when the headset resumes it after another app was foregrounded.
+                            val minimized = navigator.minimizeWindowContainer()
+                            if (minimized) {
+                                navigation.homeHidden = true
+                                Log.i("BiCoBiCo","Home container minimized task=${activity.taskId}")
+                            }
+                            minimized
                         }
                     },
                     show = {
                         if (activity == null || activity.isFinishing || activity.isDestroyed) false
                         else {
-                            navigation.homeHidden = false
-                            activity.setVisible(true)
-                            Log.i("BiCoBiCo","Home shown task=${activity.taskId}")
-                            true
+                            val restored = navigator.restoreWindowContainer()
+                            if (restored) {
+                                navigation.homeHidden = false
+                                Log.i("BiCoBiCo","Home container restored task=${activity.taskId}")
+                            }
+                            restored
                         }
                     }
                 )
@@ -270,7 +277,7 @@ internal class AppWindows {
                 }
             }
             Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()
-                .clip(RoundedCornerShape(32.dp)).windowMaterial()) {
+                .clip(RoundedCornerShape(24.dp)).windowMaterial()) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
                 CommunityScope(account, opener.loading, navigator::openCreator) {

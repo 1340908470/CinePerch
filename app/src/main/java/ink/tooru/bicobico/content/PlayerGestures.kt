@@ -40,14 +40,14 @@ import kotlin.math.abs
 
 internal object DanmakuDefaults {
     const val SPATIAL = true
-    const val OPACITY = .6f
+    const val OPACITY = .8f
     const val FONT = 21f
     const val LINES = 6
     const val DURATION = 7500
 }
 
 internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
-    var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",false))
+    var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",true))
         private set
     fun changeControlStyle(multiLine: Boolean) {
         multiLineControls = multiLine

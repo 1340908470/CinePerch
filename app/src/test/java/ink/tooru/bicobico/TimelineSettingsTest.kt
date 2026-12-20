@@ -31,11 +31,20 @@ class TimelineSettingsTest {
         } as SharedPreferences
     }
 
+    @Test fun multiLineControlsAreEnabledByDefaultAndRemainUserSelectable() {
+        val prefs = preferences()
+        assertTrue(PlaybackOptions(prefs).multiLineControls)
+        PlaybackOptions(prefs).changeControlStyle(false)
+        assertFalse(PlaybackOptions(prefs).multiLineControls)
+        PlaybackOptions(prefs).changeControlStyle(true)
+        assertTrue(PlaybackOptions(prefs).multiLineControls)
+    }
+
     @Test fun danmakuDefaultsApplyOnlyToUnsetPreferences() {
         val prefs = preferences()
         val opts = PlaybackOptions(prefs)
         assertTrue(opts.spatialDan)
-        assertEquals(.6f,opts.alpha.floatValue,0f)
+        assertEquals(.8f,opts.alpha.floatValue,0f)
         assertEquals(21f,opts.font.floatValue,0f)
         assertEquals(6,opts.lines.intValue)
         opts.alpha.floatValue = .85f

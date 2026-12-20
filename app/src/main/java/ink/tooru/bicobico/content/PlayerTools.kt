@@ -1,6 +1,7 @@
 package ink.tooru.bicobico.content
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.*
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,23 +69,40 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
 }
 
 @Composable
+internal fun LoadingTool(label: String = "正在加载视频") {
+    val transition = rememberInfiniteTransition(label = "闁圭虎鍘介弬渚€宕濋悩鐑樼グ")
+    val angle by transition.animateFloat(0f,360f,
+        infiniteRepeatable(tween(760,easing = LinearEasing)),label = "播放加载旋转")
+    IconButton(onClick = {}, shape = CircleShape,
+        modifier = Modifier.clip(CircleShape).tooltip(text = label,direction = LocalToolTipDirection.current),
+        size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
+        colors = IconButtonDefaults.iconButtonColors(contentColor = primary)) {
+        Icon(painterResource(R.drawable.ic_refresh),label,Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp).rotate(angle))
+    }
+}
+
+@Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
                          stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit) {
+                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit,
+                         loading: Boolean = false) {
     PlayerBarWindow(belowPicture, layout) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
-            val surface = Modifier.onSizeChanged(onBarSize).clip(if (stacked) RoundedCornerShape(24.dp) else CircleShape)
+            val surface = Modifier.onSizeChanged(onBarSize).clip(RoundedCornerShape(24.dp))
                 .windowMaterial().padding(4.dp)
+            val showSkips = stacked || layout.showSkips
+            val showExtras = stacked || layout.showExtras
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
                 else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
-                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
+                if (!live && showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
                 val playing = p?.playing == true
-                Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                if (loading) LoadingTool()
+                else Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                     when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
-                if (!live && layout.showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
+                if (!live && showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
                 if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
             }
             val actions: @Composable () -> Unit = {
@@ -105,9 +124,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
             if (stacked) {
                 // Match both side groups to the three actions on the right.
                 val minimum = when {
-                    live -> 312
-                    navigation != null -> 432
-                    else -> 336
+                    live -> 432
+                    else -> 500
                 }
                 val width = (layout.windowWidth - 24).coerceIn(minimum,802)
                 Column(surface.width(width.dp),horizontalAlignment = Alignment.CenterHorizontally) {
@@ -117,7 +135,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
                                 quality()
-                                if (layout.showExtras) {
+                                if (showExtras) {
                                     stereoTool()
                                     formatTool()
                                 }
@@ -127,12 +145,12 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (!live) SubtitleTool(subtitles)
-                                if (live && layout.showExtras) { VolumeTool(p,active); danTool() }
+                                if (live && showExtras) { VolumeTool(p,active); danTool() }
                                 actions()
                             }
                         }
                     }
-                    if (!live && layout.showExtras) {
+                    if (!live && showExtras) {
                         val gap = 8
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
@@ -176,7 +194,8 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, content: 
         // Anchor below the picture without resizing the video.
         val clearance = layout.windowHeight - layout.height
         Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
-            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,0.dp),enableMaterialBackground = false) {
+            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,0.dp),cornerRadius = 24.dp,
+            enableMaterialBackground = true) {
             content()
         }
     } else {
@@ -247,7 +266,7 @@ internal fun VolumeTool(p: Playback?, active: Boolean) {
             defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
             disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
             val level = if (muted) 0f else p.volume
-            VerticalControl(level,"音量调节",174.dp) { p.adjustVolume(it) }
+            VerticalControl(level,"闂傚﹥濞婇崳铏规嫬閸愵厼螡",174.dp) { p.adjustVolume(it) }
         }
     }
 }
@@ -337,7 +356,7 @@ internal fun Choice(label: String, selected: Boolean, select: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
         .choiceTarget(selected,RoundedCornerShape(14.dp),select).padding(14.dp,8.dp),verticalAlignment = Alignment.CenterVertically) {
         Text(label,Modifier.weight(1f),fontSize = 17.sp,color = if (selected) pink else primary)
-        if (selected) Text("✓",color = pink,fontSize = 18.sp)
+        if (selected) Text("开",color = pink,fontSize = 18.sp)
     }
 }
 
@@ -347,26 +366,26 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, stacked
     val quality = input?.quality ?: 0
     Box {
         val resolution = when {
-            input == null -> "画质"
+            input == null -> "自动"
             live -> input.labels[quality] ?: liveQualityLabel(quality)
             quality == 125 || quality == 126 -> {
                 val pixels = maxOf(input.width,input.height)
                 (when { pixels >= 3800 -> "4K "; pixels >= 1900 -> "1080P "; else -> "" }) +
-                    if (quality == 125) "HDR" else "杜比"
+                    if (quality == 125) "HDR" else "未知"
             }
             quality == 112 -> "1080P+"
             quality == 116 -> "1080P60"
             quality == 74 -> "720P60"
             else -> qualityLabel(quality)
         }
-        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "选择画质",direction = LocalToolTipDirection.current)
+        Box(Modifier.height(48.dp).widthIn(min = 62.dp).tooltip(text = "闂侇偄顦扮€氥劑鎮介弰蹇撶獩",direction = LocalToolTipDirection.current)
             .then(if (active) Modifier.target(CircleShape) { expanded = true } else Modifier).padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center) {
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
         }
         if (expanded && input != null) Menu(positionProvider = aboveBar(stackedInset), onDismissRequest = { expanded = false }) {
             Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
-                Text("画质",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
+                Text("自动",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
                 input.options.sortedDescending().forEach { q ->
                     Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality) {
                         expanded = false
@@ -387,14 +406,14 @@ private fun aboveBar(stackedInset: Dp?) = rememberMenuPositionProvider(
 
 @Composable
 internal fun DepthMode(opts: PlaybackOptions) {
-    OptionGrid(listOf("均衡","性能"),if (opts.depthPerformance) 1 else 0,2,"推理模式") {
+    OptionGrid(listOf("闁秆冩穿閵嗏偓","闁诡儸鍡楀幋"),if (opts.depthPerformance) 1 else 0,2,"闁规亽鍔庨幃濠偽熼垾宕囩") {
         opts.depthPerformance = it == 1
     }
 }
 
 @Composable
 internal fun StereoButton(active: Boolean, stereo: Boolean, opened: Boolean, open: () -> Unit, change: (Boolean) -> Unit) {
-    QuickToggleTool(R.drawable.ic_player_cube, "实时 2D 转 3D", stereo, opened, active, open = open, change = change)
+    QuickToggleTool(R.drawable.ic_player_cube, "閻庡湱鍋炲?2D 閺?3D", stereo, opened, active, open = open, change = change)
 }
 
 @Composable
@@ -413,7 +432,7 @@ private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, highligh
             }
         }
     }
-    Tool(icon,"$label · 单击设置，双击开关",active,checked || highlightOpen) {
+    Tool(icon,"$label · 单击设置，双击切换",active,checked || highlightOpen) {
         if (pending) {
             pending = false
             change(!checked)
@@ -434,7 +453,7 @@ internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Setting("实时转换",stereo) { if (active) change(it) }
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    Text("推理模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
+                    Text("闁规亽鍔庨幃濠偽熼垾宕囩",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
                     Box(Modifier.weight(1f)) { DepthMode(opts) }
                 }
                 StereoSliders(opts.tuningState,opts,compact = true)

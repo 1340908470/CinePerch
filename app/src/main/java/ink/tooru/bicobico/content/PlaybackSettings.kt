@@ -480,10 +480,10 @@ private fun SettingsReset(reset: () -> Unit) {
 
 // A drag callback may survive recomposition. Merge each edit with the current settings.
 internal class StereoEdits(state: MutableState<StereoTuning>) {
-    private var tuning by state
-    fun strength(value: Float) { tuning = tuning.copy(disparity = value.roundToInt()/10000f) }
-    fun depth(value: Float) { tuning = tuning.copy(depth = (value*100).roundToInt()/100f) }
-    fun pop(value: Float) { tuning = tuning.copy(pop = (value*100).roundToInt()/100f) }
+    private val current = state
+    fun strength(value: Float) { current.value = current.value.copy(disparity = value.roundToInt()/10000f) }
+    fun depth(value: Float) { current.value = current.value.copy(depth = (value*100).roundToInt()/100f) }
+    fun pop(value: Float) { current.value = current.value.copy(pop = (value*100).roundToInt()/100f) }
 }
 
 @Composable

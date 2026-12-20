@@ -46,10 +46,15 @@ internal class BulletClock(position: Long, private var lastFrame: Long) {
         // Ease out polling jitter, but stop extrapolating if playback stalls.
         val target = sample + (frame - sampledAt).coerceIn(0,600) * speed.toDouble()
         val error = target - (exact + step)
+        // Player position arrives in coarse polling steps. Apply a bounded correction
+        // over a few frames so a late sample does not create a visible catch-up pause.
+        // Keep the regular frame cadence intact. Poll corrections are deliberately
+        // tiny so a late position sample cannot turn into a visible hitch.
+        val correction = (error * .12).coerceIn(-step * .1, step * .1)
         exact = when {
             error > 600 -> target
             frame - sampledAt > 600 || target < exact - 120 -> maxOf(exact,target)
-            else -> exact + step + (error * .08).coerceIn(-step * .1,step * .1)
+            else -> exact + step + correction
         }
         return exact.toLong()
     }
