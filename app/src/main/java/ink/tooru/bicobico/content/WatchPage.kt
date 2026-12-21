@@ -225,11 +225,19 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val input = stream
     var audioFailed by remember(attempt) { mutableStateOf(false) }
     val audioMode = if (audioFailed) AudioMode.OFF else opts.audioMode
-    val routes = remember(input) { ink.tooru.bicobico.player.StreamRoutes() }
+    var cdnPreference by remember(clip.key) {
+        mutableIntStateOf(if (prefs.getBoolean("originalCdn",false)) ink.tooru.bicobico.player.CDN_ORIGINAL
+            else ink.tooru.bicobico.player.CDN_AUTO)
+    }
+    var lastRefresh by remember(clip.key,attempt) { mutableStateOf<Long?>(null) }
+    var refreshRevision by remember { mutableIntStateOf(0) }
+    val selectedLine = if (cdnPreference > (input?.videoBackup?.size ?: 0)) ink.tooru.bicobico.player.CDN_AUTO else cdnPreference
+    val routes = remember(input,selectedLine,refreshRevision) { ink.tooru.bicobico.player.StreamRoutes() }
     var outputRevision by remember { mutableIntStateOf(0) }
-    val session = remember(input, fallback, attempt, outputRevision, audioMode, format) {
+    val session = remember(input, fallback, attempt, outputRevision, audioMode, format, routes) {
         input?.let { Playback(context.applicationContext, source.live,
-            fallback || stereo || format.render || it.audio != null || audioMode != AudioMode.OFF, stereo, autoplay, audioMode, format, viewState, routes).also { next ->
+            fallback || stereo || format.render || it.audio != null || audioMode != AudioMode.OFF,
+            stereo, autoplay, audioMode, format, viewState, routes,selectedLine).also { next ->
             next.aspect = if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else previousAspect
             next.volume = volume
             next.muted = muted
@@ -316,7 +324,43 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         convert = enable
         conversionFailed = failed
     }
-    LaunchedEffect(session, session?.error) {
+    fun selectLine(next: Int) {
+        if (next == cdnPreference) return
+        preservePlayback()
+        cdnPreference = next
+        // Backup indices belong to this video only, never pin them to unrelated videos.
+        prefs.edit().putBoolean("originalCdn",next == ink.tooru.bicobico.player.CDN_ORIGINAL).apply()
+        lastRefresh = null
+    }
+    val networkError = session?.error != null && input?.audio != null && !source.live &&
+        isNetworkFailure(session.errorCode,session.errorCause)
+    var exhausted by remember(session) { mutableStateOf(false) }
+    var manualRefresh by remember(session) { mutableIntStateOf(0) }
+    LaunchedEffect(session, session?.error, manualRefresh) {
+        if (networkError) {
+            preservePlayback()
+            session.stopFailedTrack()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastRefresh?.let { now-it < 60_000 } == true) {
+                exhausted = true
+                return@LaunchedEffect
+            }
+            session.recordAddressRefresh()
+            try {
+                val choices = Bili.playback(clip,input.quality,account).tracks
+                val fresh = refreshedTrack(input,choices)
+                if (fresh != null) {
+                    lastRefresh = android.os.SystemClock.elapsedRealtime()
+                    remaining = choices.dropWhile { it !== fresh }.drop(1)
+                    stream = fresh.copy(options = (input.options + fresh.options).distinct())
+                    refreshRevision++
+                    return@LaunchedEffect
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (e: Exception) { e.readable() }
+            exhausted = true
+            return@LaunchedEffect
+        }
         if (session?.error != null && session.audioMode != AudioMode.OFF) {
             preservePlayback()
             audioFailed = true
@@ -377,9 +421,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (detail == null) reload++
     }
     // Recoverable errors are handled above. Never flash the terminal retry panel between players.
-    val recovering = session?.error != null && (session.audioMode != AudioMode.OFF || stereo ||
+    val recovering = if (networkError) !exhausted else session?.error != null && (session.audioMode != AudioMode.OFF || stereo ||
         (input?.audio != null && !progressive) || !fallback || (source.live && input?.videoBackup?.isNotEmpty() == true))
-    val failure = infoError ?: streamError ?: session?.error?.takeUnless { recovering }
+    val failure = infoError ?: streamError ?: if (networkError && exhausted) "当前线路无法稳定播放，请重试或选择较低画质"
+        else session?.error?.takeUnless { recovering }
     val active = session?.ready == true && !recovering && failure == null
     LaunchedEffect(session,active) {
         if (active && !source.live && input != null) {
@@ -636,6 +681,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                     if (category == 0 && !clip.live) SubtitleSettings(subtitles)
                     PlaybackSettings(panels,category,framing,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,
+                        input,selectedLine,::selectLine,
                         feed,openCommunitySettings = { communityOpen = true })
                     if (category == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
                         SettingHint(if (bulletError) "弹幕暂不可用" else "当前分段暂无弹幕",Modifier.padding(horizontal = 4.dp))
@@ -813,9 +859,28 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text(failure, color = Color.White, fontSize = 20.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.background(Color.White.copy(.8f),androidx.compose.foundation.shape.CircleShape)) { RefreshButton("重试播放") { retry() } }
+                    Box(Modifier.background(Color.White.copy(.8f),androidx.compose.foundation.shape.CircleShape)) {
+                        RefreshButton("重试播放") {
+                            if (networkError) {
+                                lastRefresh = null
+                                exhausted = false
+                                manualRefresh++
+                            } else retry()
+                        }
+                    }
+                    if (networkError) {
+                        remaining.firstOrNull { it.quality < input.quality }?.let { lower ->
+                            Text("改用 " + qualityLabel(lower.quality),color = Color.Black,fontSize = 16.sp,
+                                modifier = Modifier.background(Color.White.copy(.85f),RoundedCornerShape(19.dp))
+                                    .target(RoundedCornerShape(19.dp)) {
+                                        lastRefresh = null
+                                        remaining = remaining.dropWhile { it !== lower }.drop(1)
+                                        stream = lower
+                                    }.padding(horizontal = 16.dp,vertical = 9.dp))
+                        }
+                    }
                 }
-            } else if (!active) Text(if (fallback) "正在尝试兼容播放…" else "正在加载视频…",
+            } else if (!active) Text(if (networkError) "正在刷新播放地址…" else if (fallback) "正在尝试兼容播放…" else "正在加载视频…",
                 color = Color.White, fontSize = 20.sp)
         }
     }

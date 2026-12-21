@@ -60,6 +60,7 @@ class DiagnosticsTest {
             "$now HTTP 1 429 125\n$now HTTP 2 200 token=secret\n$now PLAY secret\n" +
             "$now START\n$now START https://example.com\n$now DEPTH 1 2 3\n" +
             "$now QUALITY 127 120 12 120 13 6 4001 1\n" +
+            "$now CDN 1735689601000 0 2 0 1 320000 0\n" +
             "$now PLAY 1735689601000 2 0 80 1920 1080 300 2 410 3 4001 100\n" +
             "$now DEPTH 1735689601000 3 320 320 60 300 5 10 14 20 2\n")
         val failure = MediaDetail(now,"failure",12,"hev1.2.4.L183.B0",host = "upos.example.bilivideo.com")
@@ -75,7 +76,9 @@ class DiagnosticsTest {
                 files[entry.name] = zip.readBytes().decodeToString()
             }
         }
-        assertEquals(11,files.size)
+        assertEquals(12,files.size)
+        assertTrue(files.getValue("cdn.csv").contains("1735689601000,0,2,0,1,320000,0"))
+        assertTrue(files.getValue("01-summary.txt").contains("换线 1 次"))
         assertTrue(files.getValue("media.csv").contains(failure.csv()))
         assertTrue(files.getValue("media.csv").contains("IOException>IndexOutOfBoundsException,length=3;_index=4"))
         assertFalse(failure.copy(host = "192.168.1.1",codecString = "https://secret",decoder = "token=secret")

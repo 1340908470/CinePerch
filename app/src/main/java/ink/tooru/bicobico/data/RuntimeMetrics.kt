@@ -40,6 +40,8 @@ internal class PlaybackMetrics(private val engine: Long, private val live: Boole
     private var buffering = -1L
     private var bufferMs = 0L
     private var count = 0L
+    val rebufferCount get() = count
+    val rebufferMs get() = bufferMs + if (buffering >= 0) SystemClock.elapsedRealtime()-buffering else 0L
     private var phase = 0L
     private var code = 0L
     private var speed = 1f

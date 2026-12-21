@@ -75,86 +75,108 @@ internal fun mediaFailure(error: IOException): Long {
 }
 
 /** Retry only CDN alternatives supplied for this exact track. Preserve byte offsets on seeks. */
-private class TrackSource(private val factory: HttpDataSource.Factory, private val alternatives: List<String>,
-                          private val session: Long, private val audio: Boolean, private val routes: TrackRoutes)
-    : androidx.media3.datasource.BaseDataSource(true) {
-    private class Connection(val http: HttpDataSource, val index: Int, val length: Long,
-                             val buffer: ByteArray, val buffered: Int) : AutoCloseable {
+private class TrackSource(private val factory: HttpDataSource.Factory, private val session: Long,
+                          private val track: CdnTrack) : androidx.media3.datasource.BaseDataSource(true) {
+    private class Connection(val http: HttpDataSource, override val index: Int, override val length: Long,
+                             override val total: Long, val buffer: ByteArray, val buffered: Int) : RangeInput {
         var offset = 0
+        override fun read(out: ByteArray, offset: Int, length: Int): Int {
+            if (this.offset >= buffered) return http.read(out,offset,length)
+            val n = minOf(length,buffered-this.offset)
+            buffer.copyInto(out,offset,this.offset,this.offset+n)
+            this.offset += n
+            return n
+        }
         override fun close() = http.close()
     }
-    private var current: Connection? = null
+    private var reader: CdnReader? = null
+    private val current get() = reader?.active as? Connection
     override fun getUri() = current?.http?.uri
     override fun getResponseHeaders() = current?.http?.responseHeaders ?: emptyMap()
     private var lastOpen: MediaDetail? = null
-    private fun requestDetail(index: Int, host: String?, status: Int) =
-        MediaDetail(session,"request",audio = if (audio) 1 else 0,route = index,host = host,httpStatus = status)
-    private fun record(index: Int, error: IOException, reading: Boolean) {
+
+    private fun detail(index: Int, http: HttpDataSource, status: Int = http.responseCode) =
+        MediaDetail(session,"request",audio = if (track.audio) 1 else 0,route = index,
+            host = http.uri?.host ?: track.hosts[index],httpStatus = status)
+
+    private fun record(index: Int, http: HttpDataSource, error: IOException, reading: Boolean) {
         if (Thread.currentThread().isInterrupted) return
+        val status = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: http.responseCode
+        Diagnostics.media(detail(index,http,status).failed(error,if (reading) "read" else "open"))
         Diagnostics.record(AppEvent.SOURCE_ERROR)
-        Diagnostics.measure(Metric.TRACK,session,if (audio) 1L else 0L,index.toLong(),
+        Diagnostics.measure(Metric.TRACK,session,if (track.audio) 1L else 0L,index.toLong(),
             if (reading) 1L else 0L,mediaFailure(error))
+        track.penalize(index)
     }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        val c = requireNotNull(current)
+        val input = requireNotNull(reader)
         val size = try {
-            if (c.offset < c.buffered) {
-                val n = minOf(length,c.buffered - c.offset)
-                c.buffer.copyInto(buffer,offset,c.offset,c.offset+n)
-                c.offset += n
-                n
-            } else c.http.read(buffer,offset,length)
+            input.read(buffer,offset,length)
         } catch (e: IOException) {
-            Diagnostics.media(requestDetail(c.index,c.http.uri?.host,c.http.responseCode).failed(e,"read"))
-            record(c.index,e,true)
-            routes.failed(c.index,alternatives.size + 1)
+            val c = input.active as Connection
+            record(c.index,c.http,e,true)
+            track.routes.failed(c.index,track.urls.size)
             throw e
         }
         if (size > 0) bytesTransferred(size)
         return size
     }
 
+    private fun connect(spec: DataSpec, index: Int): Connection {
+        val http = factory.createDataSource()
+        try {
+            val request = spec.withUri(Uri.parse(track.urls[index]))
+            val size = http.open(if (request.position == 0L && request.length < 0)
+                request.withAdditionalHeaders(mapOf("Range" to "bytes=0-")) else request)
+            val header = http.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range",true) }?.value?.firstOrNull()
+            val total = rangeTotal(http.responseCode,header,spec.position,size)
+            if (http.responseCode == 206 && header != null && total < 0)
+                throw IOException("Invalid DASH range")
+            val prefix = ByteArray(16384)
+            // Don't award the initial race to a line that just trickles the first few bytes.
+            val start = cdnNow()
+            var n = 0
+            while (size != 0L && n < 8192 && cdnNow()-start < 250) {
+                val bytes = http.read(prefix,n,prefix.size-n)
+                if (bytes <= 0) {
+                    if (n == 0 && size > 0) throw java.io.EOFException()
+                    break
+                }
+                n += bytes
+            }
+            return Connection(http,index,size,total,prefix,n)
+        } catch (e: Exception) {
+            if (e is IOException) record(index,http,e,false)
+            runCatching { http.close() }
+            throw e
+        }
+    }
+
+    private fun report(c: Connection) {
+        val request = detail(c.index,c.http)
+        if (request != lastOpen) Diagnostics.media(request)
+        lastOpen = request
+    }
+
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
-        val locations = listOf(dataSpec.uri) + alternatives.map(Uri::parse)
-        val start = android.os.SystemClock.elapsedRealtime()
-        val c = routes.open(locations.size) { index ->
-            val http = factory.createDataSource()
-            try {
-                val request = dataSpec.withUri(locations[index])
-                val size = http.open(if (request.position == 0L && request.length < 0)
-                    request.withAdditionalHeaders(mapOf("Range" to "bytes=0-")) else request)
-                // A CDN may send headers and stall. Only accept it once media bytes arrive.
-                val prefix = ByteArray(16384)
-                val n = if (size == 0L) 0 else http.read(prefix,0,prefix.size)
-                if (n < 0 && size > 0) throw java.io.EOFException()
-                Connection(http,index,size,prefix,n)
-            } catch (e: Exception) {
-                val status = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: http.responseCode
-                runCatching { http.close() }
-                if (e is IOException) {
-                    Diagnostics.media(requestDetail(index,locations[index].host,status).failed(e,"open"))
-                    record(index,e,false)
-                }
-                throw e
-            }
-        }
-        current = c
-        val detail = requestDetail(c.index,c.http.uri?.host ?: locations[c.index].host,c.http.responseCode)
-        if (detail != lastOpen) {
-            Diagnostics.media(detail)
-            Log.i("BiCoBiCo","Track audio=$audio route=${c.index} firstBytesMs=${android.os.SystemClock.elapsedRealtime()-start}")
-        }
-        lastOpen = detail
+        val start = cdnNow()
+        val c = track.routes.open(track.urls.size,order = track.order()) { connect(dataSpec,it) }
+        reader = CdnReader(track,c,dataSpec.position,
+            open = { index,from -> connect(dataSpec.subrange(from-dataSpec.position),index) },
+            switched = { report(it as Connection) })
+        track.opened(c.index,RouteReason.OPEN,cdnNow()-start)
+        report(c)
+        Log.i("BiCoBiCo","Track audio=${track.audio} route=${c.index} firstBytesMs=${cdnNow()-start}")
         transferStarted(dataSpec)
         return c.length
     }
 
     override fun close() {
-        val c = current ?: return
-        current = null
-        try { c.close() } finally { transferEnded() }
+        val input = reader ?: return
+        reader = null
+        try { input.close() } finally { transferEnded() }
     }
 }
 
@@ -198,7 +220,14 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                         stereo: Boolean = false, private var autoplay: Boolean = true,
                         val audioMode: AudioMode = AudioMode.OFF, val format: VideoFormat = VideoFormat(),
                         viewState: MutableState<ViewAngle> = mutableStateOf(ViewAngle()),
-                        private val routes: StreamRoutes = StreamRoutes()) {
+                        private val routes: StreamRoutes = StreamRoutes(), private val cdnPreference: Int = CDN_AUTO) {
+    private var cdn: CdnSession? = null
+    var waitingSince by mutableStateOf<Long?>(null)
+        private set
+    private fun buffering(active: Boolean) {
+        metrics.buffering(active)
+        if (cdn != null) waitingSince = if (active) waitingSince ?: cdnNow() else null
+    }
     var stereo by mutableStateOf(stereo)
         private set
     var projectionFailed = false
@@ -491,6 +520,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
 
     private fun openCompatibility(stream: Stream, start: Long, input: Surface) {
         val http = playbackHttp(stream.audio != null,live)
+        if (stream.audio != null) http.setReadTimeoutMs(3500)
         val builder = ExoPlayer.Builder(context)
         if (!live) builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(50000,50000,900,2500).build())
@@ -545,7 +575,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
-                metrics.buffering(state == Player.STATE_BUFFERING && p.playWhenReady)
+                buffering(state == Player.STATE_BUFFERING && p.playWhenReady)
                 if (state == Player.STATE_READY) {
                     metrics.ready()
                     if (!ready) {
@@ -557,7 +587,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 ended = state == Player.STATE_ENDED
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                metrics.buffering(playWhenReady && p.playbackState == Player.STATE_BUFFERING)
+                buffering(playWhenReady && p.playbackState == Player.STATE_BUFFERING)
                 renderer?.paused = !playWhenReady
             }
             override fun onRenderedFirstFrame() { metrics.firstFrame() }
@@ -572,12 +602,13 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         })
         val audio = stream.audio
         if (audio != null) {
-            fun track(url: String, alternatives: List<String>, sound: Boolean = false) = ProgressiveMediaSource.Factory {
-                TrackSource(http,alternatives,metrics.start,sound,if (sound) routes.audio else routes.video)
+            val lines = CdnSession(context,stream,routes,cdnPreference,metrics.start)
+            cdn = lines
+            fun track(line: CdnTrack) = ProgressiveMediaSource.Factory {
+                TrackSource(http,metrics.start,line)
             }.setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(2))
-                .createMediaSource(MediaItem.fromUri(url))
-            p.setMediaSource(MergingMediaSource(true,track(stream.url,stream.videoBackup),
-                track(audio,stream.audioBackup,true)))
+                .createMediaSource(MediaItem.fromUri(line.urls.first()))
+            p.setMediaSource(MergingMediaSource(true,track(lines.video),track(lines.audio)))
         } else p.setMediaItem(MediaItem.fromUri(stream.url))
         if (!live && start > 0) p.seekTo(start)
         p.prepare()
@@ -634,6 +665,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             },
             position = position, duration = duration, speed = speed, volume = if (muted) 0f else volume,
             audioMode = audioMode.label, firstFrameMs = metrics.firstFrameMs,
+            videoLine = cdn?.video?.stats(), audioLine = cdn?.audio?.stats(),
+            bufferCount = cdn?.let { metrics.rebufferCount }, bufferMs = cdn?.let { metrics.rebufferMs },
             bufferedMs = p?.totalBufferedDuration, rendered = counters?.renderedOutputBufferCount,
             dropped = counters?.droppedBufferCount, width = p?.videoSize?.width ?: 0, height = p?.videoSize?.height ?: 0,
             video = p?.videoFormat, audio = p?.audioFormat, videoDecoder = videoDecoder, audioDecoder = audioDecoder
@@ -648,14 +681,31 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
 
     fun tick() {
-        if (!closed) { sampleFrames(); metrics.tick(speed) }
+        if (!closed && error == null) {
+            sampleFrames()
+            metrics.tick(speed)
+            val p = exo
+            if (p != null) cdn?.update(p,waitingSince)
+            if (ready && waitingSince?.let { cdnNow()-it >= 18_000 } == true)
+                fail("线路持续缓冲",PlaybackException.ERROR_CODE_TIMEOUT)
+        }
         if (closed || !ready || error != null) return
         if (pendingNativeSeekUntil > android.os.SystemClock.elapsedRealtime()) return
         position = (native?.getCurrentPosition() ?: exo?.currentPosition ?: 0).coerceAtLeast(0)
         duration = (native?.getDuration() ?: exo?.duration ?: 0).coerceAtLeast(0)
     }
 
+    fun stopFailedTrack() {
+        if (closed || error == null) return
+        exo?.stop()
+    }
+
+    fun recordAddressRefresh() {
+        Diagnostics.measure(Metric.CDN,metrics.start,0,RouteReason.REFRESH.code,-1,-1,-1,-1)
+    }
+
     fun fail(message: String,code: Int = 0, cause: Throwable? = null) {
+        if (closed || error != null) return
         val http = generateSequence(cause) { it.cause }.take(12)
             .filterIsInstance<HttpDataSource.HttpDataSourceException>().firstOrNull()
         val stage = when {
@@ -784,12 +834,12 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(session,windowFocused,session.playing,session.ready,session.error) {
-        if (!session.ready || session.error != null) return@LaunchedEffect
+    LaunchedEffect(session,windowFocused,session.playing,session.ready,session.error,session.waitingSince) {
+        if ((!session.ready && session.waitingSince == null) || session.error != null) return@LaunchedEffect
         if (session.playing) Log.i("BiCoBiCo","Playback UI windowFocused=$windowFocused")
         do {
             session.tick()
-            if (!session.playing) break
+            if (!session.playing && session.waitingSince == null) break
             val interval = if (windowFocused) 240L else 480L
             val untilSkip = session.nextSkipMs?.minus(session.position)?.takeIf { it > 0 }
             delay(if (untilSkip == null) interval else (untilSkip / session.speed).toLong().coerceIn(16L,interval))

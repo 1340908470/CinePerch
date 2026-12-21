@@ -15,21 +15,24 @@ internal class StreamRoutes {
 }
 
 internal class TrackRoutes {
-    private val preferred = AtomicInteger()
+    private val preferred = AtomicInteger(-1)
+    fun prefer(index: Int) { preferred.set(index) }
     fun failed(index: Int, count: Int) {
         preferred.compareAndSet(index,(index + 1) % count)
     }
 
     // At most two opens in flight. A late response must never replace the winner or leak its socket.
-    fun <T : AutoCloseable> open(count: Int, delayMs: Long = 650, request: (Int) -> T): T {
+    fun <T : AutoCloseable> open(count: Int, delayMs: Long = 650, order: List<Int> = (0 until count).toList(),
+                                 request: (Int) -> T): T {
         if (count == 1) return request(0)
-        val first = preferred.get() % count
+        val first = preferred.get().takeIf { it in order } ?: order.first()
+        val ranked = listOf(first) + (order - first)
         val replies = LinkedBlockingQueue<Result<Pair<Int,T>>>()
         var finished = false
         var launched = 0
         var pending = 0
         fun launch() {
-            val index = (first + launched++) % count
+            val index = ranked[launched++]
             pending++
             Dispatchers.IO.dispatch(EmptyCoroutineContext) {
                 val result = runCatching { index to request(index) }

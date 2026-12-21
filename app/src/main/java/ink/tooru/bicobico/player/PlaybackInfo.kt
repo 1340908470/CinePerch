@@ -10,7 +10,9 @@ internal data class PlaybackStats(
     val volume: Float, val audioMode: String, val firstFrameMs: Long = -1,
     val bufferedMs: Long? = null, val rendered: Int? = null, val dropped: Int? = null,
     val width: Int = 0, val height: Int = 0, val video: Format? = null, val audio: Format? = null,
-    val videoDecoder: String? = null, val audioDecoder: String? = null
+    val videoDecoder: String? = null, val audioDecoder: String? = null,
+    val videoLine: RouteStats? = null, val audioLine: RouteStats? = null,
+    val bufferCount: Long? = null, val bufferMs: Long? = null
 )
 
 internal data class InfoSection(val title: String, val rows: List<Pair<String,String>>)
@@ -75,6 +77,18 @@ internal fun playbackInfo(clip: Clip, title: String, requested: Int, stream: Str
         audio?.channelCount?.takeIf { it > 0 }?.let { add("声道数" to it.toString()) }
         audio?.bitrate?.takeIf { it > 0 }?.let { add("音频码率" to bitrate(it)) }
         stats?.audioDecoder?.let { add("音频解码器" to it) }
+    }
+    section("网络与缓冲") {
+        fun route(label: String, line: RouteStats?) {
+            if (line == null) return
+            add("${label}线路" to line.line)
+            add("${label}下载速度" to if (line.bps < 0) "暂无采样" else "${decimal(line.bps / 8e6)} MB/s")
+            add("${label}换线" to if (line.switches == 0) "0 次" else "${line.switches} 次 · ${line.reason.label}")
+        }
+        route("视频",stats?.videoLine)
+        route("音频",stats?.audioLine)
+        stats?.bufferCount?.let { add("缓冲次数" to "$it 次") }
+        stats?.bufferMs?.let { add("累计缓冲" to "${decimal(it/1000.0)} 秒") }
     }
     section("播放性能") {
         stats?.firstFrameMs?.takeIf { it >= 0 }?.let { add("首帧耗时" to "$it ms") }

@@ -76,6 +76,15 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 failure.httpStatus.takeIf { it > 0 }?.let { "HTTP $it" }.orEmpty(),failure.chain,failure.message.replace('_',' '))
             add(CheckResult("最近播放失败",details.filter { it.isNotEmpty() }.joinToString(" · ")))
         }
+        val cdn = rows.filter { it.type == Metric.CDN.name }
+        cdn.lastOrNull()?.let { latest ->
+            val samples = cdn.filter { it.values[0] == latest.values[0] }
+            val switches = samples.count { it.values[2] in 1L..3L }
+            val refreshes = samples.count { it.values[2] == 6L }
+            val speed = samples.lastOrNull { it.values[1] == 0L && it.values[2] == 4L }?.values?.get(5)
+            val rate = speed?.let { " · 视频采样 ${it/1000} kbps" }.orEmpty()
+            add(CheckResult("最近 CDN 记录","换线 $switches 次 · 刷新地址 $refreshes 次$rate"))
+        }
         rows.lastOrNull { it.type == Metric.TRACK.name }?.values?.let {
             val track = if (it[1] == 1L) "音频" else "视频"
             val route = if (it[2] == 0L) "主线" else "备用 ${it[2]}"
@@ -129,7 +138,8 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 appendLine("MEDIA：按 sessionStartMs 对照 PLAY，保留全部事件。selected 选源，format 实际输入，decoder 视频解码器，request 分轨请求，failure 播放失败。")
                 appendLine("codec 7 AVC / 12 HEVC / 13 AV1，0 未知。bitrate 单位 bit/s，fps 帧/秒，bitDepth 为亮度位深。空值或 -1 表示未采集。")
                 appendLine("request 的音视频和线路编号同 TRACK，连续相同成功请求合并。仅保留已知 CDN 域名、异常类型链及安全消息片段。io 表示未定位具体阶段。")
-                appendLine("TRACK：实际播放分轨异常。audio 0 视频 / 1 音频，routeIndex 0 主线 / 1 起备用，reading 0 打开 / 1 读取。可按 sessionStartMs 关联 PLAY，单条异常可能已由重试恢复。")
+                appendLine("TRACK 记录分轨异常。audio 0 视频 / 1 音频，routeIndex 0 主线 / 1 起备用，reading 0 打开 / 1 读取。可按 sessionStartMs 关联 PLAY，单条异常可能已由重试恢复。")
+                appendLine("CDN 按 sessionStartMs 关联 PLAY。reason 0 首次连接 / 1 持续低速 / 2 缓冲停滞 / 3 重试换线 / 4 采样 / 5 备用未采用 / 6 刷新地址。速率单位 bit/s，-1 表示暂无样本。")
                 appendLine("DASH：dashState 0 未登录跳过 / 1 已检测 / 2 无样片 / 3 登录失效 / 4 播放信息失败 / 5 无可测轨。编码 7 AVC / 12 HEVC / 13 AV1。-7 不支持的线路、-8 登录状态变化、-9 超出时限。")
                 appendLine("PROBE：手动实测。状态列 -1 无样本、-2 DNS 失败、-3 TLS 失败、-4 超时、-5 连接失败、-6 响应异常。接口业务码单独记录。直连对照仅忽略 HTTP 代理，不绕过 VPN。公共 DNS 为阿里 A / AAAA 对照，重合数不同可能由调度导致。分协议 HTTPS 忽略 HTTP 代理。下载为图片或视频请求的有效吞吐，含连接开销。视频主备成功码 206，空闲和下载时延为同一目标的 TCP 443 中位数。jitterTenthsMs 为相邻回包延迟差的平均绝对值，单位 0.1 ms。")
                 appendLine("部分播放器或网络库不经过共享客户端。解码能力与 QNN 库检查不代表本次实际使用。")

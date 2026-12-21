@@ -44,6 +44,7 @@ private const val HOUR = 3600000L
 internal enum class Metric(val columns: String) {
     QUALITY("requested,fromQuality,fromCodec,toQuality,toCodec,reason,status,vipActive"),
     TRACK("sessionStartMs,audio,routeIndex,reading,status"),
+    CDN("sessionStartMs,audio,reason,fromRoute,toRoute,bitsPerSecond,bufferedMs"),
     HTTP("scope,httpCode,headersMs"),
     PLAY("sessionStartMs,engine,live,quality,width,height,readyMs,bufferCount,bufferMs,phase,errorCode,speedPercent,firstFrameMs,renderedFrames,droppedFrames,playingMs"),
     DEPTH("sessionStartMs,backend,width,height,sourceFps,samples,minMs,meanMs,p95Ms,maxMs,thermal"),

@@ -36,6 +36,18 @@ class PlaybackInfoTest {
         for (key in listOf("播放进度","播放倍速","掉帧","分辨率","视频码率","BV 号")) assertFalse(text.contains(key))
     }
 
+    @Test fun copiedNetworkStatsContainBothTracksAndNoAddresses() {
+        val network = stats.copy(
+            videoLine = RouteStats("备用 1 · 腾讯云",16_000_000,2,RouteReason.SLOW),
+            audioLine = RouteStats("主线 · B 站",-1,0,RouteReason.OPEN),
+            bufferCount = 6,bufferMs = 187717)
+        val text = playbackInfo(clip,clip.title,120,stream,network,null).clipboardText()
+        for (item in listOf("视频线路　备用 1 · 腾讯云","视频下载速度　2 MB/s","视频换线　2 次 · 下载过慢",
+                "音频下载速度　暂无采样","缓冲次数　6 次","累计缓冲　187.72 秒")) assertTrue(item,text.contains(item))
+        assertFalse(text.contains("private"))
+        assertFalse(text.contains("https://"))
+    }
+
     @Test fun loadingAndPlayerChangesDoNotLeakOldTrackValues() {
         val pending = playbackInfo(clip,clip.title,127,null,null,null).clipboardText()
         assertTrue(pending.contains("等待片源"))

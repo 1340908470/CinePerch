@@ -20,6 +20,12 @@ import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import ink.tooru.bicobico.player.StereoTuning
+import ink.tooru.bicobico.data.Stream
+import ink.tooru.bicobico.player.CDN_AUTO
+import ink.tooru.bicobico.player.CDN_ORIGINAL
+import ink.tooru.bicobico.player.cdnHost
+import ink.tooru.bicobico.player.cdnLabel
+import ink.tooru.bicobico.player.testCdn
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
@@ -367,8 +373,57 @@ internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
 }
 
 @Composable
+private fun CdnSettings(stream: Stream, selected: Int, select: (Int) -> Unit) {
+    val urls = remember(stream) { listOf(stream.url) + stream.videoBackup }
+    val labels = remember(urls) { urls.mapIndexed { i,url -> cdnLabel(i,cdnHost(url)) } }
+    val options = listOf(CDN_AUTO,CDN_ORIGINAL) + urls.indices.drop(1)
+    fun label(index: Int) = when (index) {
+        CDN_ORIGINAL -> "原始主线"
+        CDN_AUTO -> "自动优选"
+        else -> labels.getOrNull(index) ?: "原始主线"
+    }
+    var testing by remember(stream) { mutableStateOf(false) }
+    val results = remember(stream) { mutableStateMapOf<Int,Long>() }
+    LaunchedEffect(stream,testing) {
+        if (!testing) return@LaunchedEffect
+        results.clear()
+        try {
+            for ((index,url) in urls.withIndex()) results[index] = testCdn(url)
+        } finally {
+            testing = false
+        }
+    }
+    Group("CDN 线路") {
+        DropdownSetting("视频线路",selected,options,::label,select)
+        SettingHint(when (selected) {
+            CDN_AUTO -> "缓冲不足时自动尝试更快的同画质线路"
+            CDN_ORIGINAL -> "优先使用原始地址，连接失败时重试备用线路"
+            else -> "优先使用所选备用线路，仅对当前视频生效"
+        },Modifier.padding(horizontal = 4.dp,vertical = 5.dp))
+        Separator()
+        Row(Modifier.fillMaxWidth().height(44.dp).target { testing = !testing }.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (testing) "停止测速" else "一键测速",Modifier.weight(1f),color = pink,fontSize = 16.sp)
+            Text("每条最多 1 MiB",fontSize = 13.sp,color = secondary)
+        }
+        if (testing || results.isNotEmpty()) labels.forEachIndexed { index,line ->
+            val speed = results[index]
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp,vertical = 5.dp)) {
+                Text(line,Modifier.weight(1f),color = primary,fontSize = 14.sp)
+                Text(when {
+                    speed == null -> if (testing) "测试中…" else "未测试"
+                    speed <= 0 -> "连接失败"
+                    else -> java.lang.String.format(java.util.Locale.ROOT,"%.2f MB/s",speed/8e6)
+                },color = secondary,fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit,
+    stream: Stream?, cdnPreference: Int, selectLine: (Int) -> Unit,
     feed: WatchFeed?,openCommunitySettings: () -> Unit) {
     if (category == 1) {
         DanmakuSettings(opts)
@@ -412,6 +467,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                     Setting("自动播放下一条",opts.autoNext) { opts.autoNext = it }
                 }
             }
+            if (!live && stream?.audio != null) CdnSettings(stream,cdnPreference,selectLine)
             if (!live && p != null) {
                 Text("倍速",color = secondary,fontSize = 15.sp)
                 val speeds = listOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f,3f)
@@ -469,7 +525,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     }
     SettingsReset {
         when (category) {
-            0 -> { framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f; opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f); if (!live) p?.changeSpeed(1f) }
+            0 -> {
+                framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f
+                opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f)
+                if (!live) { p?.changeSpeed(1f); selectLine(CDN_AUTO) }
+            }
             2 -> { opts.holdSpeed = 2f; opts.tiltEnabled = false; opts.tiltDegrees = DEFAULT_PANEL_TILT
                 opts.playerBarTiltDegrees = DEFAULT_PLAYER_BAR_TILT
                 if (!live) opts.timeline = TimelineOptions() }

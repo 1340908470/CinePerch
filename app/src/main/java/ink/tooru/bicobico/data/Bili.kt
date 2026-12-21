@@ -147,10 +147,13 @@ object Bili {
                 reason = null
                 formats(quality)
             } else null
+            if (first == null && reason == QualityReason.NETWORK) throw IOException("播放地址请求失败")
             if (first != null && first.usableFormats()) {
                 if (c.episode > 0) marks = streamMarks(first)
                 val missing = first.missingQuality(quality,account.user)
                 val extra = missing?.let { formats(it) }?.takeIf { it.usableFormats() }
+                if (missing != null && extra == null && reason == QualityReason.NETWORK)
+                    throw IOException("画质地址请求失败")
                 var rejected = false
                 val choices = dashChoices(first,quality,extra) { track ->
                     deviceSupports(track).also { if (!it && track.optInt("id") == quality) rejected = true }

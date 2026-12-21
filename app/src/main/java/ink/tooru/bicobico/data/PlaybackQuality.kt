@@ -107,7 +107,8 @@ internal fun dashChoices(data: JSONObject, requested: Int, extra: JSONObject? = 
         }.map { track ->
             Stream(track.mediaUrl(),q,options,0,audio.mediaUrl(),track.optInt("width"),track.optInt("height"),
                 labels,track.backups(),audio.backups(),codecId = track.optInt("codecid"),
-                codecString = track.str("codecs"),bitrate = track.optInt("bandwidth",-1),fps = track.videoFps())
+                codecString = track.str("codecs"),bitrate = track.optInt("bandwidth",-1),fps = track.videoFps(),
+                audioBitrate = audio.optInt("bandwidth",-1))
         }
     }
 }
@@ -124,6 +125,16 @@ internal fun playbackFailure(code: Int, cause: Throwable? = null): QualityReason
         in 4000..4999 -> QualityReason.DECODE
         else -> QualityReason.PLAYER
     }
+}
+
+internal fun isNetworkFailure(code: Int, cause: Throwable?) = when (playbackFailure(code,cause)) {
+    QualityReason.NETWORK, QualityReason.TIMEOUT, QualityReason.IO -> true
+    else -> false
+}
+
+// A URL refresh must not select the next lower rendition or switch codecs.
+internal fun refreshedTrack(previous: Stream, choices: List<Stream>): Stream? = choices.firstOrNull {
+    it.quality == previous.quality && it.codecId == previous.codecId && it.audio != null
 }
 
 internal fun downgradeNotice(previous: Int, current: Int): String? =
