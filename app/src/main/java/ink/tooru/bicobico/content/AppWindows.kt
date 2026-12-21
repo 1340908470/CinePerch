@@ -55,9 +55,13 @@ import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.PlayerSize
 
 internal const val DEFAULT_PANEL_TILT = 10
-internal val panelTiltRange = 1..25
-internal const val DEFAULT_PLAYER_BAR_TILT = -6
-internal val playerBarTiltRange = -12..0
+internal val panelTiltRange = 1..30
+internal const val DEFAULT_PLAYER_BAR_TILT = 6
+internal val playerBarTiltRange = 0..20
+
+// Earlier versions stored the negative of the displayed tilt magnitude.
+internal fun restorePlayerBarTilt(saved: Int) =
+    kotlin.math.abs(saved.toLong()).coerceAtMost(playerBarTiltRange.last.toLong()).toInt()
 
 // Each panel turns about the edge next to the video, keeping the gap constant.
 internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {

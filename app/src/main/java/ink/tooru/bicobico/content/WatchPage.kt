@@ -258,7 +258,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthPerformance,
-        opts.danDuration,opts.spatialDan,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
+        opts.danDuration,opts.spatialDan,opts.danStyle,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.playerBarTiltDegrees,
+        opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
     }
@@ -826,7 +827,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     Box(Modifier.aspectRatio(aspect).panoramaInput(session,panels.locked)) {
                         PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,bullets = { links ->
                             if (!immersive && dan && showOverlay)
-                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links)
+                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links,opts.danStyle)
                         }) {
                             if (!session.stereo && !format.vr && framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.displayAspect,aspect,framing.fit)

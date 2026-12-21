@@ -2,7 +2,13 @@ package ink.tooru.bicobico.content
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.clip
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -147,13 +153,46 @@ private fun toolbarMenuPosition(): PopupPositionProvider {
 }
 
 @Composable
-private fun SliderSetting(name: String,value: Float,range: ClosedFloatingPointRange<Float>,change: (Float) -> Unit) {
+private fun ModeSetting(name: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name,Modifier.padding(start = 4.dp),fontSize = 16.sp,color = primary)
+        content()
+    }
+}
+
+@Composable
+private fun SliderSetting(name: String,value: Float,range: ClosedFloatingPointRange<Float>,
+                          label: String = "${(value*100).roundToInt()}%",nameWidth: Dp = 46.dp,
+                          labelWidth: Dp = 48.dp,change: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().height(50.dp),verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(name,Modifier.width(46.dp),fontSize = 16.sp,color = primary)
-        Slider(value = value,valueRange = range,onValueChange = change,modifier = Modifier.weight(1f).height(38.dp))
-        Text("${(value*100).roundToInt()}%",Modifier.width(48.dp),fontSize = 14.sp,color = secondary,textAlign = TextAlign.End)
+        Text(name,Modifier.width(nameWidth),fontSize = 16.sp,color = primary,maxLines = 1)
+        Slider(value = value,valueRange = range,onValueChange = change,
+            modifier = Modifier.weight(1f).height(38.dp).semantics { contentDescription = name })
+        Text(label,Modifier.width(labelWidth),fontSize = 14.sp,color = secondary,textAlign = TextAlign.End,maxLines = 1)
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.stepTarget(shape: RoundedCornerShape, advance: () -> Unit): Modifier {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val latestAdvance by rememberUpdatedState(advance)
+    var repeating by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed,repeating) {
+        if (!pressed) repeating = false
+        else if (repeating) {
+            while (true) {
+                delay(100)
+                latestAdvance()
+            }
+        }
+    }
+    // A recognized long press consumes the click, including the final release.
+    return clip(shape).spatialHoverEffect().combinedClickable(
+        interactionSource = interactions,indication = LocalIndication.current,role = Role.Button,
+        onLongClick = { advance(); repeating = true },onClick = advance)
 }
 
 @Composable
@@ -168,7 +207,7 @@ private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label:
                 val shape = RoundedCornerShape(9.dp)
                 Box(Modifier.size(38.dp,36.dp).background(if (enabled) Color.White.copy(.18f) else Color.Transparent,shape)
                     .semantics { contentDescription = (if (direction < 0) "减小" else "增大")+name }
-                    .then(if (enabled) Modifier.target(shape) { change(next) } else Modifier),
+                    .then(if (enabled) Modifier.stepTarget(shape) { change(next) } else Modifier),
                     contentAlignment = Alignment.Center) {
                     Text(if (direction < 0) "−" else "+",color = primary.copy(if (enabled) .86f else .28f),fontSize = 21.sp)
                 }
@@ -344,10 +383,34 @@ internal fun CommunitySettings(opts: PlaybackOptions) {
 }
 
 @Composable
+private fun DanmakuColorSetting(name: String, current: DanmakuColor, select: (DanmakuColor) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Text(name,Modifier.weight(1f),color = primary,fontSize = 16.sp)
+            Text(current.label,color = secondary,fontSize = 14.sp)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            DanmakuColor.entries.forEach { color ->
+                val active = current == color
+                Box(Modifier.weight(1f).height(40.dp)
+                    .semantics { contentDescription = "$name ${color.label}"; selected = active }
+                    .target(CircleShape) { select(color) },contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(32.dp)
+                        .then(if (active) Modifier.border(2.dp,pink,CircleShape) else Modifier)
+                        .padding(4.dp).background(Color(color.argb),CircleShape)
+                        .border(1.dp,primary.copy(.18f),CircleShape))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
     val alpha by opts.alpha
     val font by opts.font
     val lines by opts.lines
+    val style = opts.danStyle
     val controls: @Composable ColumnScope.() -> Unit = {
         Setting("显示弹幕",opts.dan.value) { opts.dan.value = it }
         Separator()
@@ -360,6 +423,22 @@ internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
         StepSetting("显示区域",lines,1..10,1,"$lines 行") { opts.lines.intValue = it }
         Separator()
         StepSetting("滚动时长",opts.danDuration,4000..14000,500,"${opts.danDuration/1000f} 秒") { opts.danDuration = it }
+        Separator()
+        StepSetting("弹幕行间距",style.spacing,DanmakuStyle.spacingRange,1,"${style.spacing} dp") {
+            opts.danStyle = style.copy(spacing = it)
+        }
+        Box(Modifier.fillMaxWidth().background(Color(0xFF565A63),RoundedCornerShape(12.dp))
+            .padding(vertical = 10.dp),contentAlignment = Alignment.Center) {
+            BulletText("弹幕效果预览",font,alpha,style)
+        }
+        DanmakuColorSetting("填充颜色",style.fill) { opts.danStyle = style.copy(fill = it) }
+        Separator()
+        DanmakuColorSetting("描边颜色",style.outline) { opts.danStyle = style.copy(outline = it) }
+        Separator()
+        StepSetting("描边粗细",style.strokeHalfDp,DanmakuStyle.strokeRange,1,
+            if (style.strokeHalfDp == 0) "关闭" else "${style.strokeDp} dp") {
+            opts.danStyle = style.copy(strokeHalfDp = it)
+        }
     }
     if (popup) Column(Modifier.fillMaxWidth(),content = controls) else Group("",controls)
     SettingsReset {
@@ -368,6 +447,7 @@ internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
         opts.font.floatValue = DanmakuDefaults.FONT
         opts.lines.intValue = DanmakuDefaults.LINES
         opts.danDuration = DanmakuDefaults.DURATION
+        opts.danStyle = DanmakuStyle()
         opts.spatialDan = DanmakuDefaults.SPATIAL
     }
 }
@@ -439,8 +519,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 }
                 DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
                 Separator()
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("显示方式",Modifier.padding(start = 4.dp),fontSize = 16.sp,color = primary)
+                ModeSetting("显示方式") {
                     OptionGrid(PictureFit.entries.map { it.label },framing.fit.ordinal,3) {
                         framing.fit = PictureFit.entries[it]
                     }
@@ -510,13 +589,17 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         3 -> {
             Group("") {
                 Setting("实时转 3D",stereo,active || stereo,change = changeStereo)
+                Separator()
+                ModeSetting("推理模式") {
+                    DepthMode(opts)
+                    SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
+                }
             }
-            Text("推理模式",color = secondary,fontSize = 15.sp)
-            DepthMode(opts)
-            SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
-            StereoSliders(opts.tuningState,opts)
-            SettingHint("虚化让边缘失焦，羽化控制边缘逐渐变透明的范围。",Modifier.padding(horizontal = 4.dp))
-            Group("") {
+            Group("立体效果") {
+                StereoSliders(opts.tuningState,opts)
+                SettingHint("虚化让边缘失焦，羽化控制边缘逐渐变透明的范围。",
+                    Modifier.padding(start = 4.dp,end = 4.dp,bottom = 8.dp))
+                Separator()
                 Setting("交换左右眼",opts.flip) { opts.flip = it }
             }
             SettingHint("建议从轻微开始。如有重影、头晕或眼部不适，请关闭实时 3D。",Modifier.padding(horizontal = 4.dp))
@@ -558,8 +641,15 @@ internal class StereoEdits(state: MutableState<StereoTuning>) {
 internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOptions? = null, compact: Boolean = false) {
     val edits = remember(state) { StereoEdits(state) }
     val tuning by state
+    val panel = video != null && !compact
     @Composable
-    fun control(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, update: (Float) -> Unit) {
+    fun control(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String,
+                first: Boolean = false, update: (Float) -> Unit) {
+        if (panel) {
+            if (!first) Separator()
+            SliderSetting(title,value,range,label,nameWidth = 68.dp,labelWidth = 84.dp,change = update)
+            return
+        }
         Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 44.dp),verticalAlignment = Alignment.CenterVertically) {
             Text(title,Modifier.width(if (compact) 60.dp else 66.dp),fontSize = if (compact) 14.sp else 15.sp,color = primary)
             Slider(value = value,valueRange = range,onValueChange = update,
@@ -577,7 +667,7 @@ internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOpt
         else -> "极强"
     }
     Column {
-        control("立体强度",strength.toFloat(),0f..200f,"$level ${strength/100}.${(strength/10)%10}${strength%10}%") {
+        control("立体强度",strength.toFloat(),0f..200f,"$level ${strength/100}.${(strength/10)%10}${strength%10}%",first = true) {
             edits.strength(it)
         }
         control("景深",tuning.depth,0f..2f,"${(tuning.depth*100).roundToInt()}%") {
@@ -598,6 +688,10 @@ internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOpt
                 video.edgeFeather = (it*100).roundToInt()/100f
             }
         }
-        if (strength >= 175) Text("极强为实验效果，出现重影时请降低强度。",color = secondary,fontSize = 13.sp)
+        if (strength >= 175) {
+            val warning = "极强为实验效果，出现重影时请降低强度。"
+            if (panel) SettingHint(warning,Modifier.padding(start = 4.dp,end = 4.dp,bottom = 6.dp))
+            else Text(warning,color = secondary,fontSize = 13.sp)
+        }
     }
 }

@@ -29,8 +29,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.TextStyle
 import com.pico.spatial.ui.foundation.layout.zOffset
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
@@ -467,9 +471,27 @@ internal fun Reply(comment: Comment, respond: (() -> Unit)? = null, open: (() ->
     Rule()
 }
 
+// Paint the outline from the same shaped glyphs as the fill. Scrolling only
+// translates the layer and does not measure or lay out a second copy.
+@Composable
+internal fun BulletText(text: String, font: Float, opacity: Float, style: DanmakuStyle,
+                        modifier: Modifier = Modifier, link: Boolean = false, fallback: Boolean = false) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val color = if (link) Color(0xFF80CCFF) else Color(style.fill.argb)
+    BasicText(text,modifier = modifier.drawBehind {
+        if (style.strokeHalfDp > 0) layout?.let {
+            drawText(it,color = Color(style.outline.argb).copy(alpha = opacity),
+                drawStyle = Stroke(width = style.strokeDp.dp.toPx() * 2f,join = StrokeJoin.Round))
+        }
+    },onTextLayout = { layout = it },maxLines = if (fallback) 2 else 1,softWrap = fallback,
+        overflow = TextOverflow.Visible,
+        style = TextStyle(color = color.copy(alpha = opacity),fontWeight = FontWeight.Bold,
+            fontSize = font.sp,lineHeight = if (fallback) (font*1.25f).sp else androidx.compose.ui.unit.TextUnit.Unspecified))
+}
+
 @Composable
 private fun BulletTimeLabel(text: String, millis: Long, links: BulletLinks?, font: Float,
-                            opacity: Float, jump: () -> Unit) {
+                            opacity: Float, style: DanmakuStyle, jump: () -> Unit) {
     val label = "弹幕跳转到 $text"
     val group = remember { SpatialHoverEffectGroup.obtain() }
     val source = remember { MutableInteractionSource() }
@@ -495,13 +517,10 @@ private fun BulletTimeLabel(text: String, millis: Long, links: BulletLinks?, fon
         else Modifier.graphicsLayer { alpha = if (hovered) 1f else 0f }
         Spacer(Modifier.matchParentSize().then(highlight)
             .background(Color.White.copy(alpha = .32f),RoundedCornerShape(8.dp)))
-        Text(text,modifier = Modifier.semantics { contentDescription = label }
+        BulletText(text,font,opacity,style,link = true,modifier = Modifier.semantics { contentDescription = label }
             .spatialHoverEffectGroup(group.behavior(SpatialHoverEffectGroup.Behavior.Trigger))
             .spatialHoverEffect { _ -> alpha(1f) }
-            .hoverable(source).then(hit),
-            color = Color(0xFF80CCFF).copy(alpha = opacity),fontSize = font.sp,
-            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false,
-            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
+            .hoverable(source).then(hit))
     }
 }
 
@@ -512,7 +531,7 @@ private data class PlacedBullet(
 @Composable
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
                          opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean,spatial: Boolean,
-                         links: BulletLinks?) {
+                         links: BulletLinks?, style: DanmakuStyle) {
     val liveBatch = remember(chat) {
         chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence,item.emotes) }
     }
@@ -559,7 +578,8 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
     if (first < 0) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = constraints.maxWidth.toFloat()
-        val lineHeight = px * 1.42f
+        val lineHeight = px * 1.25f + with(density) { (style.spacing + 2f * style.strokeDp).dp.toPx() }
+        val topInset = with(density) { (2f + style.strokeDp).dp.toPx() }
         val lanes = lines.coerceIn(1,(constraints.maxHeight*.65f/lineHeight).toInt().coerceAtLeast(1))
         val previous = arrayOfNulls<Bullet>(lanes)
         val laneWidths = FloatArray(lanes)
@@ -593,7 +613,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
         }
 
         // Clip each depth independently. A shared clipping layer can flatten nested spatial offsets.
-        val bandHeight = with(density) { (lanes * lineHeight + 6f + px * .3f).toDp() }
+        val bandHeight = with(density) { (lanes * lineHeight + topInset + px * .3f).toDp() }
         for ((index,entries) in planes.withIndex()) {
             if (entries.isNotEmpty()) key(index) {
                 Box(Modifier.fillMaxWidth().height(bandHeight)
@@ -606,28 +626,23 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                             val child = measurable.measure(constraints)
                             layout(child.width,child.height) {
                                 val x = width - (width + child.width) * ((frame - b.ms) / travel.toFloat())
-                                child.placeWithLayer(x.roundToInt(),(lane * lineHeight + 6f).roundToInt())
+                                child.placeWithLayer(x.roundToInt(),(lane * lineHeight + topInset).roundToInt())
                             }
                         } else base.graphicsLayer {
                                 translationX = width - (width + size.width) * ((frame - b.ms) / travel.toFloat())
-                                translationY = lane * lineHeight + 6f
+                                translationY = lane * lineHeight + topInset
                             }
                         val modifier = motion.background(Color.Black.copy(alpha = opacity*.34f),RoundedCornerShape(7.dp))
                             .padding(horizontal = 5.dp)
                         if (items.isEmpty()) {
-                            Text(overlay, color = Color.White.copy(alpha = opacity), fontSize = font.sp,
-                                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                                modifier = modifier,
-                                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
+                            BulletText(overlay,font,opacity,style,modifier)
                         } else {
                             Row(modifier,verticalAlignment = Alignment.CenterVertically) {
                                 @Composable fun segment(text: String, time: VideoTime? = null) {
                                     if (text.isEmpty()) return
                                     if (time == null) {
-                                        Text(text,color = Color.White.copy(alpha = opacity),fontSize = font.sp,
-                                            fontWeight = FontWeight.Bold,maxLines = 1,softWrap = false,
-                                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
-                                    } else BulletTimeLabel(text,time.millis,links,font,opacity) {
+                                        BulletText(text,font,opacity,style)
+                                    } else BulletTimeLabel(text,time.millis,links,font,opacity,style) {
                                         if (!player.locked && time.millis <= player.duration)
                                             player.seek(time.millis)
                                     }
@@ -639,9 +654,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                                     if (item.image == null) segment(label,item.time)
                                     else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
                                         alpha = opacity,error = {
-                                            Text(label,color = Color.White.copy(alpha = opacity),fontSize = (font*.44f).sp,
-                                                maxLines = 2,lineHeight = (font*.55f).sp,
-                                                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
+                                            BulletText(label,font*.44f,opacity,style,fallback = true)
                                         })
                                     start = item.range.last + 1
                                 }

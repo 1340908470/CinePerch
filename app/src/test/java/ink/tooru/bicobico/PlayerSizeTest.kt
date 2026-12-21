@@ -8,6 +8,9 @@ import ink.tooru.bicobico.content.HomeWindow
 import ink.tooru.bicobico.content.panelRotation
 import ink.tooru.bicobico.content.panelPopupLeft
 import ink.tooru.bicobico.content.panelTiltRange
+import ink.tooru.bicobico.content.playerBarTiltRange
+import ink.tooru.bicobico.content.restorePlayerBarTilt
+import ink.tooru.bicobico.content.DEFAULT_PLAYER_BAR_TILT
 import ink.tooru.bicobico.content.DEFAULT_PANEL_TILT
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
@@ -108,6 +111,16 @@ class PlayerSizeTest {
         assertTrue(controls.showSkips && controls.showTimeline && controls.showExtras)
         val landscape = PlayerSize.fit(504,16f/9)
         assertSame(landscape,landscape.controlsFor(portrait = false))
+    }
+
+    @Test fun tiltLimitsAndSavedAnglesUsePositiveDegrees() {
+        assertEquals(1..30,panelTiltRange)
+        assertEquals(0..20,playerBarTiltRange)
+        assertEquals(6,DEFAULT_PLAYER_BAR_TILT)
+        for (angle in 0..12) assertEquals(angle,restorePlayerBarTilt(-angle))
+        for (angle in playerBarTiltRange) assertEquals(angle,restorePlayerBarTilt(angle))
+        assertEquals(20,restorePlayerBarTilt(21))
+        assertEquals(20,restorePlayerBarTilt(Int.MIN_VALUE))
     }
 
     @Test fun tiltUsesMirroredAxesAndInnerHinges() {

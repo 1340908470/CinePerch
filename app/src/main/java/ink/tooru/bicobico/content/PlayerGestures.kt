@@ -46,6 +46,37 @@ internal object DanmakuDefaults {
     const val DURATION = 7500
 }
 
+internal enum class DanmakuColor(val label: String, val argb: Long) {
+    WHITE("白色",0xFFFFFFFF), BLACK("黑色",0xFF000000), RED("红色",0xFFFF5252),
+    PINK("粉色",0xFFFF85B6), GOLD("金色",0xFFFFD54F), GREEN("绿色",0xFF69ED9A),
+    BLUE("蓝色",0xFF70CFFF), PURPLE("紫色",0xFFC2A0FF);
+
+    companion object {
+        fun restore(name: String?, fallback: DanmakuColor) = entries.find { it.name == name } ?: fallback
+    }
+}
+
+internal data class DanmakuStyle(
+    val spacing: Int = 4,
+    val fill: DanmakuColor = DanmakuColor.WHITE,
+    val outline: DanmakuColor = DanmakuColor.PINK,
+    val strokeHalfDp: Int = 1
+) {
+    val strokeDp get() = strokeHalfDp / 2f
+    companion object {
+        val spacingRange = 0..24
+        val strokeRange = 0..8
+        fun read(prefs: android.content.SharedPreferences): DanmakuStyle {
+            val defaults = DanmakuStyle()
+            return DanmakuStyle(
+                prefs.getInt("danSpacing",defaults.spacing).coerceIn(spacingRange),
+                DanmakuColor.restore(prefs.getString("danFill",null),defaults.fill),
+                DanmakuColor.restore(prefs.getString("danOutline",null),defaults.outline),
+                prefs.getInt("danStrokeHalfDp",defaults.strokeHalfDp).coerceIn(strokeRange))
+        }
+    }
+}
+
 internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
     var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",true))
         private set
@@ -74,13 +105,14 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
     var edgeFeather by mutableFloatStateOf(prefs.getFloat("edgeFeather",if (edgeBlur == 0f) 0f else .5f))
+    var danStyle by mutableStateOf(DanmakuStyle.read(prefs))
     var spatialDan by mutableStateOf(prefs.getBoolean("spatialDan",DanmakuDefaults.SPATIAL))
     var danDuration by mutableIntStateOf(prefs.getInt("danDuration",DanmakuDefaults.DURATION))
     var tiltEnabled by mutableStateOf(prefs.getBoolean("panelTiltEnabled",false))
     var tiltDegrees by mutableIntStateOf(prefs.getInt("panelTiltDegrees",DEFAULT_PANEL_TILT).coerceIn(panelTiltRange))
     val panelTilt get() = if (tiltEnabled) tiltDegrees else 0
     var playerBarTiltDegrees by mutableIntStateOf(
-        prefs.getInt("playerBarTiltDegrees",DEFAULT_PLAYER_BAR_TILT).coerceIn(playerBarTiltRange)
+        restorePlayerBarTilt(prefs.getInt("playerBarTiltDegrees",DEFAULT_PLAYER_BAR_TILT))
     )
     var autoNext by mutableStateOf(prefs.getBoolean("autoNext",false))
     private fun readPolicy(key: String, defaults: SkipPolicy): SkipPolicy {
@@ -149,6 +181,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putBoolean("depthPerformance",depthPerformance)
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("playerBarTiltDegrees",playerBarTiltDegrees)
+            .putInt("danSpacing",danStyle.spacing).putInt("danStrokeHalfDp",danStyle.strokeHalfDp)
+            .putString("danFill",danStyle.fill.name).putString("danOutline",danStyle.outline.name)
             .putBoolean("spatialDan",spatialDan).putInt("danDuration",danDuration).putBoolean("autoNext",autoNext).apply()
     }
 }

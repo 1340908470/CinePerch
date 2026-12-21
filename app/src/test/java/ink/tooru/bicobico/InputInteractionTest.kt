@@ -17,6 +17,8 @@ import ink.tooru.bicobico.data.Comment
 import ink.tooru.bicobico.data.commentPage
 import ink.tooru.bicobico.player.InputPause
 import ink.tooru.bicobico.player.SeekFeedback
+import ink.tooru.bicobico.content.DanmakuStyle
+import ink.tooru.bicobico.content.DanmakuColor
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -99,6 +101,21 @@ class InputInteractionTest {
         assertNull(feedback.undoTarget(latest))
         feedback.committed(5000L,5000L)
         assertNull(feedback.change)
+    }
+
+    @Test fun danmakuStyleUsesStableColorNamesAndHalfDpOutlines() {
+        val defaults = DanmakuStyle()
+        assertEquals(DanmakuColor.WHITE,defaults.fill)
+        assertEquals(DanmakuColor.PINK,defaults.outline)
+        assertEquals(.5f,defaults.strokeDp,0f)
+        for (color in DanmakuColor.entries) {
+            assertEquals(color,DanmakuColor.restore(color.name,defaults.fill))
+        }
+        assertEquals(defaults.fill,DanmakuColor.restore("unknown",defaults.fill))
+        assertEquals(defaults.outline,DanmakuColor.restore(null,defaults.outline))
+        assertEquals(0f,defaults.copy(strokeHalfDp = 0).strokeDp,0f)
+        assertEquals(1.5f,defaults.copy(strokeHalfDp = 3).strokeDp,0f)
+        assertEquals(4f,defaults.copy(strokeHalfDp = DanmakuStyle.strokeRange.last).strokeDp,0f)
     }
 
     @Test fun quickMixedSeeksReturnToTheFirstPositionAndRenewTheDeadline() {

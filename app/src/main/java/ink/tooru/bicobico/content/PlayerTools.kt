@@ -104,19 +104,20 @@ internal fun PlayerPopup(content: @Composable () -> Unit) {
 internal val LocalToolTipDirection = staticCompositionLocalOf { TooltipDirection.Bottom }
 
 @Composable
-internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit) {
-    ToolButton(label,enabled,selected,click) {
-        Icon(painterResource(icon), label, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
+internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false,
+                  description: String = "", click: () -> Unit) {
+    ToolButton(label,enabled,selected,click,description) {
+        Icon(painterResource(icon), null, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
     }
 }
 
 @Composable
 private fun ToolButton(label: String, enabled: Boolean, selected: Boolean, click: () -> Unit,
-                       content: @Composable () -> Unit) {
+                       description: String = "", content: @Composable () -> Unit) {
     IconButton(onClick = click, shape = CircleShape, enabled = enabled,
         modifier = Modifier.clip(CircleShape)
-            .semantics { contentDescription = label }
-            .tooltip(text = label,direction = LocalToolTipDirection.current),
+            .semantics { contentDescription = if (description.isEmpty()) label else "$label，$description" }
+            .tooltip(text = label,description = description,direction = LocalToolTipDirection.current),
         size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent, contentColor = when {
@@ -274,7 +275,7 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, bottomTil
             offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,24.dp),
             // Keep the upper control row anchored beside the picture, then tilt
             // the rest of the bar upward around that edge.
-            rotation3D = Rotation3D(-bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
+            rotation3D = Rotation3D(bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
             cornerRadius = 24.dp,
             enableMaterialBackground = true) {
             CompositionLocalProvider(LocalPlayerPopups provides popups) { content() }
@@ -595,7 +596,7 @@ private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, highligh
             }
         }
     }
-    Tool(icon,"$label · 单击设置，双击切换",active,checked || highlightOpen) {
+    Tool(icon,label,active,checked || highlightOpen,description = "双击快速切换") {
         if (pending) {
             pending = false
             change(!checked)
