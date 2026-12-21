@@ -1,6 +1,7 @@
 package ink.tooru.bicobico.content
 
 import android.content.Context
+import android.graphics.Region
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,7 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import androidx.compose.ui.platform.LocalDensity
 import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
@@ -749,7 +752,21 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 android.util.Log.i("BiCoBiCo","Player measured ${measured.width}x${measured.height} dp, window ${windowWidth}x${windowHeight}")
             }
         }
-        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION).clip(RoundedCornerShape(22.dp))
+        // The transparent space below the picture still receives gaze pinches
+        // ahead of a tilted Augment. Measure after padding to exclude it from input.
+        val pictureInput = if (belowPicture && !immersive) {
+            val view = LocalView.current
+            DisposableEffect(view) {
+                onDispose { view.rootSurfaceControl?.setTouchableRegion(null) }
+            }
+            remember(view) {
+                Modifier.onSizeChanged { size ->
+                    view.rootSurfaceControl?.setTouchableRegion(Region(0,0,size.width,size.height))
+                }
+            }
+        } else Modifier
+        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)
+            .then(pictureInput).clip(RoundedCornerShape(22.dp))
             .background(if (active) Color.Transparent else Color.Black), contentAlignment = Alignment.Center) {
             if (input != null && session != null && failure == null) {
                 key(session) {
@@ -799,8 +816,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 color = Color.White, fontSize = 20.sp)
         }
     }
-    // Compose the controls after the canvas so the tilted Augment owns the
-    // overlapping upper row and the menus opened from it stay in front.
+    // Keep the controls and their menus visually above the canvas.
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(10f)) {
         key(maxWidth) {
             if (immersive) {
