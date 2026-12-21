@@ -34,18 +34,23 @@ import kotlinx.coroutines.launch
 
 private const val FEEDBACK_FORM = "https://my.feishu.cn/share/base/form/shrcnQ0GWh3RWOhxCs9EKBlrcSy"
 
-internal fun feedbackBrowserIntent() = Intent(Intent.ACTION_VIEW,Uri.parse(FEEDBACK_FORM)).apply {
+internal fun feedbackBrowserIntent() = browserIntent(FEEDBACK_FORM)
+
+internal fun browserIntent(url: String) = Intent(Intent.ACTION_VIEW,Uri.parse(url)).apply {
     selector = Intent(Intent.ACTION_VIEW,Uri.parse("https:")).addCategory(Intent.CATEGORY_BROWSABLE)
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
 @Composable
-internal fun AboutEntry(open: () -> Unit) {
+internal fun AboutEntry(open: () -> Unit) = AboutLink("关于", "应用信息与诊断", open)
+
+@Composable
+private fun AboutLink(title: String, detail: String, open: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Row(Modifier.fillMaxWidth().background(primary.copy(.055f), shape).target(shape, open).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("关于", Modifier.weight(1f), color = primary, fontSize = 17.sp)
-        SettingHint("应用信息与诊断  ›")
+        Text(title, Modifier.weight(1f), color = primary, fontSize = 17.sp)
+        SettingHint("$detail  ›")
     }
 }
 
@@ -123,6 +128,12 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
         }
         if (!export && job.isActive) networkJob = job
     }
+    val scroll = rememberScrollState()
+    var credits by remember { mutableStateOf(false) }
+    if (credits) {
+        OpenSourcePage(modifier) { credits = false }
+        return
+    }
     val card = Modifier.fillMaxWidth().background(primary.copy(.055f), RoundedCornerShape(22.dp)).padding(22.dp)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +141,7 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
             BackButton(back)
             Text("关于", color = primary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(card, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Image(painterResource(R.mipmap.ic_spatial_launcher), null, Modifier.size(92.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -139,6 +150,7 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
                     Text(version, color = primary, fontSize = 16.sp)
                 }
             }
+            AboutLink(CREDITS_TITLE, "模型、参考项目与开源组件") { credits = true }
             Column(card, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("运行诊断", Modifier.weight(1f), color = primary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
