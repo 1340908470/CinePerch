@@ -83,9 +83,17 @@ internal class PlayerMarks(private val player: Playback, private val control: Sk
             if (mark.skippable) control.cancel(mark)
             return
         }
-        receipt = control.skip(mark,player.position)
+        val skipped = control.skip(mark,player.position)
         prompt = null
-        player.seek(mark.end,user = false)
+        if (automatic) {
+            receipt = skipped
+            player.seek(mark.end,user = false)
+        } else {
+            player.seek(mark.end)
+            // userSeek clears blocks at the destination. Keep this interval
+            // suppressed if the user immediately undoes the manual skip.
+            control.cancel(mark)
+        }
     }
 
     fun undo() {
@@ -115,10 +123,10 @@ internal fun rememberPlayerMarks(player: Playback?, timeline: VideoTimeline, loc
     }
     val change = player.seekFeedback.change
     LaunchedEffect(player,change) {
-        if (change != null) { delay(6500); player.seekFeedback.dismiss(change) }
+        if (change != null) { delay(player.seekFeedback.remainingMs(change)); player.seekFeedback.dismiss(change) }
     }
     LaunchedEffect(state,state.receipt) {
-        if (state.receipt != null) { delay(6500); state.expire() }
+        if (state.receipt != null) { delay(SEEK_NOTICE_MS); state.expire() }
     }
     return state
 }

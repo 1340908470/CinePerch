@@ -45,12 +45,12 @@ internal data class PlayerSize(val height: Int, val width: Int) {
     // The quality button starts at the left edge of the centered multi-row bar.
     fun stackedMenuInset(barWidth: Int) = (barWidth - windowWidth).coerceAtLeast(0) / 2f
 
-    fun sideHeight(barWidth: Int, barHeight: Int, belowPicture: Boolean): Int = when {
-        barWidth > windowWidth || barHeight <= 0 -> height
-        belowPicture -> height + BAR_GAP + barHeight
-        // The native single-row toolbar is centered on the bottom edge of the container.
-        else -> windowHeight + barHeight / 2
-    }
+    // The native single-row toolbar is centered on the bottom edge of the container.
+    fun barBottom(barHeight: Int, belowPicture: Boolean) =
+        if (belowPicture) height + BAR_GAP + barHeight else windowHeight + barHeight / 2
+
+    fun sideHeight(barWidth: Int, barHeight: Int, belowPicture: Boolean): Int =
+        if (barWidth > windowWidth || barHeight <= 0) height else barBottom(barHeight,belowPicture)
 
     val showSkips get() = windowWidth >= 572
     val showExtras get() = windowWidth >= 764

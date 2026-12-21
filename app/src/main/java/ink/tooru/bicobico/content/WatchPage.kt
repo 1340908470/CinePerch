@@ -412,9 +412,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val belowPicture = stacked || (portrait && !panels.locked)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     val barWidth = with(density) { barSize.width.toDp().value.roundToInt() }
-    val sideHeight = with(density) {
-        layout.sideHeight(barWidth,barSize.height.toDp().value.roundToInt(),belowPicture)
-    }
+    val barHeight = with(density) { barSize.height.toDp().value.roundToInt() }
+    val sideHeight = layout.sideHeight(barWidth,barHeight,belowPicture)
     // Persist the last accepted size even when another clip is opened immediately after a drag.
     DisposableEffect(prefs,profile.key) {
         onDispose { prefs.edit().putInt(profile.key,pictureHeight).apply() }
@@ -645,7 +644,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (active && marks != null && !panels.locked) SkipNotice(session,marks,maxWidth)
+        if (active && marks != null && !panels.locked) {
+            val noticeTop = if (immersive || barHeight <= 0) 36.dp
+                else (layout.barBottom(barHeight,belowPicture) - layout.windowHeight + 16).dp
+            SkipNotice(session,marks,maxWidth,noticeTop)
+        }
         if (!immersive && active && marks != null && session.duration > 0 && timeline.showTopBar) {
             TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels)
         }

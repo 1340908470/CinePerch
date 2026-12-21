@@ -158,22 +158,39 @@ private class TrackSource(private val factory: HttpDataSource.Factory, private v
     }
 }
 
-internal class CanvasSeek(val origin: Long, val destination: Long)
+internal const val SEEK_NOTICE_MS = 10_000L
+private const val QUICK_SEEK_MS = 1_000L
 
-internal class SeekFeedback {
+internal class SeekChange(val origin: Long, val destination: Long, val committedAt: Long, val shortGesture: Boolean)
+
+internal class SeekFeedback(private val now: () -> Long = { System.nanoTime() / 1_000_000L }) {
     var previewMs by mutableStateOf<Long?>(null)
-    var change by mutableStateOf<CanvasSeek?>(null)
+    var change by mutableStateOf<SeekChange?>(null)
         private set
 
     fun displayedMs(position: Long) = previewMs ?: position
-    fun committed(origin: Long?, destination: Long) {
-        change = origin?.takeIf { it != destination }?.let { CanvasSeek(it,destination) }
+    fun committed(origin: Long?, destination: Long, gestureMs: Long = 0L) {
+        if (origin == null) {
+            change = null
+            return
+        }
+        if (origin == destination) return
+        val end = now()
+        val previous = change
+        val short = gestureMs in 0L..QUICK_SEEK_MS
+        // Measure the idle gap between release and the next press. A long
+        // scrub stands alone, even when the next press follows immediately.
+        val start = if (short && previous?.shortGesture == true &&
+            end - gestureMs - previous.committedAt in 0L until QUICK_SEEK_MS
+        ) previous.origin else origin
+        change = if (start == destination) null else SeekChange(start,destination,end,short)
     }
-    fun dismiss(expected: CanvasSeek) {
+    fun remainingMs(expected: SeekChange) = (SEEK_NOTICE_MS - (now() - expected.committedAt)).coerceAtLeast(0L)
+    fun dismiss(expected: SeekChange) {
         if (change === expected) change = null
     }
-    fun undoTarget(expected: CanvasSeek) =
-        expected.origin.takeIf { change === expected && previewMs == null }
+    fun undoTarget(expected: SeekChange) =
+        expected.origin.takeIf { change === expected && previewMs == null && remainingMs(expected) > 0L }
 }
 
 /** One session owns one video entity. Layout changes only resize the mesh. */
@@ -666,7 +683,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     }
     var seekRevision by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    fun seek(ms: Long, user: Boolean = true, canvasOrigin: Long? = null) {
+    fun seek(ms: Long, user: Boolean = true, origin: Long? = if (user) position else null, gestureMs: Long = 0L) {
         if (locked || live || duration <= 0) return
         val t = ms.coerceIn(0, duration)
         if (user) onUserSeek?.invoke(t)
@@ -675,7 +692,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         native?.let { seekNative(it,t) }
         exo?.seekTo(t)
         position = t
-        seekFeedback.committed(canvasOrigin,t)
+        seekFeedback.committed(origin,t,gestureMs)
         seekRevision++
     }
     fun inputFocused(field: Any) {
@@ -700,7 +717,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private fun play() {
         autoplay = true
         recovering = native != null
-        if (ended) { seek(0); native?.play() } else native?.resume()
+        if (ended) { seek(0,origin = null); native?.play() } else native?.resume()
         exo?.play()
     }
     fun toggle() {

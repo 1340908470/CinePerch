@@ -16,6 +16,8 @@ import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
 import com.pico.spatial.ui.design.windows.popup.*
 import ink.tooru.bicobico.data.Stream
+import ink.tooru.bicobico.data.VideoMark
+import ink.tooru.bicobico.data.chapterAt
 import ink.tooru.bicobico.data.qualityLabel
 import ink.tooru.bicobico.data.liveQualityLabel
 import androidx.compose.runtime.*
@@ -72,7 +74,7 @@ internal class PlayerPopupAnchor(val content: State<@Composable () -> Unit>) {
 internal val LocalPlayerPopups = staticCompositionLocalOf<MutableList<PlayerPopupAnchor>?> { null }
 
 // A popup inherits the spatial orientation of its anchor. Only measure the
-// trigger in the tilted window. Render the actual popup in a flat sibling.
+// trigger in the tilted window. Render the popup in a sibling with its own depth.
 @Composable
 internal fun PlayerPopup(content: @Composable () -> Unit) {
     val popups = LocalPlayerPopups.current
@@ -220,10 +222,11 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     if (!live) {
                         val gap = 8
                         val timelineWidth = (width - 3 * 48 - 3 * gap).coerceAtLeast(120)
-                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                             VolumeTool(p,active)
+                            Spacer(Modifier.width(gap.dp))
                             Timeline(p,timelineWidth)
+                            Spacer(Modifier.width((2 * gap).dp))
                             focusTool()
                             settingsTool()
                         }
@@ -440,17 +443,54 @@ internal fun VerticalControl(level: Float,label: String,height: androidx.compose
             progressHighColor = track,thumbColor = Color.White,thumbHighColor = Color.White))
 }
 
+// Consume a physical drag once, on release. Slider's setProgress action
+// stays available for accessibility and uses the same playback seek path.
+internal fun Modifier.timelineInput(player: Playback?, enabled: Boolean, thumbRadius: Dp,
+                                    chapters: List<VideoMark> = emptyList()) =
+    pointerInput(player,enabled,thumbRadius,chapters) {
+        if (!enabled || player == null) return@pointerInput
+        val radius = thumbRadius.toPx().coerceAtMost(size.width/4f)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true,pass = PointerEventPass.Initial)
+            val duration = player.duration
+            if (duration <= 0 || player.locked || player.previewMs != null) return@awaitEachGesture
+            val origin = player.position
+            val base = (origin.toFloat()/duration).coerceIn(0f,1f)
+            val widthPx = size.width.toFloat()
+            down.consume()
+            player.previewMs = origin
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val step = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (event.changes.any { it.id != down.id && it.pressed } || player.locked) break
+                    if (step.isConsumed) {
+                        if (!step.pressed) break
+                        continue
+                    }
+                    val value = timelineRatio(step.position.x,down.position.x,base,widthPx,radius)
+                    val target = (duration * value.toDouble()).toLong()
+                    step.consume()
+                    if (!step.pressed) {
+                        player.seek(chapters.chapterAt(target)?.start ?: target,origin = origin,
+                            gestureMs = step.uptimeMillis - down.uptimeMillis)
+                        android.util.Log.i("BiCoBiCo","Timeline seek committed")
+                        break
+                    }
+                    player.previewMs = target
+                }
+            } finally { player.previewMs = null }
+        }
+    }
+
 @Composable
 internal fun Timeline(p: Playback?, width: Int = 322) {
-    var drag by remember(p) { mutableStateOf<Float?>(null) }
     val duration = p?.duration ?: 0L
     val displayed = if (p == null) 0L else p.seekFeedback.displayedMs(p.position)
-    val ratio = drag ?: (displayed.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val ratio = (displayed.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     val elapsed = timeLabel(displayed/1000)
     val total = timeLabel(duration/1000)
     val enabled = p != null && duration > 0 && !p.locked
-    val latest by rememberUpdatedState(ratio)
-    val currentDuration by rememberUpdatedState(duration)
     Row(Modifier.width(width.dp).height(48.dp),verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         val timeWidth = if (duration >= 3600000L) 55.dp else 39.dp
@@ -459,42 +499,12 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
         // Own the physical gesture at the track boundary. The native slider supplies
         // its PICO visuals and the accessible setProgress action.
         Box(Modifier.weight(1f).height(48.dp)
-            .pointerInput(p,enabled) {
-                if (!enabled) return@pointerInput
-                val radius = 16.dp.toPx().coerceAtMost(size.width/4f)
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true,pass = PointerEventPass.Initial)
-                    val base = latest
-                    val widthPx = size.width.toFloat()
-                    down.consume()
-                    p.previewMs = (base * currentDuration).toLong()
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val step = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (event.changes.any { it.id != down.id && it.pressed } || p.locked) break
-                            if (step.isConsumed) {
-                                if (!step.pressed) break
-                                continue
-                            }
-                            val value = timelineRatio(step.position.x,down.position.x,base,widthPx,radius)
-                            step.consume()
-                            if (!step.pressed) {
-                                p.seek((currentDuration*value.toDouble()).toLong())
-                                android.util.Log.i("BiCoBiCo","Timeline seek committed")
-                                break
-                            }
-                            drag = value
-                            p.previewMs = (currentDuration * value.toDouble()).toLong()
-                        }
-                    } finally { drag = null; p.previewMs = null }
-                }
-            },contentAlignment = Alignment.Center) {
+            .timelineInput(p,enabled,16.dp),contentAlignment = Alignment.Center) {
             Slider(value = ratio,modifier = Modifier.fillMaxWidth().height(38.dp).semantics { contentDescription = "播放进度" },
                 sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = 32.dp,thumbSize = 20.dp,
                     thumbHoverSize = 23.dp,thumbPressedSize = 24.dp,trackHeight = 24.dp),
                 enabled = enabled,onValueChange = { value ->
-                    if (enabled && drag == null) p?.seek((duration*value.toDouble()).toLong())
+                    if (enabled && p?.previewMs == null) p?.seek((duration*value.toDouble()).toLong())
                 })
         }
         if (width >= 190) Text(total,Modifier.width(timeWidth),fontSize = 14.sp,color = secondary,maxLines = 1)

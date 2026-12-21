@@ -68,14 +68,14 @@ private fun NoticeAction(label: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
+internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp, top: Dp) {
     if (player.previewMs != null) return
     val prompt = state.prompt
     val last = state.receipt
     val change = player.seekFeedback.change
     if (prompt == null && last == null && change == null) return
     Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopRight,
-        offset = DpOffset3D(width * .475f,36.dp,0.dp),enableMaterialBackground = false) {
+        offset = DpOffset3D(width * .475f,top,24.dp),enableMaterialBackground = false) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val slide by animateFloatAsState(if (shown) 1f else 0f,tween(170),label = "提示")
@@ -85,7 +85,7 @@ internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp) {
             if (change != null) {
                 Text("已跳至 ${timeLabel(change.destination/1000)}",color = primary,fontSize = 14.sp)
                 NoticeAction("撤回") {
-                    player.seekFeedback.undoTarget(change)?.let { player.seek(it) }
+                    player.seekFeedback.undoTarget(change)?.let { player.seek(it,origin = null) }
                 }
                 NoticeAction("×") { player.seekFeedback.dismiss(change) }
             } else if (last != null) {

@@ -374,7 +374,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                         val delta = step.position - down.position
                         if (!step.pressed) {
                             if (gesture == VideoGesture.SEEK && target != null) {
-                                p.seek(requireNotNull(target),canvasOrigin = initial)
+                                p.seek(requireNotNull(target),origin = initial,gestureMs = step.uptimeMillis - down.uptimeMillis)
                                 android.util.Log.i("BiCoBiCo","Gesture seek committed")
                             } else if (gesture == VideoGesture.LEVEL) {
                                 android.util.Log.i("BiCoBiCo",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")
@@ -382,7 +382,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                                 if (link != null && link <= p.duration && delta.getDistance() <= slop) {
                                     lastTap = -1000L
                                     android.util.Log.i("BiCoBiCo","Bullet time seek")
-                                    p.seek(link,canvasOrigin = initial)
+                                    p.seek(link,origin = initial,gestureMs = step.uptimeMillis - down.uptimeMillis)
                                 } else if (isDoubleTap(step.uptimeMillis-lastTap,
                                         (step.position-lastPoint).getDistance(),slop)) {
                                     feedback = if (p.playing) "暂停" else "播放"

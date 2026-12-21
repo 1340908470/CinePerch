@@ -124,7 +124,9 @@ internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: Playe
                 Spacer(Modifier.width(x(time)-inset).fillMaxHeight().background(played))
             }
             Slider(value = (time.toFloat()/length).coerceIn(0f,1f),
-                modifier = Modifier.offset(x=inset,y= -5.5.dp).width(rail).height(19.dp),
+                modifier = Modifier.offset(x=inset,y= -5.5.dp).width(rail).height(19.dp)
+                    .semantics { contentDescription = "顶部播放进度" }
+                    .timelineInput(player,!locked && player.ready,8.dp,timeline.chapters),
                 sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize=16.dp,thumbSize=10.dp,
                     thumbHoverSize=11.5.dp,thumbPressedSize=12.dp,trackHeight=bar),
                 colors=SliderDefaults.sliderColors(trackColor=track,progressColor=played,

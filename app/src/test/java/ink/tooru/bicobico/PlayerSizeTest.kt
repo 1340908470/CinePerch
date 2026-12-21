@@ -6,6 +6,7 @@ import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.content.PlayerPanels
 import ink.tooru.bicobico.content.HomeWindow
 import ink.tooru.bicobico.content.panelRotation
+import ink.tooru.bicobico.content.panelPopupLeft
 import ink.tooru.bicobico.content.panelTiltRange
 import ink.tooru.bicobico.content.DEFAULT_PANEL_TILT
 import com.pico.spatial.ui.design.windows.SubwindowPlacement
@@ -14,6 +15,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerSizeTest {
+    @Test fun sideMenusStayInsideBothPanelEdgesAtAnyScale() {
+        for (scale in 1..4) for (x in listOf(0,24,180,336,360)) for (width in listOf(52,174,240,318,356)) {
+            val left = panelPopupLeft(x*scale,360*scale,width*scale,16*scale)
+            val inset = minOf(16,(360-width)/2)*scale
+            assertTrue(left >= inset)
+            assertTrue(left + width*scale <= 360*scale - inset)
+            if (x == 180) assertEquals((360-width)*scale/2,left)
+        }
+    }
+
     @Test fun stackedQualityMenuStaysInsideThePictureWindow() {
         assertEquals(0f,PlayerSize.fit(520,16f/9).stackedMenuInset(810),0f)
         assertEquals(182f,PlayerSize.fit(768,9f/16).stackedMenuInset(796),0f)
@@ -65,6 +76,8 @@ class PlayerSizeTest {
         val layout = PlayerSize(504,896)
         assertEquals(504,layout.sideHeight(897,104,true))
         assertEquals(616,layout.sideHeight(896,104,true))
+        assertEquals(616,layout.barBottom(104,true))
+        assertEquals(596,layout.barBottom(56,false))
         assertEquals(596,layout.sideHeight(810,56,false))
         assertEquals(504,layout.sideHeight(0,0,false))
         assertEquals(504,PlayerSize.fit(504,9f/16).sideHeight(740,56,true))

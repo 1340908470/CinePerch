@@ -629,7 +629,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                                             style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .96f), Offset.Zero, 2.6f)))
                                     } else BulletTimeLabel(text,time.millis,links,font,opacity) {
                                         if (!player.locked && time.millis <= player.duration)
-                                            player.seek(time.millis,canvasOrigin = player.position)
+                                            player.seek(time.millis)
                                     }
                                 }
                                 var start = 0

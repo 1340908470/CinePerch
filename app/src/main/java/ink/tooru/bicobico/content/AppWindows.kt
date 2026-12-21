@@ -27,8 +27,6 @@ import ink.tooru.bicobico.platform.LaunchActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import com.pico.spatial.ui.design.menu.Menu
-import kotlin.math.cos
-import kotlin.math.sin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -70,19 +68,31 @@ internal fun panelRotation(side: SubwindowPlacement, angle: Float): Rotation3D {
 
 internal fun Modifier.windowMaterial() = backgroundMaterial(enable = true, style = Material.Thick)
 
+// Work in the panel's local coordinates. Both edges stay inside the panel
+// even when the trigger is next to the video or on the outermost card.
+internal fun panelPopupLeft(center: Int, panelWidth: Int, menuWidth: Int, inset: Int): Int {
+    val room = panelWidth - menuWidth
+    if (room <= 0) return room / 2
+    val margin = minOf(inset,room / 2)
+    return (center - menuWidth / 2).coerceIn(margin,room - margin)
+}
+
 @Composable
 internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: Int, content: @Composable () -> Unit) {
     val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
     val leftSide = side == SubwindowPlacement.Left
     val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
+    val anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront
+    val alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft
+    val gap = if (leftSide) (-24).dp else 24.dp
+    val rotation = panelRotation(side,angle)
+    val panelWidth = 360.dp
     Augment(
-        anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
-        alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft,
-        offset = DpOffset3D(if (leftSide) (-24).dp else 24.dp,0.dp,0.dp),
-        rotation3D = panelRotation(side,angle), cornerRadius = 24.dp, enableMaterialBackground = true
+        anchor = anchor, alignment = alignment, offset = DpOffset3D(gap,0.dp,0.dp),
+        rotation3D = rotation, cornerRadius = 24.dp, enableMaterialBackground = true
     ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
-        Box(Modifier.size(360.dp,sideHeight.dp).clip(RoundedCornerShape(24.dp))
+        Box(Modifier.size(panelWidth,sideHeight.dp).clip(RoundedCornerShape(24.dp))
             .windowMaterial().onGloballyPositioned {
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
@@ -92,44 +102,30 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
             }
         }
     }
-    // A flat sibling must clear even the edge of the panel closest to the viewer.
-    val radians = Math.toRadians(angle.toDouble())
-    val depth = (360 * sin(radians)).toFloat()
-    val panelWidth = (360 * cos(radians)).toFloat()
-    val distance = (24 + panelWidth / 2 - depth / 3).dp
     popups.forEach { popup ->
         val x = popup.center ?: return@forEach
         key(popup) {
-            val centerY = popup.top + popup.height / 2
-            val above = centerY > sideHeight.dp / 2
-            // The flat surface is nearer than an inner-edge trigger. Compensate
-            // its vertical parallax, especially for the first and last rows.
-            val outward = if (leftSide) -x.value else x.value
-            val triggerDepth = depth * (0.5f + outward / 360f).coerceIn(0f,1f)
-            val parallax = (depth + 12f - triggerDepth) / (1200f - triggerDepth)
-            val anchorY = centerY + (sideHeight.dp / 2 - centerY) * parallax
-            Augment(anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
-                alignment = AugmentContentAlignment.TopCenter,
-                offset = DpOffset3D(if (leftSide) -distance else distance,anchorY,(depth + 12).dp),
-                enableMaterialBackground = false) {
+            // The same hinge, width and rotation keep the menu parallel to the
+            // panel. Lift its entire surface, including the rounded background.
+            Augment(anchor = anchor, alignment = alignment, rotation3D = rotation,
+                offset = DpOffset3D(gap,popup.top,12.dp),enableMaterialBackground = false) {
                 val density = LocalDensity.current
-                val provider = remember(x,popup.height,panelWidth,above,density) {
-                    val halfWidth = with(density) { (panelWidth / 2 - 30).dp.roundToPx() }
-                    val gap = with(density) { (popup.height / 2 + 8.dp).roundToPx() }
-                    val desired = with(density) { x.roundToPx() }
+                val above = popup.top + popup.height / 2 > sideHeight.dp / 2
+                val provider = remember(x,popup.height,above,density) {
+                    val center = with(density) { (panelWidth / 2 + x).roundToPx() }
+                    val inset = with(density) { 16.dp.roundToPx() }
+                    val clearance = with(density) { 8.dp.roundToPx() }
+                    val height = with(density) { popup.height.roundToPx() }
                     object : PopupPositionProvider {
                         override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                             layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-                            val half = popupContentSize.width / 2
-                            val room = (halfWidth - half).coerceAtLeast(0)
-                            val left = anchorBounds.center.x + desired.coerceIn(-room,room) - half
-                            val y = if (above) anchorBounds.top - gap - popupContentSize.height
-                                else anchorBounds.bottom + gap
-                            return IntOffset(left,y)
+                            val left = panelPopupLeft(center,anchorBounds.width,popupContentSize.width,inset)
+                            val y = if (above) -clearance - popupContentSize.height else height + clearance
+                            return anchorBounds.topLeft + IntOffset(left,y)
                         }
                     }
                 }
-                Box(Modifier.size(1.dp)) {
+                Box(Modifier.size(panelWidth,1.dp)) {
                     CompositionLocalProvider(LocalPlayerMenuPosition provides provider) { popup.content.value() }
                 }
             }

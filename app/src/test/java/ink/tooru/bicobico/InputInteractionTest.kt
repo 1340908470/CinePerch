@@ -101,6 +101,43 @@ class InputInteractionTest {
         assertNull(feedback.change)
     }
 
+    @Test fun quickMixedSeeksReturnToTheFirstPositionAndRenewTheDeadline() {
+        var now = 0L
+        val feedback = SeekFeedback { now }
+        feedback.committed(90_000,10_000)
+        val first = requireNotNull(feedback.change)
+        now = 1999
+        feedback.committed(10_000,40_000,gestureMs = 1000)
+        now += 999
+        feedback.committed(40_000,75_000)
+        val last = requireNotNull(feedback.change)
+        assertEquals(75_000L,last.destination)
+        feedback.dismiss(first)
+        assertEquals(10_000L,feedback.remainingMs(last))
+        now += 9999
+        assertEquals(90_000L,feedback.undoTarget(last))
+        now++
+        assertNull(feedback.undoTarget(last))
+    }
+
+    @Test fun fullSecondGapAndLongDragsBreakTheChainInBothDirections() {
+        var now = 0L
+        val feedback = SeekFeedback { now }
+        feedback.committed(5000,10000)
+        now = 1000
+        feedback.committed(10000,20000)
+        assertEquals(10000L,feedback.change?.origin)
+        now += 1002
+        feedback.committed(20000,5000,gestureMs = 1001)
+        assertEquals(20000L,feedback.change?.origin)
+        now += 1
+        feedback.committed(5000,9000)
+        assertEquals(5000L,feedback.change?.origin)
+        now += 1
+        feedback.committed(9000,5000)
+        assertNull(feedback.change)
+    }
+
     @Test fun pinchDriftBeforeHoldDoesNotStartADrag() {
         for ((x,y) in listOf(8f to 8f, -11f to 0f, 0f to 11f)) {
             val drift = VideoGesture.PENDING.move(x,y,10f)
