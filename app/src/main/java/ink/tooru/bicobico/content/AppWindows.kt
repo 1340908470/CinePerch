@@ -25,6 +25,10 @@ import android.os.Bundle
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.platform.LaunchActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import com.pico.spatial.ui.design.menu.Menu
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -70,6 +74,7 @@ internal fun Modifier.windowMaterial() = backgroundMaterial(enable = true, style
 internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: Int, content: @Composable () -> Unit) {
     val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
     val leftSide = side == SubwindowPlacement.Left
+    val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
     Augment(
         anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
         alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft,
@@ -82,33 +87,67 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
         }) {
-            CompositionLocalProvider(LocalTiltedPanel provides bounds.takeIf { angle != 0f }) {
+            CompositionLocalProvider(LocalTiltedPanel provides bounds, LocalPlayerPopups provides popups) {
                 content()
+            }
+        }
+    }
+    // A flat sibling must clear even the edge of the panel closest to the viewer.
+    val radians = Math.toRadians(angle.toDouble())
+    val depth = (360 * sin(radians)).toFloat()
+    val panelWidth = (360 * cos(radians)).toFloat()
+    val distance = (24 + panelWidth / 2 - depth / 3).dp
+    popups.forEach { popup ->
+        val x = popup.center ?: return@forEach
+        key(popup) {
+            val centerY = popup.top + popup.height / 2
+            val above = centerY > sideHeight.dp / 2
+            // The flat surface is nearer than an inner-edge trigger. Compensate
+            // its vertical parallax, especially for the first and last rows.
+            val outward = if (leftSide) -x.value else x.value
+            val triggerDepth = depth * (0.5f + outward / 360f).coerceIn(0f,1f)
+            val parallax = (depth + 12f - triggerDepth) / (1200f - triggerDepth)
+            val anchorY = centerY + (sideHeight.dp / 2 - centerY) * parallax
+            Augment(anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront,
+                alignment = AugmentContentAlignment.TopCenter,
+                offset = DpOffset3D(if (leftSide) -distance else distance,anchorY,(depth + 12).dp),
+                enableMaterialBackground = false) {
+                val density = LocalDensity.current
+                val provider = remember(x,popup.height,panelWidth,above,density) {
+                    val halfWidth = with(density) { (panelWidth / 2 - 30).dp.roundToPx() }
+                    val gap = with(density) { (popup.height / 2 + 8.dp).roundToPx() }
+                    val desired = with(density) { x.roundToPx() }
+                    object : PopupPositionProvider {
+                        override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                            layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                            val half = popupContentSize.width / 2
+                            val room = (halfWidth - half).coerceAtLeast(0)
+                            val left = anchorBounds.center.x + desired.coerceIn(-room,room) - half
+                            val y = if (above) anchorBounds.top - gap - popupContentSize.height
+                                else anchorBounds.bottom + gap
+                            return IntOffset(left,y)
+                        }
+                    }
+                }
+                Box(Modifier.size(1.dp)) {
+                    CompositionLocalProvider(LocalPlayerMenuPosition provides provider) { popup.content.value() }
+                }
             }
         }
     }
 }
 
 internal val LocalTiltedPanel = compositionLocalOf<IntRange?> { null }
+internal val LocalPlayerMenuPosition = compositionLocalOf<PopupPositionProvider?> { null }
 
-// The SDK positions menus against the whole window. A popup that crosses the
-// inner edge of a rotated panel can intersect the video surface.
 @Composable
-internal fun panelMenuPosition() : PopupPositionProvider {
-    val default = rememberMenuPositionProvider()
-    val panel = LocalTiltedPanel.current ?: return default
-    val inset = with(LocalDensity.current) { 12.dp.roundToPx() }
-    return remember(default,panel,inset) {
-        object : PopupPositionProvider {
-            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
-                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-                val offset = default.calculatePosition(anchorBounds,windowSize,layoutDirection,popupContentSize)
-                val room = panel.last + 1 - panel.first - popupContentSize.width
-                val margin = inset.coerceAtMost(room.coerceAtLeast(0) / 2)
-                val x = offset.x.coerceIn(panel.first + margin, panel.first + room.coerceAtLeast(0) - margin)
-                return IntOffset(x,offset.y)
-            }
-        }
+internal fun panelMenuPosition(): PopupPositionProvider =
+    LocalPlayerMenuPosition.current ?: rememberMenuPositionProvider()
+
+@Composable
+internal fun PanelMenu(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    PlayerPopup {
+        Menu(positionProvider = panelMenuPosition(),onDismissRequest = onDismissRequest,content = content)
     }
 }
 
@@ -279,29 +318,20 @@ internal class AppWindows {
                         if (activity == null || activity.isFinishing ||
                             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false
                         else {
-                            // Keep the Android Activity visible to the lifecycle. Hiding its
-                            // view directly leaves SpatialLaunchActivity in an invalid state
-                            // when the headset resumes it after another app was foregrounded.
-                            val minimized = navigator.minimizeWindowContainer() || run {
-                                // Some PICO runtimes do not expose container minimization.
-                                // Keep the legacy visibility fallback for those devices.
-                                activity.setVisible(false)
-                                true
-                            }
-                            if (minimized) {
-                                navigation.homeHidden = true
-                                Log.i("BiCoBiCo","Home container minimized task=${activity.taskId}")
-                            }
-                            minimized
+                            val minimized = navigator.minimizeWindowContainer()
+                            if (!minimized) activity.decorHiddenByPlayer = true
+                            navigation.homeHidden = true
+                            Log.i("BiCoBiCo","Home hidden task=${activity.taskId} minimized=$minimized")
+                            true
                         }
                     },
                     show = {
                         if (activity == null || activity.isFinishing || activity.isDestroyed) false
                         else {
-                            val restored = navigator.restoreWindowContainer() || run {
-                                activity.setVisible(true)
+                            val restored = if (activity.decorHiddenByPlayer) {
+                                activity.decorHiddenByPlayer = false
                                 true
-                            }
+                            } else navigator.restoreWindowContainer()
                             if (restored) {
                                 navigation.homeHidden = false
                                 Log.i("BiCoBiCo","Home container restored task=${activity.taskId}")

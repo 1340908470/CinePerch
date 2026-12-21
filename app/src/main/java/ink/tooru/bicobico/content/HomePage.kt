@@ -575,7 +575,7 @@ private fun PopularCard(c: Clip, open: () -> Unit) {
                 fontSize = 16.sp,lineHeight = 21.sp,fontWeight = FontWeight.Medium,color = primary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.author,Modifier.fillMaxWidth().author(c.mid),fontSize = 14.sp,color = secondary,
+                    Text(c.author,Modifier.fillMaxWidth().cardAuthor(c.mid),fontSize = 14.sp,color = secondary,
                         maxLines = 1,overflow = TextOverflow.Ellipsis)
                     Text(videoCounts(c),Modifier.fillMaxWidth().textTarget(open).padding(bottom = 5.dp),
                         fontSize = 13.sp,color = secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
@@ -608,7 +608,8 @@ internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit)
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 8.dp,end = 4.dp,bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).author(c.mid),verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.weight(1f).cardAuthor(c.mid),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (c.live && c.face.isNotBlank()) ListImage(c.face,Modifier.size(25.dp).clip(CircleShape),128)
                 val byline = if (c.cinema && c.author.endsWith("上映")) c.author.removeSuffix("上映")

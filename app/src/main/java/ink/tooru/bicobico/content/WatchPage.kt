@@ -543,31 +543,42 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             format = session.stageFormat
         }
     }
-    var formatOpen by remember(clip.key,panels.locked,immersive) { mutableStateOf(false) }
     val formatTool: @Composable () -> Unit = {
+        var formatOpen by remember(clip.key,panels.locked) { mutableStateOf(false) }
+        val compact = portrait || !LocalPlayerBar.current
         Box {
             Tool(R.drawable.ic_video_format,"视频类型",active,format.render || formatOpen) { formatOpen = true }
-            if (formatOpen) FormatPopup(format,session,portrait,{ formatOpen = false },{ toggleStage() }) { choice ->
-                if (choice == null) session?.look(ViewAngle())
-                val next = choice ?: defaultFormat
-                if (next != format) {
-                    preservePlayback()
-                    format = next
+            if (formatOpen) PlayerPopup {
+                FormatPopup(format,session,compact,{ formatOpen = false },{ toggleStage() }) { choice ->
+                    if (choice == null) session?.look(ViewAngle())
+                    val next = choice ?: defaultFormat
+                    if (next != format) {
+                        preservePlayback()
+                        format = next
+                    }
                 }
             }
         }
     }
-    var stereoOpen by remember(portrait,panels.locked,active) { mutableStateOf(false) }
-    val stereoPopup: @Composable () -> Unit = {
-        StereoPopup(active,stereo,opts,portrait,{ stereoOpen = false }) { switchStereo(it) }
-    }
+    // The settings panel and the bar can both contain these shortcuts.
+    // Only the portrait bar needs to hoist its popup to the picture.
+    var portraitStereoOpen by remember(portrait,panels.locked,active,immersive) { mutableStateOf(false) }
     val stereoTool: @Composable () -> Unit = {
+        val bar = LocalPlayerBar.current
+        val onPicture = portrait && bar
+        var localOpen by remember(panels.locked,active,portrait) { mutableStateOf(false) }
+        val stereoOpen = if (onPicture) portraitStereoOpen else localOpen
+        fun setOpen(value: Boolean) {
+            if (onPicture) portraitStereoOpen = value else localOpen = value
+        }
         Box {
-            StereoButton(active,stereo,stereoOpen,{ stereoOpen = true }) {
-                stereoOpen = false
+            StereoButton(active,stereo,stereoOpen,{ setOpen(true) }) {
+                setOpen(false)
                 switchStereo(it)
             }
-            if (!portrait && stereoOpen) stereoPopup()
+            if (localOpen) PlayerPopup {
+                StereoPopup(active,stereo,opts,!bar,{ localOpen = false }) { switchStereo(it) }
+            }
         }
     }
     val danTool: @Composable () -> Unit = { DanmakuTool(opts) }
@@ -799,6 +810,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                         if (session.playing) "暂停" else "播放") { session.toggle() }
                     if (!source.live) Timeline(session,300)
                     Box {
+                        var formatOpen by remember(clip.key) { mutableStateOf(false) }
                         Tool(R.drawable.ic_video_format,"全景设置",selected = formatOpen) { formatOpen = true }
                         if (formatOpen) FormatPopup(session.stageFormat,session,portrait,
                             { formatOpen = false },{ toggleStage() }) { choice ->
@@ -815,12 +827,15 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 toggleFocus = { panels.toggleFocus(pictureHeight,aspect) },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,formatTool = formatTool,danTool = danTool,
+                speedTool = { PlaybackSpeedTool(session,opts,active) },
                 loading = (!active || session.recovering) && failure == null)
         }
         // The portrait toolbar extends under both side windows. Anchor to the picture instead.
-        if (portrait && stereoOpen) {
+        if (portrait && portraitStereoOpen) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)) {
-                Box(Modifier.size(2.dp)) { stereoPopup() }
+                Box(Modifier.size(2.dp)) {
+                    StereoPopup(active,stereo,opts,true,{ portraitStereoOpen = false }) { switchStereo(it) }
+                }
             }
         }
     }
@@ -883,7 +898,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         }
         if (c.episode == 0L) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(c.author,Modifier.weight(1f).author(c.mid),color = secondary,fontSize = 15.sp,
+            Text(c.author,Modifier.weight(1f).cardAuthor(c.mid),color = secondary,fontSize = 15.sp,
                 maxLines = 1,overflow = TextOverflow.Ellipsis)
             MoreMenu(c)
         }

@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalContext
-import com.pico.spatial.ui.design.menu.Menu
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
@@ -159,7 +158,7 @@ private fun WebLinkTarget(label: String, link: WebLink, style: TextStyle, iconSi
             Icon(painterResource(R.drawable.ic_link),null,Modifier.size(iconSize),tint = accent)
             Text(label,style = style,color = accent,maxLines = 1,overflow = TextOverflow.Ellipsis)
         }
-        if (expanded) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { expanded = false }) {
+        if (expanded) PanelMenu(onDismissRequest = { expanded = false }) {
             Column(Modifier.width(224.dp).padding(9.dp),verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(link.original,Modifier.padding(horizontal = 14.dp,vertical = 8.dp),
                     color = secondary,fontSize = 13.sp,maxLines = 3,overflow = TextOverflow.Ellipsis)

@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun FormatPopup(format: VideoFormat, player: Playback?, portrait: Boolean,
                         dismiss: () -> Unit, toggleStage: () -> Unit, select: (VideoFormat?) -> Unit) {
-    val position = rememberMenuPositionProvider(
+    val position = LocalPlayerMenuPosition.current ?: rememberMenuPositionProvider(
         horizontalPlacement = HorizontalPlacement.center(),
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp))
     Menu(positionProvider = position,onDismissRequest = dismiss) {

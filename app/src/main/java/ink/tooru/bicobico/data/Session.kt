@@ -107,6 +107,18 @@ internal class Account(context: Context) {
         autoBlurHome = enabled
         preferences.edit().putBoolean("autoBlurHome",enabled).apply()
     }
+    var clickableAuthors by mutableStateOf(preferences.getBoolean("clickableAuthors",true))
+        private set
+    fun updateClickableAuthors(enabled: Boolean) {
+        clickableAuthors = enabled
+        preferences.edit().putBoolean("clickableAuthors",enabled).apply()
+    }
+    var myPageHistory by mutableStateOf(preferences.getBoolean("myPageHistory",true))
+        private set
+    fun updateMyPageHistory(enabled: Boolean) {
+        myPageHistory = enabled
+        preferences.edit().putBoolean("myPageHistory",enabled).apply()
+    }
     var showBadge by mutableStateOf(preferences.getBoolean("badge", true))
         private set
     var unreadCount by mutableIntStateOf(0)

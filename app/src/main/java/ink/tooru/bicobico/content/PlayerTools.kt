@@ -26,9 +26,17 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -54,12 +62,59 @@ import kotlin.math.roundToInt
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
 
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
+internal class PlayerPopupAnchor(val content: State<@Composable () -> Unit>) {
+    var center by mutableStateOf<Dp?>(null)
+    var width by mutableStateOf(0.dp)
+    var top by mutableStateOf(0.dp)
+    var height by mutableStateOf(0.dp)
+}
+
+internal val LocalPlayerPopups = staticCompositionLocalOf<MutableList<PlayerPopupAnchor>?> { null }
+
+// A popup inherits the spatial orientation of its anchor. Only measure the
+// trigger in the tilted window. Render the actual popup in a flat sibling.
+@Composable
+internal fun PlayerPopup(content: @Composable () -> Unit) {
+    val popups = LocalPlayerPopups.current
+    if (popups == null) {
+        content()
+        return
+    }
+    val latest = rememberUpdatedState(content)
+    val popup = remember { PlayerPopupAnchor(latest) }
+    val density = LocalDensity.current
+    Spacer(Modifier.size(1.dp).onGloballyPositioned { marker ->
+        val button = marker.parentLayoutCoordinates ?: return@onGloballyPositioned
+        val rootWidth = button.findRootCoordinates().size.width
+        with(density) {
+            popup.width = button.size.width.toDp()
+            popup.top = button.positionInRoot().y.toDp()
+            popup.height = button.size.height.toDp()
+            popup.center = (button.positionInRoot().x + (button.size.width - rootWidth) / 2f).toDp()
+        }
+    })
+    DisposableEffect(popups,popup) {
+        popups.add(popup)
+        onDispose { popups.remove(popup) }
+    }
+}
+
 internal val LocalToolTipDirection = staticCompositionLocalOf { TooltipDirection.Bottom }
 
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit) {
+    ToolButton(label,enabled,selected,click) {
+        Icon(painterResource(icon), label, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
+    }
+}
+
+@Composable
+private fun ToolButton(label: String, enabled: Boolean, selected: Boolean, click: () -> Unit,
+                       content: @Composable () -> Unit) {
     IconButton(onClick = click, shape = CircleShape, enabled = enabled,
-        modifier = Modifier.clip(CircleShape).tooltip(text = label,direction = LocalToolTipDirection.current),
+        modifier = Modifier.clip(CircleShape)
+            .semantics { contentDescription = label }
+            .tooltip(text = label,direction = LocalToolTipDirection.current),
         size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent, contentColor = when {
@@ -67,7 +122,7 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, selected: B
                 enabled && LocalPlayerBar.current && primary.red < .5f -> primary.copy(alpha = primary.alpha * .80f)
                 else -> primary
             })) {
-        Icon(painterResource(icon), label, Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp))
+        content()
     }
 }
 
@@ -90,14 +145,13 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                          bottomTiltDegrees: Int,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
-                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit,
+                         subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit, speedTool: @Composable () -> Unit,
                          loading: Boolean = false) {
     PlayerBarWindow(belowPicture, layout, bottomTiltDegrees) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.onSizeChanged(onBarSize).clip(RoundedCornerShape(24.dp))
                 .windowMaterial().padding(4.dp)
             val showSkips = stacked || layout.showSkips
-            val showExtras = stacked || layout.showExtras
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
                 else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
@@ -109,19 +163,23 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                 if (!live && showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
                 if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
             }
-            val actions: @Composable () -> Unit = {
+            val settingsTool: @Composable () -> Unit = {
                 Box {
                     Tool(R.drawable.ic_player_gear,"播放与弹幕设置",selected = settings,click = toggleSettings)
-                    if (focused && settings) SpatialPopup(
-                        popupPositionProvider = rememberSpatialPopupPositionProvider(
-                            horizontalPlacement = HorizontalPlacement.alignEnd(),
-                            verticalPlacement = VerticalPlacement.above(offset = (-12).dp)),
-                        onDismissRequest = toggleSettings) {
-                        Box(Modifier.size(356.dp,446.dp)) {
-                            CompositionLocalProvider(LocalPlayerBar provides false) { settingsContent() }
+                    if (focused && settings) PlayerPopup {
+                        SpatialPopup(
+                            popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
+                                horizontalPlacement = HorizontalPlacement.alignEnd(),
+                                verticalPlacement = VerticalPlacement.above(offset = (-12).dp)),
+                            onDismissRequest = toggleSettings) {
+                            Box(Modifier.size(356.dp,446.dp)) {
+                                CompositionLocalProvider(LocalPlayerBar provides false) { settingsContent() }
+                            }
                         }
                     }
                 }
+            }
+            val focusTool: @Composable () -> Unit = {
                 Tool(if (focused) R.drawable.ic_player_focus_exit else R.drawable.ic_player_focus_enter,
                     if (focused) "退出聚焦模式" else "聚焦模式",selected = focused,click = toggleFocus)
             }
@@ -138,31 +196,38 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     CompositionLocalProvider(LocalToolTipDirection provides direction) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f),verticalAlignment = Alignment.CenterVertically) {
+                                formatTool()
+                                stereoTool()
                                 quality()
-                                if (showExtras) {
-                                    stereoTool()
-                                    formatTool()
-                                }
                             }
                             transport()
                             Row(Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (!live) SubtitleTool(subtitles)
-                                if (live && showExtras) { VolumeTool(p,active); danTool() }
-                                actions()
+                                if (live) {
+                                    VolumeTool(p,active)
+                                    danTool()
+                                    settingsTool()
+                                    focusTool()
+                                } else {
+                                    speedTool()
+                                    SubtitleTool(subtitles)
+                                    danTool()
+                                }
                             }
                         }
                     }
-                    if (!live && showExtras) {
+                    if (!live) {
                         val gap = 8
+                        val timelineWidth = (width - 3 * 48 - 3 * gap).coerceAtLeast(120)
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                             VolumeTool(p,active)
-                            Timeline(p,width - 2 * (48 + gap))
-                            danTool()
+                            Timeline(p,timelineWidth)
+                            focusTool()
+                            settingsTool()
                         }
-                    } else if (!live) Timeline(p,width - 24)
+                    }
                 }
             } else {
                 Row(surface,verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +250,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                     }
                     if (!live) SubtitleTool(subtitles)
                     Spacer(Modifier.width(1.dp).height(19.dp).background(primary.copy(.18f)))
-                    actions()
+                    settingsTool()
+                    focusTool()
                 }
             }
         }
@@ -198,20 +264,64 @@ private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, bottomTil
     if (belowPicture) {
         // Anchor below the picture without resizing the video.
         val clearance = layout.windowHeight - layout.height
+        val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
         Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
             // Keep the bar in front of the video window where the tilted top
             // row overlaps its lower edge. +Z points toward the viewer.
-            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,12.dp),
+            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,24.dp),
             // Keep the upper control row anchored beside the picture, then tilt
             // the rest of the bar upward around that edge.
             rotation3D = Rotation3D(-bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
             cornerRadius = 24.dp,
             enableMaterialBackground = true) {
-            content()
+            CompositionLocalProvider(LocalPlayerPopups provides popups) { content() }
+        }
+        // Move the anchor and its material together. Offsetting just the popup
+        // content in Z separates its corners from the system's rounded surface.
+        val parallax = (layout.height * .033f).dp
+        val tilt = Math.toRadians(bottomTiltDegrees.toDouble())
+        popups.forEach { popup ->
+            val x = popup.center ?: return@forEach
+            key(popup) {
+                // Project the trigger's top edge onto the flat popup plane.
+                // Controls in row two have their own anchor below row one.
+                val buttonTop = popup.top * kotlin.math.cos(tilt).toFloat()
+                Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.BottomCenter,
+                    offset = DpOffset3D(x,(PlayerSize.BAR_GAP - clearance).dp + buttonTop - parallax,48.dp),
+                    enableMaterialBackground = false) {
+                    Box(Modifier.width(popup.width).height(1.dp)) {
+                        val position = barPopupPosition(x, layout.windowWidth)
+                        CompositionLocalProvider(LocalPlayerBar provides true,
+                            LocalPlayerMenuPosition provides position) { popup.content.value() }
+                    }
+                }
+            }
         }
     } else {
         Toolbar(contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
             contentPadding = PaddingValues(0.dp), itemGap = 0.dp)) { content() }
+    }
+}
+
+// Center each popup on its button. The forward plane projects a little
+// wider than the picture, so keep its edges inside the projected video.
+@Composable
+private fun barPopupPosition(buttonX: Dp, pictureWidth: Int): PopupPositionProvider {
+    val density = LocalDensity.current
+    return remember(buttonX,pictureWidth,density) {
+        val x = with(density) { buttonX.roundToPx() }
+        val limit = with(density) { (pictureWidth * .46f).dp.roundToPx() }
+        val gap = with(density) { 5.dp.roundToPx() }
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val half = popupContentSize.width / 2
+                val room = (limit - half).coerceAtLeast(0)
+                val center = (x * .93f).roundToInt().coerceIn(-room,room)
+                return IntOffset(anchorBounds.center.x - x + center - half,
+                    anchorBounds.top - gap - popupContentSize.height)
+            }
+        }
     }
 }
 
@@ -224,8 +334,32 @@ internal fun DanmakuTool(opts: PlaybackOptions) {
             expanded = false
             opts.dan.value = it
         }
-        if (expanded) PlayerSettingsPopup(312.dp, { expanded = false }) {
+        if (expanded) PlayerSettingsPopup(312.dp, { expanded = false },offsetX = (-30).dp) {
             DanmakuSettings(opts,popup = true)
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackSpeedTool(p: Playback?, opts: PlaybackOptions, active: Boolean) {
+    var expanded by remember(p) { mutableStateOf(false) }
+    val speeds = listOf(.5f,.75f,1f,1.25f,1.5f,1.75f,2f,3f)
+    val current = p?.speed ?: opts.normalSpeed
+    val label = current.toString().removeSuffix(".0") + "×"
+    Box(contentAlignment = Alignment.Center) {
+        ToolButton("播放倍速 $label",active,expanded,{ expanded = !expanded }) {
+            Text(label,fontSize = if (label.length > 4) 13.sp else 15.sp,fontWeight = FontWeight.Bold,maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { })
+        }
+        if (expanded && active) PlayerSettingsPopup(312.dp, { expanded = false }) {
+            Text("播放倍速",color = secondary,fontSize = 15.sp)
+            OptionGrid(speeds.map { it.toString().removeSuffix(".0") + "×" },
+                speeds.indexOfFirst { it == current }.coerceAtLeast(0),4) { index ->
+                val speed = speeds[index]
+                expanded = false
+                opts.normalSpeed = speed
+                p?.changeSpeed(speed)
+            }
         }
     }
 }
@@ -246,17 +380,20 @@ private fun SubtitleTool(state: SubtitleState) {
 }
 
 @Composable
-private fun PlayerSettingsPopup(width: Dp, dismiss: () -> Unit, content: @Composable () -> Unit) {
-    SpatialPopup(
-        popupPositionProvider = rememberSpatialPopupPositionProvider(
-            horizontalPlacement = HorizontalPlacement.center(offset = (-6).dp),
-            verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
-        defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
-        onDismissRequest = dismiss) {
-        Column(Modifier.width(width).heightIn(max = 352.dp)
-            .verticalScroll(rememberScrollState()).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CompositionLocalProvider(LocalPlayerBar provides true) { content() }
+private fun PlayerSettingsPopup(width: Dp, dismiss: () -> Unit, offsetX: Dp = (-6).dp,
+                                content: @Composable () -> Unit) {
+    PlayerPopup {
+        SpatialPopup(
+            popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
+                horizontalPlacement = HorizontalPlacement.center(offset = offsetX),
+                verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
+            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
+            onDismissRequest = dismiss) {
+            Column(Modifier.width(width).heightIn(max = 352.dp)
+                .verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CompositionLocalProvider(LocalPlayerBar provides true) { content() }
+            }
         }
     }
 }
@@ -269,15 +406,17 @@ internal fun VolumeTool(p: Playback?, active: Boolean) {
     Box(contentAlignment = Alignment.Center) {
         Tool(if (muted) R.drawable.ic_volume_slash else R.drawable.ic_volume_loud,
             "音量",active,expanded) { expanded = !expanded }
-        if (expanded && p != null) SpatialPopup(
-            popupPositionProvider = rememberSpatialPopupPositionProvider(
-                // The raised popup projects slightly outward from the toolbar's right side.
-                horizontalPlacement = HorizontalPlacement.center(offset = if (toolbar) (-6).dp else 0.dp),
-                verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
-            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
-            disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
-            val level = if (muted) 0f else p.volume
-            VerticalControl(level,"音量控制",174.dp) { p.adjustVolume(it) }
+        if (expanded && p != null) PlayerPopup {
+            SpatialPopup(
+                popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
+                    // The raised popup projects slightly outward from the toolbar's right side.
+                    horizontalPlacement = HorizontalPlacement.center(offset = if (toolbar) (-6).dp else 0.dp),
+                    verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
+                defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
+                disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
+                val level = if (muted) 0f else p.volume
+                VerticalControl(level,"音量控制",174.dp) { p.adjustVolume(it) }
+            }
         }
     }
 }
@@ -394,13 +533,16 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, stacked
             contentAlignment = Alignment.Center) {
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
         }
-        if (expanded && input != null) Menu(positionProvider = aboveBar(stackedInset), onDismissRequest = { expanded = false }) {
-            Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
-                Text("自动",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
-                input.options.sortedDescending().forEach { q ->
-                    Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality) {
-                        expanded = false
-                        if (q != quality) change(q)
+        if (expanded && input != null) PlayerPopup {
+            Menu(positionProvider = LocalPlayerMenuPosition.current ?: aboveBar(stackedInset),
+                onDismissRequest = { expanded = false }) {
+                Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
+                    Text("自动",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
+                    input.options.sortedDescending().forEach { q ->
+                        Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality) {
+                            expanded = false
+                            if (q != quality) change(q)
+                        }
                     }
                 }
             }
@@ -454,7 +596,7 @@ private fun QuickToggleTool(icon: Int, label: String, checked: Boolean, highligh
 @Composable
 internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions, portrait: Boolean,
                          dismiss: () -> Unit, change: (Boolean) -> Unit) {
-    val position = rememberMenuPositionProvider(
+    val position = LocalPlayerMenuPosition.current ?: rememberMenuPositionProvider(
         horizontalPlacement = HorizontalPlacement.center(offset = if (portrait) 0.dp else 72.dp),
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
     )

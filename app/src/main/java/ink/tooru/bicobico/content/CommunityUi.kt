@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
-import com.pico.spatial.ui.design.menu.Menu
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -39,6 +38,10 @@ internal val LocalOpening = staticCompositionLocalOf<androidx.compose.runtime.St
 internal fun CommunityScope(account: Account, opening: androidx.compose.runtime.State<String?>, visit: (Long) -> Unit, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalOpening provides opening, LocalAccount provides account, LocalCreator provides visit, content = content)
 }
+
+@Composable
+internal fun Modifier.cardAuthor(mid: Long): Modifier =
+    if (LocalAccount.current.clickableAuthors) author(mid) else this
 
 @Composable
 internal fun Modifier.author(mid: Long): Modifier {
@@ -65,7 +68,7 @@ internal fun MoreMenu(clip: Clip?, remove: (() -> Unit)? = null, post: Post? = n
         Icon(painterResource(R.drawable.ic_ellipsis),label,
             Modifier.size(38.dp).tooltip(text = label).target(CircleShape) { open = !open }.padding(9.dp),
             tint = if (open) pink else primary)
-        if (open) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { open = false }) {
+        if (open) PanelMenu(onDismissRequest = { open = false }) {
             MenuActions(clip,post?.mid ?: clip?.mid ?: 0,
                 close = { open = false },
                 remove = remove,post = post)

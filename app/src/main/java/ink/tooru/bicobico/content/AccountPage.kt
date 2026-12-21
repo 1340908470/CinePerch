@@ -77,6 +77,12 @@ private fun HomePlaybackSettings(account: Account) {
     if (!account.autoHideHome) {
         Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
     }
+    Setting("视频卡片中的 UP 主名称可点击",account.clickableAuthors,
+        hint = if (account.clickableAuthors) "点击卡片中的 UP 主名称打开个人空间" else "关闭后名称不可聚焦也不可点击",
+        change = account::updateClickableAuthors)
+    Setting("我的页面默认打开播放历史",account.myPageHistory,
+        hint = if (account.myPageHistory) "进入「我的」时先显示播放历史" else "进入「我的」时先显示个人空间",
+        change = account::updateMyPageHistory)
 }
 
 @Composable
@@ -88,43 +94,29 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
     if (account.checking) { Notice("正在检查登录状态…"); return }
     LaunchedEffect(account.revision) { loggingIn = false }
     if (loggingIn) { Login(account) { loggingIn = false }; return }
-    if (user == null) {
-        if (about) {
-            AboutPage(account,Modifier.fillMaxSize().padding(38.dp, 22.dp)) { about = false }
-            return
-        }
-        Column(Modifier.fillMaxSize().padding(38.dp, 22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(Modifier.fillMaxWidth().background(primary.copy(alpha = .055f), RoundedCornerShape(28.dp))
-                .padding(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (feed) "关注动态" else "我的", fontSize = 30.sp, color = primary, fontWeight = FontWeight.Bold)
-                    Text(account.problem ?: "登录后查看我的动态、关注动态、收藏夹和稍后再看",
-                        color = secondary, fontSize = 19.sp)
-                }
+    @Composable
+    fun loginPrompt() {
+        Column(Modifier.fillMaxSize(),horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp,Alignment.CenterVertically)) {
+            Icon(painterResource(R.drawable.ic_person_fill),null,Modifier.size(46.dp),tint = secondary)
+            Text("请先登录",color = primary,fontWeight = FontWeight.Bold,fontSize = 23.sp)
+            account.problem?.let { Text(it,color = secondary,fontSize = 16.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (account.problem != null) RefreshButton("重试登录") { scope.launch { account.restore() } }
-                if (!feed) Action("关于") { about = true }
-                Action("登录", true) { loggingIn = true }
-            }
-            if (!feed) {
-                Column(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp))
-                    .padding(horizontal = 18.dp,vertical = 6.dp)) {
-                    HomePlaybackSettings(account)
-                }
-                Text("本机历史", fontSize = 23.sp, color = primary, fontWeight = FontWeight.Bold)
-                var revision by remember { mutableIntStateOf(0) }
-                PullRefresh(refresh = { revision++ }) { key(revision) { LocalGrid(recent, open) } }
+                Action("登录",true) { loggingIn = true }
             }
         }
-        return
     }
-
     if (feed) {
-        DynamicPage(account, user, open)
+        if (user == null) loginPrompt() else DynamicPage(account,user,open)
         return
     }
-    var target by remember(user.id) { mutableStateOf(Destination(Shelf.PROFILE)) }
-    var back by remember { mutableStateOf<Destination?>(null) }
-    var signingOut by remember { mutableStateOf(false) }
+    var target by remember(user?.id) {
+        mutableStateOf(Destination(if (account.myPageHistory) Shelf.HISTORY else Shelf.PROFILE))
+    }
+    var back by remember(user?.id) { mutableStateOf<Destination?>(null) }
+    var signingOut by remember(user?.id) { mutableStateOf(false) }
+    val requiresLogin = user == null && target.shelf != Shelf.SETTINGS && target.shelf != Shelf.LOCAL
     fun select(shelf: Shelf) {
         about = false
         target = Destination(shelf)
@@ -140,11 +132,14 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 else Modifier.target(RoundedCornerShape(20.dp)) { select(Shelf.PROFILE) }
             ).padding(10.dp,14.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AsyncImage(user.face,null,Modifier.size(50.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                if (user == null) {
+                    Icon(painterResource(R.drawable.ic_person_fill),null,
+                        Modifier.size(50.dp).background(primary.copy(.08f),CircleShape).padding(12.dp),tint = secondary)
+                } else AsyncImage(user.face,null,Modifier.size(50.dp).clip(CircleShape),contentScale = ContentScale.Crop)
                 Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name,color = primary,fontWeight = FontWeight.Bold,fontSize = 19.sp,
+                    Text(user?.name ?: "未登录",color = primary,fontWeight = FontWeight.Bold,fontSize = 19.sp,
                         maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    Text("UID ${user.id}",color = secondary,fontSize = 13.sp,maxLines = 1)
+                    Text(if (user == null) "个人空间" else "UID ${user.id}",color = secondary,fontSize = 13.sp,maxLines = 1)
                 }
             }
             @Composable fun row(shelf: Shelf,icon: Int) {
@@ -178,7 +173,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 AboutPage(account) { about = false }
                 return@Column
             }
-            if (target.shelf == Shelf.PROFILE) {
+            if (target.shelf == Shelf.PROFILE && user != null) {
                 CreatorPage(account,user.id,null,open)
                 return@Column
             }
@@ -189,12 +184,16 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 back?.let { parent -> BackButton { target = parent; back = null } }
                 Text(target.title,color = primary,fontWeight = FontWeight.Bold,fontSize = 26.sp,
                     modifier = Modifier.weight(1f),maxLines = 1,overflow = TextOverflow.Ellipsis)
-                if (target.shelf == Shelf.HISTORY) {
+                if (target.shelf == Shelf.HISTORY && user != null) {
                     val hint = if (!account.syncProgress) "同步已关闭，新进度仅保存在本机" else account.syncIssue
                     if (hint != null) Text(hint,color = secondary,fontSize = 15.sp,maxLines = 1,
                         modifier = Modifier.widthIn(max = 420.dp),overflow = TextOverflow.Ellipsis)
                 }
-                if (target.shelf != Shelf.SETTINGS) RefreshButton(onClick = control::refresh)
+                if (!requiresLogin && target.shelf != Shelf.SETTINGS) RefreshButton(onClick = control::refresh)
+            }
+            if (requiresLogin) {
+                loginPrompt()
+                return@Column
             }
             PullRefresh(enabled = target.shelf != Shelf.SETTINGS,control = control,refresh = { refresh++ }) {
             key(target,if (target.shelf == Shelf.MESSAGES) 0 else refresh) {
@@ -229,11 +228,13 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 Row(Modifier.fillMaxWidth().background(primary.copy(.055f),RoundedCornerShape(22.dp)).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(if (signingOut) "确认退出当前账号？" else user.name,color = primary,fontSize = 17.sp)
-                        if (!signingOut) SettingHint(listOf(user.vip,"${user.coins} 硬币")
+                        Text(if (signingOut) "确认退出当前账号？" else user?.name ?: "未登录",color = primary,fontSize = 17.sp)
+                        if (user != null && !signingOut) SettingHint(listOf(user.vip,"${user.coins} 硬币")
                             .filter { it.isNotBlank() }.joinToString(" · "))
                     }
-                    if (signingOut) {
+                    if (user == null) {
+                        Action("登录",true) { loggingIn = true }
+                    } else if (signingOut) {
                         Action("取消") { signingOut = false }
                         Action("确认退出",true) { account.logout() }
                     } else {

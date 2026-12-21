@@ -16,7 +16,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.foundation.tooltip
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
@@ -124,7 +123,7 @@ internal fun VideoActionBar(clip: Clip, data: VideoInfo?,state: VideoActions) {
                 Text(count?.let { countLabel(it.coerceAtLeast(0)) } ?: label,color = color,
                     fontSize = 14.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
-            if (choice != null && choice == menu) Menu(positionProvider = panelMenuPosition(), onDismissRequest = { menu = null }) {
+            if (choice != null && choice == menu) PanelMenu(onDismissRequest = { menu = null }) {
                 Column(Modifier.width(if (choice == Choice.SHARE) 212.dp else 246.dp).padding(9.dp),
                     verticalArrangement = Arrangement.spacedBy(if (choice == Choice.SHARE) 2.dp else 8.dp)) {
                     when (choice) {
