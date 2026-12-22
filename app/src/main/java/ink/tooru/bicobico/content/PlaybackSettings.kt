@@ -51,6 +51,8 @@ import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.PicoTheme
 import kotlin.math.roundToInt
 
+internal const val STEREO_TEST_HINT = "测试功能，如有不适请关闭。"
+
 @Composable
 internal fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -157,6 +159,15 @@ private fun ModeSetting(name: String, content: @Composable ColumnScope.() -> Uni
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(name,Modifier.padding(start = 4.dp),fontSize = 16.sp,color = primary)
         content()
+    }
+}
+
+@Composable
+internal fun StereoDanmakuSetting(opts: PlaybackOptions) {
+    ModeSetting("转 3D 时的弹幕") {
+        OptionGrid(StereoDanmaku.entries.map { it.label },opts.stereoDanmaku.ordinal,3,"转 3D 时的弹幕") {
+            opts.stereoDanmaku = StereoDanmaku.entries[it]
+        }
     }
 }
 
@@ -406,13 +417,13 @@ private fun DanmakuColorSetting(name: String, current: DanmakuColor, select: (Da
 }
 
 @Composable
-internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
+internal fun DanmakuSettings(opts: PlaybackOptions, stereo: Boolean, popup: Boolean = false) {
     val alpha by opts.alpha
     val font by opts.font
     val lines by opts.lines
     val style = opts.danStyle
     val controls: @Composable ColumnScope.() -> Unit = {
-        Setting("显示弹幕",opts.dan.value) { opts.dan.value = it }
+        Setting("显示弹幕",opts.dan.value,hint = opts.danmakuMode(stereo).hint) { opts.dan.value = it }
         Separator()
         Setting("空间弹幕",opts.spatialDan) { opts.spatialDan = it }
         Separator()
@@ -506,7 +517,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     stream: Stream?, cdnPreference: Int, selectLine: (Int) -> Unit,
     feed: WatchFeed?,openCommunitySettings: () -> Unit) {
     if (category == 1) {
-        DanmakuSettings(opts)
+        DanmakuSettings(opts,stereo)
         return
     }
     when (category) {
@@ -588,11 +599,13 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         }
         3 -> {
             Group("") {
-                Setting("实时转 3D",stereo,active || stereo,change = changeStereo)
+                Setting("实时转 3D",stereo,active || stereo,hint = STEREO_TEST_HINT,change = changeStereo)
+                Separator()
+                StereoDanmakuSetting(opts)
                 Separator()
                 ModeSetting("推理模式") {
-                    DepthMode(opts)
-                    SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
+                    DepthModeSelector(opts)
+                    SettingHint("均衡兼顾功耗和速度，性能优先提高深度更新速度。精细为点播提前计算高分辨率深度，用光流补齐中间帧。直播沿用性能模式，过热时自动降档。",Modifier.padding(horizontal = 4.dp))
                 }
             }
             Group("立体效果") {

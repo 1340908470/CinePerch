@@ -49,7 +49,8 @@ internal data class StereoTuning(val disparity: Float = .004f, val depth: Float 
 internal data class StereoOptions(val tuning: StereoTuning = StereoTuning(), val reverse: Boolean = false,
                                   val edgeBlur: Float = .5f, val edgeFeather: Float = .5f,
                                   val brightness: Float = 1f, val scale: Float = 1f,
-                                  val performance: Boolean = true, val visible: VideoRect = VideoRect())
+                                  val performance: Boolean = true, val visible: VideoRect = VideoRect(),
+                                  val detail: Boolean = false)
 
 /** Decoder -> external OES texture -> two depth-warped views in one PICO video texture.
  * Only a downsampled frame crosses to the CPU. No queued inference when the model is busy.
@@ -105,7 +106,38 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private var intervals = 0
     private var duration = 0L
 
-    fun frameTiming(pts: Long, fps: Float, w: Int, h: Int) {
+    @Volatile var detailEnabled = false
+        private set
+    val videoFps get() = sourceFps
+    private val stamps = DetailStamps()
+    private var detailFrames: DetailFrames? = null
+    private var sampledFrame: DetailFrames.Frame? = null
+    val drainingDetail get() = detailEnabled && dueUs != Long.MAX_VALUE && !closed &&
+        positionUs != Long.MIN_VALUE && dueUs-positionUs <= 300_000
+    @Volatile private var positionUs = Long.MIN_VALUE
+    @Volatile private var dueUs = Long.MAX_VALUE
+    private val scheduled = java.util.concurrent.atomic.AtomicBoolean()
+
+    fun resetDetail() {
+        if (detailEnabled) {
+            positionUs = Long.MIN_VALUE
+            dueUs = Long.MAX_VALUE
+            invalidateDepth()
+        }
+    }
+
+    fun presentAt(pts: Long) {
+        positionUs = pts
+        if (pts >= dueUs && scheduled.compareAndSet(false,true)) gl.post {
+            scheduled.set(false)
+            if (!closed && detailEnabled && renderEpoch == epoch) try {
+                presentDetail()
+            } catch (e: Throwable) { failed(e) }
+        }
+    }
+
+    fun frameTiming(pts: Long, fps: Float, w: Int, h: Int, releaseNs: Long = 0) {
+        if (detailEnabled) stamps.add(releaseNs,pts,epoch)
         if (w > 0 && h > 0) aspect = w.toFloat()/h
         val delta = pts-lastPts
         if (fps > 0f) sourceFps = fps
@@ -131,10 +163,20 @@ internal class StereoRenderer(private val context: Context, private val output: 
         gl.post {
             if (!closed && options != next) {
                 budget.setPerformance(next.performance)
+                if (options.detail != next.detail && !format.render) {
+                    invalidateDepth()
+                    detailEnabled = next.detail
+                    positionUs = Long.MIN_VALUE
+                    dueUs = Long.MAX_VALUE
+                    detailFrames?.close()
+                    detailFrames = null
+                }
                 if (stats != null && !format.render)
                     Log.i("BiCoBiCo","Stereo projection disparity=${next.tuning.disparity} scale=${next.scale}")
                 options = next
-                if (converted) try { draw() } catch (e: Throwable) { failed(e) }
+                if (converted && (format.render || epoch == renderEpoch)) try {
+                    if (detailEnabled) presentDetail(true) else draw()
+                } catch (e: Throwable) { failed(e) }
             }
         }
     }
@@ -166,6 +208,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private var width = 0
     private var height = 0
     private var previewMode = -1
+    private var replayLoc = -1
     private var matrix = -1
     private var busy = false
     private var converted = false
@@ -227,6 +270,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         shapeLoc = glGetUniformLocation(program,"shape")
         strengthLoc = glGetUniformLocation(program,"strength")
         glUniform1i(glGetUniformLocation(program,"incoming"),2)
+        replayLoc = glGetUniformLocation(program,"replay")
         filterLoc = glGetUniformLocation(program,"filterPass")
         mixLoc = glGetUniformLocation(program,"response")
         softLoc = glGetUniformLocation(program,"softEdge")
@@ -321,6 +365,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
             val frameEpoch = epoch
             if (renderEpoch != frameEpoch) {
                 if (renderEpoch >= 0) neutralDepth()
+                detailFrames?.reset()
+                dueUs = Long.MAX_VALUE
                 renderEpoch = frameEpoch
                 clock.reset()
                 plane.reset()
@@ -331,13 +377,47 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 glUniform2f(eyeSizeLoc,width*.5f,height.toFloat())
                 checked = true
             }
-            budget.configure(sourceFps*playbackRate,aspect)
+            budget.configure(sourceFps*playbackRate,aspect,detailEnabled)
+            if (detailEnabled) {
+                val stamp = stamps.take(texture.timestamp) ?: return
+                if (stamp.epoch != frameEpoch) return
+                val frames = detailFrames ?: DetailFrames(width/2,height,VERTEX,
+                    glGetAttribLocation(program,"position"),program,framebuffer[0]).also { detailFrames = it }
+                if (frames.capture(stamp.pts,previewMode) == null) return
+                if (!busy) sample()
+                presentDetail()
+                return
+            }
             if (!busy) sample()
             clock.advance(texture.timestamp,now)
             if (uploadedEpoch == frameEpoch) advanceDepth(clock.mix,clock.maxStep)
             draw()
             stats?.frame(now,clock.gain)
         } catch (e: Throwable) { failed(e) }
+    }
+
+    // Render at Media3's unshifted position, including during pauses, buffering and the tail.
+    private fun presentDetail(repaint: Boolean = false) {
+        val frames = detailFrames ?: return
+        val frame = frames.select(positionUs,repaint,paused)
+        dueUs = frames.nextUs
+        if (frame == null) return
+        val now = SystemClock.uptimeMillis()
+        val valid = frames.resolve(frame,size,textures[history],
+            (3_000_000f/sourceFps).toLong().coerceIn(60_000L,160_000L))
+        if (paused && valid) clock.settle() else clock.advance(frame.pts*1000,now)
+        replay(frame)
+        draw(if (valid) clock.gain else 0f,frames.plane)
+        replay(null)
+        stats?.frame(now,clock.gain)
+    }
+
+    // Cached previews are already SDR. The incoming sampler is idle outside the filter pass.
+    private fun replay(frame: DetailFrames.Frame?) {
+        glActiveTexture(GL_TEXTURE2)
+        glBindTexture(GL_TEXTURE_2D,frame?.color ?: textures[3])
+        glUniform1i(replayLoc,if (frame == null) 0 else 1)
+        glUniform1i(transferLoc,if (frame == null) appliedTransfer else 0)
     }
 
     // Keep rendering with the current session while QNN compiles the next static graph.
@@ -389,20 +469,24 @@ internal class StereoRenderer(private val context: Context, private val output: 
         if (estimator == null || (!wanted.npu && size.npu)) return
         if (budget.minIntervalMs > 0 && (size.pixels > wanted.pixels ||
             (!paused && now-lastDepthSample < budget.minIntervalMs))) return
+        sampledFrame = if (detailEnabled) detailFrames?.sample() ?: return else null
         busy = true
         lastDepthSample = now
         val start = SystemClock.uptimeMillis()
         val sampleEpoch = epoch
         offscreen(4)
+        if (sampledFrame != null) replay(sampledFrame)
         glUniform1i(previewMode,1)
         glDrawArrays(GL_TRIANGLE_STRIP,0,4)
         readback.start()
+        if (sampledFrame != null) replay(null)
         glBindFramebuffer(GL_FRAMEBUFFER,0)
         stats?.sampled(SystemClock.uptimeMillis()-start)
         gl.post { collectPreview(start,sampleEpoch) }
     }
 
     private fun resize(next: DepthProfile) {
+        detailFrames?.clearDepth()
         readback.release()
         size = next
         readback = DepthReadback(size)
@@ -428,10 +512,11 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 gl.postDelayed({ collectPreview(start,sampleEpoch) },1L)
                 return
             }
-            if (sampleEpoch != epoch) { busy = false; return }
+            if (sampleEpoch != epoch) { discardSample(); return }
+            val detail = sampledFrame != null
             worker.execute {
                 try {
-                    requireNotNull(estimator).estimate(preview,depth,sampleEpoch,pair)
+                    requireNotNull(estimator).estimate(preview,depth,sampleEpoch,pair,detail)
                     gl.post { upload(start,sampleEpoch) }
                 } catch (e: Throwable) {
                     try { DepthRuntime.fallback(size,e) }
@@ -446,19 +531,32 @@ internal class StereoRenderer(private val context: Context, private val output: 
         } catch (e: Throwable) { failed(e) }
     }
 
+    private fun discardSample() {
+        busy = false
+        // If a seek paused on one new frame, there may be no further decoder callback.
+        if (detailEnabled && paused && renderEpoch == epoch) {
+            try { sample() } catch (e: Throwable) { failed(e) }
+        }
+    }
+
     private fun upload(start: Long, sampleEpoch: Int) {
         if (closed) return
+        if (sampleEpoch != epoch) { discardSample(); return }
         busy = false
-        if (sampleEpoch != epoch) return
         val now = SystemClock.uptimeMillis()
         uploadedEpoch = sampleEpoch
         newestResult = now
         stats?.uploaded(now-start)
         try {
-            glActiveTexture(GL_TEXTURE2)
-            glBindTexture(GL_TEXTURE_2D,textures[3])
-            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,size.width,size.height,GL_RG,GL_UNSIGNED_BYTE,pair)
             plane.update(depth,size.width,size.height,now)
+            val anchor = sampledFrame
+            if (anchor != null) {
+                detailFrames?.upload(anchor,size,pair,plane.value)
+            } else {
+                glActiveTexture(GL_TEXTURE2)
+                glBindTexture(GL_TEXTURE_2D,textures[3])
+                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,size.width,size.height,GL_RG,GL_UNSIGNED_BYTE,pair)
+            }
             check(glGetError() == GL_NO_ERROR)
             val elapsed = SystemClock.uptimeMillis()-start
             if (size == budget.current && !loading) budget.record(elapsed)
@@ -468,9 +566,11 @@ internal class StereoRenderer(private val context: Context, private val output: 
             if (timingCount == timings.size || !converted) flushTimings()
             clock.received(now)
             // A paused decoder may have no next frame. Only settle its own last sample.
-            val sampledFrame = lastFrameAt
-            if (paused || lastFrameAt <= start) gl.postDelayed({
-                if (!closed && paused && lastFrameAt == sampledFrame && newestResult == now && uploadedEpoch == epoch) {
+            val sampleTime = lastFrameAt
+            if (anchor != null) {
+                if (paused) presentDetail(true)
+            } else if (paused || lastFrameAt <= start) gl.postDelayed({
+                if (!closed && paused && lastFrameAt == sampleTime && newestResult == now && uploadedEpoch == epoch) {
                     try {
                         advanceDepth(1f,1f)
                         clock.settle()
@@ -483,7 +583,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 firstDepth()
                 converted = true
             }
-            if (pending != null && paused) sample()
+            if ((pending != null && paused) || anchor != null) sample()
         } catch (e: Throwable) { failed(e) }
     }
 
@@ -571,7 +671,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         }
     }
 
-    private fun draw() {
+    private fun draw(gain: Float? = null, zero: Float = plane.value) {
         if (format.render) {
             val rad = Math.PI.toFloat()/180f
             val format = sphereFormat ?: this.format
@@ -590,12 +690,12 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 Projection.FULL -> 360f*rad
             },packing,if (options.reverse) 1f else 0f)
         }
-        val confidence = if (uploadedEpoch == epoch) clock.gain else 0f
+        val confidence = gain ?: if (uploadedEpoch == epoch) clock.gain else 0f
         val tuning = options.tuning
         glUniform2f(shapeLoc,tuning.depth,tuning.pop)
         // The middle component stays enabled during playback. The device test also
         // renders a reference pass without occlusion filling for the same frame.
-        glUniform3f(projectionLoc,plane.value,1f,size.width.toFloat())
+        glUniform3f(projectionLoc,zero,1f,size.width.toFloat())
         glUniform1f(strengthLoc,tuning.disparity * (if (options.reverse) -1f else 1f) * confidence * options.scale)
         glUniform2f(softLoc,options.edgeBlur,options.edgeFeather)
         glUniform2f(visibleLoc,options.visible.u,options.visible.v)
@@ -613,6 +713,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             decoder?.release()
             source?.release()
             if (display != EGL_NO_DISPLAY) {
+                detailFrames?.close()
                 readback.release()
                 eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT)
                 if (window != EGL_NO_SURFACE) eglDestroySurface(display,window)
@@ -650,6 +751,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             uniform vec2 visibleUV;
             uniform bool filterPass;
             uniform highp sampler2D incoming;
+            uniform bool replay;
             uniform vec2 response;
             float depthAt(vec2 t) {
                 vec2 z=texture2D(depthMap,t).rg;
@@ -714,6 +816,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             varying vec2 uv;
             $STEREO_COLOR_GLSL
             vec3 sampleVideo(vec2 q) {
+                if (replay) return texture2D(incoming,vec2(q.x,1.-q.y)).rgb;
                 return texture2D(video,(matrix*vec4(clamp(q,0.,1.),0.,1.)).xy).rgb;
             }
             // Only uncovered pixels enter here. Follow the background into the image,

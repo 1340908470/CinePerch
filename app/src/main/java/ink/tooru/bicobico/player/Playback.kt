@@ -323,11 +323,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     var volume by mutableFloatStateOf(1f)
     private var stereoPrefs = StereoOptions()
     private val metrics = PlaybackMetrics(if (stereo) 2 else if (fallback) 1 else 0,live)
-    internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, edgeFeather: Float, brightness: Float, performance: Boolean) {
+    internal fun stereoOptions(tuning: StereoTuning, reverse: Boolean, edgeBlur: Float, edgeFeather: Float, brightness: Float, mode: DepthMode) {
+        val wasDetail = stereoPrefs.detail
         stereoPrefs = stereoPrefs.copy(tuning=tuning,reverse=reverse,edgeBlur=edgeBlur,edgeFeather=edgeFeather,
-            brightness=brightness,performance=performance)
+            brightness=brightness,performance=mode != DepthMode.BALANCED,
+            detail=mode == DepthMode.DETAIL && !live && !format.render)
         renderer?.configure(stereoPrefs)
         pending?.renderer?.configure(stereoPrefs)
+        if (wasDetail != stereoPrefs.detail && stereo && !live) {
+            exo?.let { if (!it.playWhenReady) it.seekTo(it.currentPosition) }
+        }
     }
     val engine get() = if (format.render) format.projection.label + " · " + format.packing.label else if (stereo) { if (depthReady) "实时 3D · ZipDepth Base" else "正在计算深度…" } else if (fallback) "兼容播放" else "PICO 原生"
 
@@ -525,11 +530,11 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             .setAudioAttributes(audioMode.audioAttributes, false)
         if (!live) builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(50000,50000,900,2500).build())
-        if (audioMode != AudioMode.OFF) {
-            val audio = PanelAudio(context,requireNotNull(entity),audioMode) { fail("空间音频不可用") }
-            panelAudio = audio
-            builder.setRenderersFactory(audio)
-        }
+        val factory = if (audioMode != AudioMode.OFF) {
+            PanelAudio(context,requireNotNull(entity),audioMode) { fail("空间音频不可用") }
+                .also { panelAudio = it }
+        } else androidx.media3.exoplayer.DefaultRenderersFactory(context)
+        builder.setRenderersFactory(if (live || format.render) factory else detailRenderers(factory) { renderer })
         val p = builder.setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         exo = p
         p.addAnalyticsListener(object : AnalyticsListener {
@@ -555,9 +560,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             }
         })
         renderer?.playbackRate = speed
-        p.setVideoFrameMetadataListener { pts, _, format, _ ->
+        p.setVideoFrameMetadataListener { pts, releaseNs, format, _ ->
             renderer?.let { stereoRenderer ->
-                stereoRenderer.frameTiming(pts,format.frameRate,format.width,format.height)
+                stereoRenderer.frameTiming(pts,format.frameRate,format.width,format.height,releaseNs)
                 stereoRenderer.sourceTransfer = format.colorInfo?.colorTransfer
             }
         }

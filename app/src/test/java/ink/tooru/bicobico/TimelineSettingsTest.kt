@@ -2,6 +2,7 @@ package ink.tooru.bicobico.data
 
 import android.content.SharedPreferences
 import ink.tooru.bicobico.content.PlaybackOptions
+import ink.tooru.bicobico.content.StereoDanmaku
 import ink.tooru.bicobico.player.*
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -62,6 +63,55 @@ class TimelineSettingsTest {
         restored.spatialDan = false
         restored.save()
         assertFalse(PlaybackOptions(prefs).spatialDan)
+    }
+
+    @Test fun stereoDanmakuOnlyChangesTheDisplayedOpacity() {
+        val prefs = preferences()
+        val opts = PlaybackOptions(prefs)
+        assertEquals(StereoDanmaku.KEEP,opts.stereoDanmaku)
+        opts.alpha.floatValue = .7f
+        opts.convert = true
+        assertEquals(.7f,opts.danmakuOpacity(true),0f)
+        opts.stereoDanmaku = StereoDanmaku.DIM
+        repeat(3) {
+            assertEquals(.35f,opts.danmakuOpacity(true),0f)
+            assertEquals(.7f,opts.danmakuOpacity(false),0f)
+        }
+        opts.save()
+        val reopened = PlaybackOptions(prefs)
+        assertEquals(StereoDanmaku.DIM,reopened.stereoDanmaku)
+        assertEquals(.7f,reopened.alpha.floatValue,0f)
+        reopened.stereoDanmaku = StereoDanmaku.HIDE
+        assertEquals(0f,reopened.danmakuOpacity(true),0f)
+        reopened.save()
+        val hidden = PlaybackOptions(prefs)
+        assertTrue(hidden.dan.value)
+        assertTrue(hidden.convert)
+        assertEquals(StereoDanmaku.HIDE,hidden.stereoDanmaku)
+        // Conversion can stop on playback failure while its saved switch stays on.
+        assertEquals(.7f,hidden.danmakuOpacity(false),0f)
+        hidden.resetStereo()
+        assertEquals(StereoDanmaku.KEEP,hidden.stereoDanmaku)
+        assertEquals(.7f,hidden.danmakuOpacity(true),0f)
+    }
+
+    @Test fun stereoDanmakuNeverEnablesDisabledCommentsOrRestoresStaleSettings() {
+        val prefs = preferences()
+        prefs.edit().putString("stereoDanmaku","unknown").putBoolean("dan",false).apply()
+        val opts = PlaybackOptions(prefs)
+        assertEquals(StereoDanmaku.KEEP,opts.stereoDanmaku)
+        for (mode in StereoDanmaku.entries) {
+            opts.stereoDanmaku = mode
+            assertEquals(0f,opts.danmakuOpacity(true),0f)
+            assertEquals(0f,opts.danmakuOpacity(false),0f)
+        }
+        opts.dan.value = true
+        opts.stereoDanmaku = StereoDanmaku.DIM
+        opts.alpha.floatValue = .15f
+        assertEquals(.075f,opts.danmakuOpacity(true),0f)
+        opts.alpha.floatValue = .9f
+        assertEquals(.45f,opts.danmakuOpacity(true),0f)
+        assertEquals(.9f,opts.danmakuOpacity(false),0f)
     }
 
     @Test fun stereoDefaultsOffAndRemembersExplicitChoice() {

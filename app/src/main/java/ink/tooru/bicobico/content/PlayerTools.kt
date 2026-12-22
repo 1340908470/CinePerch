@@ -1,5 +1,7 @@
 package ink.tooru.bicobico.content
 
+import ink.tooru.bicobico.player.DepthMode
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -330,16 +332,18 @@ private fun barPopupPosition(buttonX: Dp, pictureWidth: Int): PopupPositionProvi
 }
 
 @Composable
-internal fun DanmakuTool(opts: PlaybackOptions) {
+internal fun DanmakuTool(opts: PlaybackOptions, stereo: Boolean) {
     var expanded by remember(opts) { mutableStateOf(false) }
     Box(contentAlignment = Alignment.Center) {
-        QuickToggleTool(R.drawable.ic_danmaku, "弹幕", opts.dan.value,
+        if (opts.danmakuMode(stereo) == StereoDanmaku.HIDE) {
+            Tool(R.drawable.ic_danmaku,"弹幕",description = "转 3D 时已暂时关闭") { expanded = !expanded }
+        } else QuickToggleTool(R.drawable.ic_danmaku, "弹幕", opts.dan.value,
             owner = opts, open = { expanded = !expanded }) {
             expanded = false
             opts.dan.value = it
         }
         if (expanded) PlayerSettingsPopup(312.dp, { expanded = false },offsetX = (-30).dp) {
-            DanmakuSettings(opts,popup = true)
+            DanmakuSettings(opts,stereo,popup = true)
         }
     }
 }
@@ -569,9 +573,9 @@ private fun aboveBar(stackedInset: Dp?) = rememberMenuPositionProvider(
 )
 
 @Composable
-internal fun DepthMode(opts: PlaybackOptions) {
-    OptionGrid(listOf("均衡","性能"),if (opts.depthPerformance) 1 else 0,2,"深度模式") {
-        opts.depthPerformance = it == 1
+internal fun DepthModeSelector(opts: PlaybackOptions) {
+    OptionGrid(DepthMode.entries.map { it.label },opts.depthMode.ordinal,3,"深度模式") {
+        opts.depthMode = DepthMode.entries[it]
     }
 }
 
@@ -612,13 +616,14 @@ internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
     )
     Menu(positionProvider = position,onDismissRequest = dismiss) {
-        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 362.dp).padding(8.dp)) {
+        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 476.dp).padding(8.dp)) {
             Column(Modifier.weight(1f,fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Setting("实时转换",stereo) { if (active) change(it) }
+                Setting("实时转换",stereo,hint = STEREO_TEST_HINT) { if (active) change(it) }
+                StereoDanmakuSetting(opts)
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                     Text("深度模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
-                    Box(Modifier.weight(1f)) { DepthMode(opts) }
+                    Box(Modifier.weight(1f)) { DepthModeSelector(opts) }
                 }
                 StereoSliders(opts.tuningState,opts,compact = true)
             }
