@@ -248,8 +248,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         session?.pauseOnInput = opts.pauseOnInput
         session?.locked = panels.locked
     }
-    LaunchedEffect(session,stereo,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance) {
-        if (session != null && (stereo || format.split)) session.stereoOptions(opts.tuning,stereo && opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance)
+    LaunchedEffect(session,stereo,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthMode) {
+        if (session != null && (stereo || format.split)) session.stereoOptions(opts.tuning,stereo && opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthMode)
     }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
@@ -257,7 +257,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             muted = session.muted
         }
     }
-    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthPerformance,
+    LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthMode,
         opts.danDuration,opts.spatialDan,opts.danStyle,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.playerBarTiltDegrees,
         opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)

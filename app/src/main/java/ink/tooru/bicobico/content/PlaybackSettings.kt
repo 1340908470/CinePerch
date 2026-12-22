@@ -51,6 +51,8 @@ import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.PicoTheme
 import kotlin.math.roundToInt
 
+internal const val STEREO_TEST_HINT = "测试功能，如有不适请关闭。"
+
 @Composable
 internal fun Group(title: String,content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -588,11 +590,11 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         }
         3 -> {
             Group("") {
-                Setting("实时转 3D",stereo,active || stereo,change = changeStereo)
+                Setting("实时转 3D",stereo,active || stereo,hint = STEREO_TEST_HINT,change = changeStereo)
                 Separator()
                 ModeSetting("推理模式") {
-                    DepthMode(opts)
-                    SettingHint("均衡模式兼顾功耗和速度。性能模式优先提高深度更新速度，设备过热时会自动降档。",Modifier.padding(horizontal = 4.dp))
+                    DepthModeSelector(opts)
+                    SettingHint("均衡兼顾功耗和速度，性能优先提高深度更新速度。精细为点播提前计算高分辨率深度，用光流补齐中间帧。直播沿用性能模式，过热时自动降档。",Modifier.padding(horizontal = 4.dp))
                 }
             }
             Group("立体效果") {

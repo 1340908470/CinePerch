@@ -1,5 +1,17 @@
 package ink.tooru.bicobico.player
 
+internal enum class DepthMode(val label: String) {
+    BALANCED("均衡"), PERFORMANCE("性能"), DETAIL("精细");
+
+    companion object {
+        fun restore(performance: Boolean, detail: Boolean) = when {
+            detail -> DETAIL
+            performance -> PERFORMANCE
+            else -> BALANCED
+        }
+    }
+}
+
 internal enum class DepthPower(val option: String) {
     BALANCED("balanced"), SUSTAINED("sustained_high_performance"), BURST("burst")
 }
@@ -45,6 +57,7 @@ internal class DepthBudget {
     private val ceiling get() = when {
         heat >= 3 -> 0
         heat == 2 -> 2
+        detail -> 4 // 672×384 or 512² at most
         else -> levels.lastIndex
     }
 
@@ -65,6 +78,7 @@ internal class DepthBudget {
     private var cooldown = 0
     private var cpuOnly = false
     private var performance = true
+    private var detail = false
 
     fun setPerformance(enabled: Boolean) {
         if (performance == enabled) return
@@ -84,9 +98,13 @@ internal class DepthBudget {
         }
     }
 
-    fun configure(fps: Float, ratio: Float) {
+    fun configure(fps: Float, ratio: Float, detail: Boolean = false) {
+        if (detail != this.detail) {
+            this.detail = detail
+            budget = 0f
+        }
         val next = if (DepthProfile.wide(ratio)) landscape else square
-        val ms = 1000f / (if (fps > 0 && fps.isFinite()) fps else 30f).coerceIn(1f,240f)
+        val ms = (if (detail) 2000f else 1000f) / (if (fps > 0 && fps.isFinite()) fps else 30f).coerceIn(1f,240f)
         if (next === levels && (ratio < 1) == (aspect < 1) && kotlin.math.abs(ms-budget) < budget*.06f) return
         levels = next
         aspect = ratio

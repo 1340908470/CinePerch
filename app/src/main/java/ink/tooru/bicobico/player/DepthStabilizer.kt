@@ -29,8 +29,21 @@ internal class DepthStabilizer(private val side: Int = SIDE, private val height:
         map.flip()
     }
 
-    fun update(target: FloatArray, luma: ByteArray, sampleEpoch: Int, map: ByteBuffer) {
-        if (epoch != sampleEpoch) {
+    private fun sceneChanged(luma: ByteArray): Boolean {
+        var sum = 0
+        var changed = 0
+        for (y in 0 until height step 8) for (x in 0 until side step 8) {
+            val i = y*side+x
+            val delta = abs((luma[i].toInt() and 255)-(previous[i].toInt() and 255))
+            sum += delta
+            if (delta > 28) changed++
+        }
+        return changed*2 > tileCount && sum > 45*tileCount
+    }
+
+    fun update(target: FloatArray, luma: ByteArray, sampleEpoch: Int, map: ByteBuffer, detail: Boolean = false) {
+        // Blending the old shot into either anchor would defeat the GPU cut mask.
+        if (epoch != sampleEpoch || (detail && sceneChanged(luma))) {
             target.copyInto(history)
             epoch = sampleEpoch
         } else {

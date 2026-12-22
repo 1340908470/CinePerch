@@ -1,5 +1,7 @@
 package ink.tooru.bicobico.content
 
+import ink.tooru.bicobico.player.DepthMode
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
@@ -101,7 +103,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         prefs.getFloat("stereoDisparity",stereoDisparity(prefs.getFloat("depthAmount",.25f),false)),
         prefs.getFloat("stereoDepth",1f),prefs.getFloat("stereoPop",0f)))
     var tuning by tuningState
-    var depthPerformance by mutableStateOf(prefs.getBoolean("depthPerformance",true))
+    var depthMode by mutableStateOf(DepthMode.restore(
+        prefs.getBoolean("depthPerformance",true), prefs.getBoolean("depthDetail",false)))
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
     var edgeFeather by mutableFloatStateOf(prefs.getFloat("edgeFeather",if (edgeBlur == 0f) 0f else .5f))
@@ -159,7 +162,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         flip = false
         edgeBlur = .5f
         edgeFeather = .5f
-        depthPerformance = true
+        depthMode = DepthMode.PERFORMANCE
     }
 
     fun save() {
@@ -178,7 +181,8 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("stereoDisparity",tuning.disparity).putFloat("stereoDepth",tuning.depth)
             .putFloat("stereoPop",tuning.pop).putBoolean("flipEyes",flip).putFloat("edgeBlur",edgeBlur)
             .putFloat("edgeFeather",edgeFeather)
-            .putBoolean("depthPerformance",depthPerformance)
+            .putBoolean("depthPerformance",depthMode != DepthMode.BALANCED)
+            .putBoolean("depthDetail",depthMode == DepthMode.DETAIL)
             .remove("stereoMode")
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("playerBarTiltDegrees",playerBarTiltDegrees)
