@@ -105,6 +105,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     var format by remember(clip.key,defaultFormat) { mutableStateOf(defaultFormat) }
     val viewState = remember(clip.key,format.vr) { mutableStateOf(ViewAngle()) }
     val stereo = convert && !format.render
+    val overlayOpacity = opts.danmakuOpacity(stereo)
     val videoActions = rememberVideoActions(clip,reload)
     // Scope the label to the actual window content, not the last selection kept for restoration.
     val playingTitle = listOfNotNull(detail?.info?.title,clip.title)
@@ -258,7 +259,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         }
     }
     LaunchedEffect(opts.convert,opts.audioMode,opts.normalSpeed,opts.pauseOnInput,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.holdSpeed,opts.depthMode,
-        opts.danDuration,opts.spatialDan,opts.danStyle,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.playerBarTiltDegrees,
+        opts.stereoDanmaku,opts.danDuration,opts.spatialDan,opts.danStyle,opts.autoNext,opts.tiltEnabled,opts.tiltDegrees,opts.playerBarTiltDegrees,
         opts.brightness,volume,muted,dan,alpha,size,rows,opts.timeline) {
         delay(140)
         opts.save()
@@ -629,7 +630,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         }
     }
-    val danTool: @Composable () -> Unit = { DanmakuTool(opts) }
+    val danTool: @Composable () -> Unit = { DanmakuTool(opts,stereo) }
     val settingsVisible = if (focused) panels.focusSettings else panels.settingsOpen
     fun setSettings(open: Boolean) {
         if (focused) panels.focusSettings = open else panels.settingsOpen = open
@@ -826,8 +827,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.aspectRatio(aspect).panoramaInput(session,panels.locked)) {
                         PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,bullets = { links ->
-                            if (!immersive && dan && showOverlay)
-                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links,opts.danStyle)
+                            if (!immersive && overlayOpacity > 0f && showOverlay)
+                                BulletLayer(session,bullets,chat,overlayOpacity,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links,opts.danStyle)
                         }) {
                             if (!session.stereo && !format.vr && framing.fit == PictureFit.FIT) {
                                 val rect = videoRect(session.displayAspect,aspect,framing.fit)

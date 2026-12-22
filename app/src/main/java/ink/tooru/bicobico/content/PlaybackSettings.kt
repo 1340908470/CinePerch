@@ -163,6 +163,15 @@ private fun ModeSetting(name: String, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
+internal fun StereoDanmakuSetting(opts: PlaybackOptions) {
+    ModeSetting("转 3D 时的弹幕") {
+        OptionGrid(StereoDanmaku.entries.map { it.label },opts.stereoDanmaku.ordinal,3,"转 3D 时的弹幕") {
+            opts.stereoDanmaku = StereoDanmaku.entries[it]
+        }
+    }
+}
+
+@Composable
 private fun SliderSetting(name: String,value: Float,range: ClosedFloatingPointRange<Float>,
                           label: String = "${(value*100).roundToInt()}%",nameWidth: Dp = 46.dp,
                           labelWidth: Dp = 48.dp,change: (Float) -> Unit) {
@@ -408,13 +417,13 @@ private fun DanmakuColorSetting(name: String, current: DanmakuColor, select: (Da
 }
 
 @Composable
-internal fun DanmakuSettings(opts: PlaybackOptions, popup: Boolean = false) {
+internal fun DanmakuSettings(opts: PlaybackOptions, stereo: Boolean, popup: Boolean = false) {
     val alpha by opts.alpha
     val font by opts.font
     val lines by opts.lines
     val style = opts.danStyle
     val controls: @Composable ColumnScope.() -> Unit = {
-        Setting("显示弹幕",opts.dan.value) { opts.dan.value = it }
+        Setting("显示弹幕",opts.dan.value,hint = opts.danmakuMode(stereo).hint) { opts.dan.value = it }
         Separator()
         Setting("空间弹幕",opts.spatialDan) { opts.spatialDan = it }
         Separator()
@@ -508,7 +517,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     stream: Stream?, cdnPreference: Int, selectLine: (Int) -> Unit,
     feed: WatchFeed?,openCommunitySettings: () -> Unit) {
     if (category == 1) {
-        DanmakuSettings(opts)
+        DanmakuSettings(opts,stereo)
         return
     }
     when (category) {
@@ -591,6 +600,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         3 -> {
             Group("") {
                 Setting("实时转 3D",stereo,active || stereo,hint = STEREO_TEST_HINT,change = changeStereo)
+                Separator()
+                StereoDanmakuSetting(opts)
                 Separator()
                 ModeSetting("推理模式") {
                     DepthModeSelector(opts)

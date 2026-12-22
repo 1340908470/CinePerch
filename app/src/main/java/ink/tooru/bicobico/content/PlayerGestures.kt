@@ -48,6 +48,16 @@ internal object DanmakuDefaults {
     const val DURATION = 7500
 }
 
+internal enum class StereoDanmaku(val label: String, val hint: String? = null) {
+    KEEP("不做处理"),
+    DIM("降低透明度","转 3D 时，弹幕不透明度临时减半。"),
+    HIDE("关闭弹幕","转 3D 时暂时关闭弹幕，退出后恢复原设置。");
+
+    companion object {
+        fun restore(value: String?) = entries.find { it.name == value } ?: KEEP
+    }
+}
+
 internal enum class DanmakuColor(val label: String, val argb: Long) {
     WHITE("白色",0xFFFFFFFF), BLACK("黑色",0xFF000000), RED("红色",0xFFFF5252),
     PINK("粉色",0xFFFF85B6), GOLD("金色",0xFFFFD54F), GREEN("绿色",0xFF69ED9A),
@@ -105,6 +115,20 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     var tuning by tuningState
     var depthMode by mutableStateOf(DepthMode.restore(
         prefs.getBoolean("depthPerformance",true), prefs.getBoolean("depthDetail",false)))
+    var stereoDanmaku by mutableStateOf(StereoDanmaku.restore(prefs.getString("stereoDanmaku",null)))
+
+    // Use the current conversion state, since the saved preference can survive a 2D fallback.
+    fun danmakuMode(stereo: Boolean) = if (stereo) stereoDanmaku else StereoDanmaku.KEEP
+
+    fun danmakuOpacity(stereo: Boolean): Float {
+        if (!dan.value) return 0f
+        return when (danmakuMode(stereo)) {
+            StereoDanmaku.KEEP -> alpha.floatValue
+            StereoDanmaku.DIM -> alpha.floatValue * .5f
+            StereoDanmaku.HIDE -> 0f
+        }
+    }
+
     var flip by mutableStateOf(prefs.getBoolean("flipEyes",false))
     var edgeBlur by mutableFloatStateOf(prefs.getFloat("edgeBlur",if (prefs.getBoolean("soft",true)) .5f else 0f))
     var edgeFeather by mutableFloatStateOf(prefs.getFloat("edgeFeather",if (edgeBlur == 0f) 0f else .5f))
@@ -163,6 +187,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
         edgeBlur = .5f
         edgeFeather = .5f
         depthMode = DepthMode.PERFORMANCE
+        stereoDanmaku = StereoDanmaku.KEEP
     }
 
     fun save() {
@@ -183,6 +208,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("edgeFeather",edgeFeather)
             .putBoolean("depthPerformance",depthMode != DepthMode.BALANCED)
             .putBoolean("depthDetail",depthMode == DepthMode.DETAIL)
+            .putString("stereoDanmaku",stereoDanmaku.name)
             .remove("stereoMode")
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("playerBarTiltDegrees",playerBarTiltDegrees)
