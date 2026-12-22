@@ -44,6 +44,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +75,40 @@ internal class PlayerPopupAnchor(val content: State<@Composable () -> Unit>) {
 }
 
 internal val LocalPlayerPopups = staticCompositionLocalOf<MutableList<PlayerPopupAnchor>?> { null }
+
+private const val PLAYER_MENU_SCALE = .88f
+private val LocalPlayerMenuDensity = staticCompositionLocalOf<Density?> { null }
+
+// Measure text and controls together inside the popup. Anchors stay in window
+// coordinates, and menus opened from focus settings reuse the same scale.
+@Composable
+private fun PlayerMenuContent(content: @Composable () -> Unit) {
+    val window = LocalDensity.current
+    val density = LocalPlayerMenuDensity.current ?: remember(window) {
+        Density(window.density * PLAYER_MENU_SCALE, window.fontScale)
+    }
+    CompositionLocalProvider(LocalDensity provides density, LocalPlayerMenuDensity provides density,
+        content = content)
+}
+
+@Composable
+internal fun PlayerMenu(positionProvider: PopupPositionProvider, onDismissRequest: () -> Unit,
+                        content: @Composable () -> Unit) {
+    Menu(positionProvider = positionProvider, onDismissRequest = onDismissRequest,
+        padding = PaddingValues(6.dp)) {
+        PlayerMenuContent(content)
+    }
+}
+
+@Composable
+private fun PlayerSpatialPopup(popupPositionProvider: PopupPositionProvider, onDismissRequest: () -> Unit,
+                               disableMaterialBackground: Boolean = false, content: @Composable () -> Unit) {
+    SpatialPopup(popupPositionProvider = popupPositionProvider, onDismissRequest = onDismissRequest,
+        defaultMinHeight = Dp.Unspecified, defaultMinWidth = Dp.Unspecified,
+        disableMaterialBackground = disableMaterialBackground) {
+        PlayerMenuContent(content)
+    }
+}
 
 // A popup inherits the spatial orientation of its anchor. Only measure the
 // trigger in the tilted window. Render the popup in a sibling with its own depth.
@@ -172,12 +207,12 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                 Box {
                     Tool(R.drawable.ic_player_gear,"播放与弹幕设置",selected = settings,click = toggleSettings)
                     if (focused && settings) PlayerPopup {
-                        SpatialPopup(
+                        PlayerSpatialPopup(
                             popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
                                 horizontalPlacement = HorizontalPlacement.alignEnd(),
                                 verticalPlacement = VerticalPlacement.above(offset = (-12).dp)),
                             onDismissRequest = toggleSettings) {
-                            Box(Modifier.size(356.dp,446.dp)) {
+                            Box(Modifier.size(328.dp,388.dp)) {
                                 CompositionLocalProvider(LocalPlayerBar provides false) { settingsContent() }
                             }
                         }
@@ -342,7 +377,7 @@ internal fun DanmakuTool(opts: PlaybackOptions, stereo: Boolean) {
             expanded = false
             opts.dan.value = it
         }
-        if (expanded) PlayerSettingsPopup(312.dp, { expanded = false },offsetX = (-30).dp) {
+        if (expanded) PlayerSettingsPopup(272.dp, { expanded = false },offsetX = (-30).dp) {
             DanmakuSettings(opts,stereo,popup = true)
         }
     }
@@ -359,7 +394,7 @@ internal fun PlaybackSpeedTool(p: Playback?, opts: PlaybackOptions, active: Bool
             Text(label,fontSize = if (label.length > 4) 13.sp else 15.sp,fontWeight = FontWeight.Bold,maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics { })
         }
-        if (expanded && active) PlayerSettingsPopup(312.dp, { expanded = false }) {
+        if (expanded && active) PlayerSettingsPopup(264.dp, { expanded = false }) {
             Text("播放倍速",color = secondary,fontSize = 15.sp)
             OptionGrid(speeds.map { it.toString().removeSuffix(".0") + "×" },
                 speeds.indexOfFirst { it == current }.coerceAtLeast(0),4) { index ->
@@ -381,7 +416,7 @@ private fun SubtitleTool(state: SubtitleState) {
             state.expanded = false
             state.toggle(it)
         }
-        if (state.expanded) PlayerSettingsPopup(264.dp, { state.expanded = false }) {
+        if (state.expanded) PlayerSettingsPopup(236.dp, { state.expanded = false }) {
             SubtitleSettings(state)
         }
     }
@@ -391,15 +426,14 @@ private fun SubtitleTool(state: SubtitleState) {
 private fun PlayerSettingsPopup(width: Dp, dismiss: () -> Unit, offsetX: Dp = (-6).dp,
                                 content: @Composable () -> Unit) {
     PlayerPopup {
-        SpatialPopup(
+        PlayerSpatialPopup(
             popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
                 horizontalPlacement = HorizontalPlacement.center(offset = offsetX),
                 verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
-            defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
             onDismissRequest = dismiss) {
-            Column(Modifier.width(width).heightIn(max = 352.dp)
-                .verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.width(width).heightIn(max = 320.dp)
+                .verticalScroll(rememberScrollState()).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompositionLocalProvider(LocalPlayerBar provides true) { content() }
             }
         }
@@ -415,15 +449,14 @@ internal fun VolumeTool(p: Playback?, active: Boolean) {
         Tool(if (muted) R.drawable.ic_volume_slash else R.drawable.ic_volume_loud,
             "音量",active,expanded) { expanded = !expanded }
         if (expanded && p != null) PlayerPopup {
-            SpatialPopup(
+            PlayerSpatialPopup(
                 popupPositionProvider = LocalPlayerMenuPosition.current ?: rememberSpatialPopupPositionProvider(
                     // The raised popup projects slightly outward from the toolbar's right side.
                     horizontalPlacement = HorizontalPlacement.center(offset = if (toolbar) (-6).dp else 0.dp),
                     verticalPlacement = VerticalPlacement.above(offset = (-18).dp)),
-                defaultMinHeight = Dp.Unspecified,defaultMinWidth = Dp.Unspecified,
                 disableMaterialBackground = true,onDismissRequest = { expanded = false }) {
                 val level = if (muted) 0f else p.volume
-                VerticalControl(level,"音量控制",174.dp) { p.adjustVolume(it) }
+                VerticalControl(level,"音量控制",148.dp) { p.adjustVolume(it) }
             }
         }
     }
@@ -517,11 +550,13 @@ internal fun Timeline(p: Playback?, width: Int = 322) {
 }
 
 @Composable
-internal fun Choice(label: String, selected: Boolean, select: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-        .choiceTarget(selected,RoundedCornerShape(14.dp),select).padding(14.dp,8.dp),verticalAlignment = Alignment.CenterVertically) {
-        Text(label,Modifier.weight(1f),fontSize = 17.sp,color = if (selected) pink else primary)
-        if (selected) Text("开",color = pink,fontSize = 18.sp)
+internal fun Choice(label: String, selected: Boolean, compact: Boolean = false, select: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else 44.dp)
+        .choiceTarget(selected,RoundedCornerShape(14.dp),select)
+        .padding(if (compact) 10.dp else 14.dp,if (compact) 6.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label,Modifier.weight(1f),fontSize = if (compact) 15.sp else 17.sp,color = if (selected) pink else primary)
+        if (selected) Text("开",color = pink,fontSize = if (compact) 15.sp else 18.sp)
     }
 }
 
@@ -549,12 +584,12 @@ internal fun QualityMenu(input: Stream?, active: Boolean, live: Boolean, stacked
             Text(resolution,fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (expanded) pink else primary,maxLines = 1)
         }
         if (expanded && input != null) PlayerPopup {
-            Menu(positionProvider = LocalPlayerMenuPosition.current ?: aboveBar(stackedInset),
+            PlayerMenu(positionProvider = LocalPlayerMenuPosition.current ?: aboveBar(stackedInset),
                 onDismissRequest = { expanded = false }) {
-                Column(Modifier.width(212.dp).heightIn(max = 390.dp).verticalScroll(rememberScrollState())) {
-                    Text("自动",Modifier.padding(14.dp,8.dp),color = secondary,fontSize = 15.sp)
+                Column(Modifier.width(176.dp).heightIn(max = 332.dp).verticalScroll(rememberScrollState())) {
+                    Text("自动",Modifier.padding(10.dp,6.dp),color = secondary,fontSize = 14.sp)
                     input.options.sortedDescending().forEach { q ->
-                        Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality) {
+                        Choice(input.labels[q] ?: if (live) liveQualityLabel(q) else qualityLabel(q),q == quality,compact = true) {
                             expanded = false
                             if (q != quality) change(q)
                         }
@@ -615,21 +650,25 @@ internal fun StereoPopup(active: Boolean, stereo: Boolean, opts: PlaybackOptions
         horizontalPlacement = HorizontalPlacement.center(offset = if (portrait) 0.dp else 72.dp),
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp)
     )
-    Menu(positionProvider = position,onDismissRequest = dismiss) {
-        Column(Modifier.width(if (portrait) 272.dp else 312.dp).heightIn(max = 476.dp).padding(8.dp)) {
-            Column(Modifier.weight(1f,fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Setting("实时转换",stereo,hint = STEREO_TEST_HINT) { if (active) change(it) }
-                StereoDanmakuSetting(opts)
-                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    Text("深度模式",Modifier.width(72.dp),color = secondary,fontSize = 14.sp)
-                    Box(Modifier.weight(1f)) { DepthModeSelector(opts) }
+    PlayerMenu(positionProvider = position,onDismissRequest = dismiss) {
+        Column(Modifier.width(if (portrait) 256.dp else 272.dp).heightIn(max = 420.dp)
+            .padding(start = 6.dp,end = 6.dp,bottom = 6.dp)) {
+            Column(Modifier.weight(1f,fill = false).verticalScroll(rememberScrollState())) {
+                Setting("实时转换",stereo,available = active,hint = STEREO_TEST_HINT,change = change)
+                StereoControlRow("深度模式",compact = true) {
+                    DepthModeSelector(opts)
                 }
+                Spacer(Modifier.height(6.dp))
+                StereoControlRow("弹幕显示",compact = true) {
+                    StereoDanmakuSelector(opts,compact = true)
+                }
+                Spacer(Modifier.height(4.dp))
                 StereoSliders(opts.tuningState,opts,compact = true)
             }
+            Spacer(Modifier.height(4.dp))
             val shape = RoundedCornerShape(20.dp)
             Box(Modifier.fillMaxWidth().height(40.dp).background(primary.copy(.09f),shape)
-                .target(shape) { opts.resetStereo() },contentAlignment = Alignment.Center) {
+                .target(shape,opts::resetStereo),contentAlignment = Alignment.Center) {
                 Text("重置为默认值",color = primary,fontSize = 15.sp)
             }
         }

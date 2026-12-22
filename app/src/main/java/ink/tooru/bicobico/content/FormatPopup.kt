@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.pico.spatial.ui.design.menu.Menu
 import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
 import com.pico.spatial.ui.design.windows.popup.*
 import androidx.compose.runtime.*
@@ -38,12 +37,12 @@ internal fun FormatPopup(format: VideoFormat, player: Playback?, portrait: Boole
     val position = LocalPlayerMenuPosition.current ?: rememberMenuPositionProvider(
         horizontalPlacement = HorizontalPlacement.center(),
         verticalPlacement = VerticalPlacement.above(offset = (-12).dp))
-    Menu(positionProvider = position,onDismissRequest = dismiss) {
+    PlayerMenu(positionProvider = position,onDismissRequest = dismiss) {
         val immersive = player?.immersive == true
         val shape = RoundedCornerShape(15.dp)
-        Column(Modifier.width(if (portrait) 302.dp else 432.dp).heightIn(max = if (portrait) 380.dp else 530.dp)
-            .verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.width(if (portrait) 288.dp else 352.dp).heightIn(max = if (portrait) 336.dp else 448.dp)
+            .verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FormatRow("视频类型",if (immersive) Projection.entries.filter { it != Projection.FLAT } else Projection.entries,format.projection,{ it.label }) {
                 select(format.project(it))
             }
@@ -112,14 +111,15 @@ private fun FormatSlider(label: String,value: Float,range: ClosedFloatingPointRa
 private fun <T> FormatRow(title: String,items: List<T>,current: T?,label: (T) -> String,select: (T) -> Unit) {
     Text(title,color = secondary,fontSize = 14.sp)
     val shape = RoundedCornerShape(12.dp)
-    Row(Modifier.fillMaxWidth().background(primary.copy(.06f),shape).padding(3.dp)) {
+    // Keep every tile in a row aligned when longer packing labels wrap.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(primary.copy(.06f),shape).padding(3.dp)) {
         items.forEach { item ->
             val on = current == item
             val tint = if (on) primary else secondary
             val contrast = if (primary.red > .5f) Color.Black else Color.White
             val highlight = if (primary.red > .5f) Color.White.copy(.18f) else Color.White.copy(.72f)
             val name = label(item)
-            Column(Modifier.weight(1f).height(if (item is ViewingPosture) 40.dp else 60.dp)
+            Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = if (item is ViewingPosture) 40.dp else 52.dp)
                 .background(if (on) highlight else Color.Transparent,shape)
                 .semantics(mergeDescendants = true) { selected = on }
                 .target(shape) { if (!on) select(item) },
@@ -129,14 +129,14 @@ private fun <T> FormatRow(title: String,items: List<T>,current: T?,label: (T) ->
                     return@Column
                 }
                 if (item == Projection.HALF || item == Projection.FULL) {
-                    Box(Modifier.height(24.dp),contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(22.dp),contentAlignment = Alignment.Center) {
                         Text(name.removePrefix("VR "),Modifier.clearAndSetSemantics { },fontSize = 12.sp,color = tint,fontWeight = FontWeight.Bold)
                         Canvas(Modifier.size(28.dp,22.dp)) {
                             drawArc(tint,10f,160f,false,Offset(0f,size.height*.55f),
                                 Size(size.width,size.height*.45f),style = Stroke(1.5.dp.toPx()))
                         }
                     }
-                } else Canvas(Modifier.size(24.dp)) {
+                } else Canvas(Modifier.size(22.dp)) {
                     val w = size.width
                     val halves = item == Packing.LR || item == Packing.HALF_LR || item == Packing.YOUTUBE_LR
                     val stacked = item == Packing.TB || item == Packing.HALF_TB
@@ -159,8 +159,8 @@ private fun <T> FormatRow(title: String,items: List<T>,current: T?,label: (T) ->
                             Size(w,w*.34f),style = Stroke(1.5.dp.toPx()))
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(name,color = tint,fontSize = 13.sp,maxLines = 2,textAlign = TextAlign.Center)
+                Spacer(Modifier.height(2.dp))
+                Text(name,color = tint,fontSize = 13.sp,lineHeight = 16.sp,maxLines = 2,textAlign = TextAlign.Center)
             }
         }
     }

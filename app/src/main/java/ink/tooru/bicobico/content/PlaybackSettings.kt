@@ -130,7 +130,7 @@ internal fun <T> DropdownSetting(name: String, current: T, options: List<T>, lab
                     onDismissRequest = { expanded = false }) {
                     Column(Modifier.width(158.dp).heightIn(max = 308.dp).verticalScroll(rememberScrollState())) {
                         options.forEach { option ->
-                            Choice(label(option),current == option) {
+                            Choice(label(option),current == option,compact = LocalPlayerBar.current) {
                                 expanded = false
                                 change(option)
                             }
@@ -165,9 +165,21 @@ private fun ModeSetting(name: String, content: @Composable ColumnScope.() -> Uni
 @Composable
 internal fun StereoDanmakuSetting(opts: PlaybackOptions) {
     ModeSetting("转 3D 时的弹幕") {
-        OptionGrid(StereoDanmaku.entries.map { it.label },opts.stereoDanmaku.ordinal,3,"转 3D 时的弹幕") {
-            opts.stereoDanmaku = StereoDanmaku.entries[it]
+        StereoDanmakuSelector(opts,compact = false)
+    }
+}
+
+@Composable
+internal fun StereoDanmakuSelector(opts: PlaybackOptions, compact: Boolean) {
+    val labels = StereoDanmaku.entries.map {
+        if (!compact) it.label else when (it) {
+            StereoDanmaku.KEEP -> "原样"
+            StereoDanmaku.DIM -> "减淡"
+            StereoDanmaku.HIDE -> "隐藏"
         }
+    }
+    OptionGrid(labels,opts.stereoDanmaku.ordinal,3,"转 3D 时的弹幕") {
+        opts.stereoDanmaku = StereoDanmaku.entries[it]
     }
 }
 
@@ -208,7 +220,7 @@ private fun Modifier.stepTarget(shape: RoundedCornerShape, advance: () -> Unit):
 
 @Composable
 private fun StepSetting(name: String,value: Int,range: IntRange,step: Int,label: String,change: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(if (LocalPlayerBar.current) 46.dp else 53.dp),verticalAlignment = Alignment.CenterVertically) {
         Text(name,Modifier.weight(1f),color = primary,fontSize = 16.sp)
         Row(Modifier.width(151.dp).height(40.dp).background(primary.copy(.065f),RoundedCornerShape(11.dp))
             .padding(2.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -650,6 +662,17 @@ internal class StereoEdits(state: MutableState<StereoTuning>) {
     fun pop(value: Float) { current.value = current.value.copy(pop = (value*100).roundToInt()/100f) }
 }
 
+// Align the two option grids and all five sliders with the inset of Setting.
+@Composable
+internal fun StereoControlRow(title: String, compact: Boolean, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else 44.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val label = if (compact) Modifier.width(64.dp).padding(start = 4.dp) else Modifier.width(66.dp)
+        Text(title,label,fontSize = if (compact) 14.sp else 15.sp,color = primary)
+        content()
+    }
+}
+
 @Composable
 internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOptions? = null, compact: Boolean = false) {
     val edits = remember(state) { StereoEdits(state) }
@@ -663,11 +686,14 @@ internal fun StereoSliders(state: MutableState<StereoTuning>, video: PlaybackOpt
             SliderSetting(title,value,range,label,nameWidth = 68.dp,labelWidth = 84.dp,change = update)
             return
         }
-        Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 44.dp),verticalAlignment = Alignment.CenterVertically) {
-            Text(title,Modifier.width(if (compact) 60.dp else 66.dp),fontSize = if (compact) 14.sp else 15.sp,color = primary)
+        StereoControlRow(title,compact) {
             Slider(value = value,valueRange = range,onValueChange = update,
-                modifier = Modifier.weight(1f).height(38.dp).semantics { contentDescription = title })
-            Text(label,Modifier.width(if (compact) 78.dp else 90.dp),fontSize = 13.sp,color = secondary,textAlign = TextAlign.End)
+                modifier = Modifier.weight(1f).height(38.dp).semantics {
+                    contentDescription = title
+                    if (compact) stateDescription = label
+                })
+            Text(label,Modifier.width(if (compact) 78.dp else 90.dp),fontSize = 13.sp,
+                color = secondary,textAlign = TextAlign.End)
         }
     }
     val strength = (tuning.disparity * 10000).roundToInt()
