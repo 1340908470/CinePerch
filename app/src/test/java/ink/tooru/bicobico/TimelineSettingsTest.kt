@@ -64,16 +64,29 @@ class TimelineSettingsTest {
         assertFalse(PlaybackOptions(prefs).spatialDan)
     }
 
+    @Test fun stereoDefaultsOffAndRemembersExplicitChoice() {
+        val prefs = preferences()
+        val options = PlaybackOptions(prefs)
+        assertFalse(options.convert)
+        options.convert = true
+        options.save()
+        val restored = PlaybackOptions(prefs)
+        assertTrue(restored.convert)
+        restored.convert = false
+        restored.save()
+        assertFalse(PlaybackOptions(prefs).convert)
+    }
+
     @Test fun retiredStereoChoiceDoesNotOverrideOptOutOrTuning() {
         for (mode in listOf("ORIGINAL","PLANE","FILL","COMBINED")) {
             val prefs = preferences()
             prefs.edit().putString("stereoMode",mode).putBoolean("stereo",false)
                 .putFloat("stereoDisparity",.0131f).putFloat("stereoDepth",1.2f)
                 .putFloat("stereoPop",-.1f).apply()
-            val options = PlaybackOptions(prefs, stereoDefault = true)
+            val options = PlaybackOptions(prefs)
             options.save()
             assertNull(prefs.getString("stereoMode",null))
-            val restored = PlaybackOptions(prefs, stereoDefault = true)
+            val restored = PlaybackOptions(prefs)
             assertFalse(restored.convert)
             assertEquals(.0131f,restored.tuning.disparity,0f)
             assertEquals(1.2f,restored.tuning.depth,0f)

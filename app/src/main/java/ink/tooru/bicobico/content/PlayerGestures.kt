@@ -77,14 +77,14 @@ internal data class DanmakuStyle(
     }
 }
 
-internal class PlaybackOptions(private val prefs: android.content.SharedPreferences, stereoDefault: Boolean = false) {
+internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
     var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",true))
         private set
     fun changeControlStyle(multiLine: Boolean) {
         multiLineControls = multiLine
         prefs.edit().putBoolean("multiLineControls",multiLine).apply()
     }
-    var convert by mutableStateOf(prefs.getBoolean("stereo",stereoDefault))
+    var convert by mutableStateOf(prefs.getBoolean("stereo",false))
     var audioMode by mutableStateOf(AudioMode.restore(
         prefs.getString("audioMode",null), prefs.getBoolean("spatialAudio",false)))
     var pauseOnInput by mutableStateOf(prefs.getBoolean("pauseOnInput",true))

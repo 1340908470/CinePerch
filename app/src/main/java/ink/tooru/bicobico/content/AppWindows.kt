@@ -411,7 +411,7 @@ internal class AppWindows {
             }
             val storage = viewingPreferences(viewer)
             val prefs = remember(storage) { context.getSharedPreferences(storage,0) }
-            val options = remember(prefs) { PlaybackOptions(prefs, stereoDefault = true) }
+            val options = remember(prefs) { PlaybackOptions(prefs) }
             val panels = remember(prefs) {
                 PlayerPanels().apply {
                     focusHeight = prefs.getInt("focusHeight",0).takeIf { it > 0 }
