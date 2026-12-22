@@ -32,7 +32,7 @@ internal class DepthEstimator(context: Context, val profile: DepthProfile) : Aut
     }
     private val feeds = mapOf("pixel_values" to tensor)
 
-    fun estimate(rgba: ByteBuffer, map: ByteBuffer, epoch: Int) {
+    fun estimate(rgba: ByteBuffer, map: ByteBuffer, epoch: Int, pair: ByteBuffer? = null) {
         packZipDepth(rgba, input, luma, colors, planes)
         session.run(feeds).use { result ->
             val depth = (result[0] as OnnxTensor).floatBuffer
@@ -43,6 +43,7 @@ internal class DepthEstimator(context: Context, val profile: DepthProfile) : Aut
         normalizeDepth(values,normalized,false,null,bins)
         stabilizer.update(normalized,luma,epoch,map)
         comparison?.record(normalized,luma,epoch,map)
+        if (pair != null) stabilizer.interleave(pair)
     }
     override fun close() {
         try { tensor.close() } finally { session.close() }

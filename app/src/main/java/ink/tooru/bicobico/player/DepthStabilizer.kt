@@ -19,6 +19,16 @@ internal class DepthStabilizer(private val side: Int = SIDE, private val height:
     private val slopes = FloatArray(side)
     private var epoch = -1
 
+    // Pair the smooth reference warp with the sharp depth breaks needed for occlusion filling.
+    fun interleave(map: ByteBuffer) {
+        map.clear()
+        for (i in history.indices) {
+            map.put(output[i])
+            map.put((history[i]*255f+.5f).toInt().coerceIn(0,255).toByte())
+        }
+        map.flip()
+    }
+
     fun update(target: FloatArray, luma: ByteArray, sampleEpoch: Int, map: ByteBuffer) {
         if (epoch != sampleEpoch) {
             target.copyInto(history)

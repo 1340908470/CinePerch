@@ -77,14 +77,14 @@ internal data class DanmakuStyle(
     }
 }
 
-internal class PlaybackOptions(private val prefs: android.content.SharedPreferences) {
+internal class PlaybackOptions(private val prefs: android.content.SharedPreferences, stereoDefault: Boolean = false) {
     var multiLineControls by mutableStateOf(prefs.getBoolean("multiLineControls",true))
         private set
     fun changeControlStyle(multiLine: Boolean) {
         multiLineControls = multiLine
         prefs.edit().putBoolean("multiLineControls",multiLine).apply()
     }
-    var convert by mutableStateOf(prefs.getBoolean("stereo",false))
+    var convert by mutableStateOf(prefs.getBoolean("stereo",stereoDefault))
     var audioMode by mutableStateOf(AudioMode.restore(
         prefs.getString("audioMode",null), prefs.getBoolean("spatialAudio",false)))
     var pauseOnInput by mutableStateOf(prefs.getBoolean("pauseOnInput",true))
@@ -179,6 +179,7 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
             .putFloat("stereoPop",tuning.pop).putBoolean("flipEyes",flip).putFloat("edgeBlur",edgeBlur)
             .putFloat("edgeFeather",edgeFeather)
             .putBoolean("depthPerformance",depthPerformance)
+            .remove("stereoMode")
             .putBoolean("panelTiltEnabled",tiltEnabled).putInt("panelTiltDegrees",tiltDegrees)
             .putInt("playerBarTiltDegrees",playerBarTiltDegrees)
             .putInt("danSpacing",danStyle.spacing).putInt("danStrokeHalfDp",danStyle.strokeHalfDp)

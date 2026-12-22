@@ -90,6 +90,9 @@ internal class StereoRenderer(private val context: Context, private val output: 
     private var size = DepthProfile.cpu
     private var preview = direct(if (format.render) 0 else size.pixels*4)
     private var depth = direct(if (format.render) 0 else size.pixels)
+    private val plane = StereoPlane()
+    private var pair = direct(if (format.render) 0 else size.pixels*2)
+    private var projectionLoc = -1
     private var readback = DepthReadback(size)
     private var loading = false
     private val hasNpu = !format.render && DepthRuntime.available(context)
@@ -128,6 +131,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
         gl.post {
             if (!closed && options != next) {
                 budget.setPerformance(next.performance)
+                if (stats != null && !format.render)
+                    Log.i("BiCoBiCo","Stereo projection disparity=${next.tuning.disparity} scale=${next.scale}")
                 options = next
                 if (converted) try { draw() } catch (e: Throwable) { failed(e) }
             }
@@ -230,6 +235,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         brightnessLoc = glGetUniformLocation(program,"brightness")
         transferLoc = glGetUniformLocation(program,"hdrTransfer")
         testLoc = glGetUniformLocation(program,"testMode")
+        projectionLoc = glGetUniformLocation(program,"projection")
         if (format.render) {
             cameraLoc = glGetUniformLocation(program,"camera")
             layoutLoc = glGetUniformLocation(program,"layoutInfo")
@@ -251,7 +257,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
             glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
             glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
-            if (i == 3) glTexImage2D(target,0,GL_R8,size.width,size.height,0,GL_RED,GL_UNSIGNED_BYTE,null)
+            if (i == 3) glTexImage2D(target,0,GL_RG8,size.width,size.height,0,GL_RG,GL_UNSIGNED_BYTE,null)
             else if (i != 0) glTexImage2D(target,0,GL_RGBA8,size.width,size.height,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
         }
         glActiveTexture(GL_TEXTURE2)
@@ -271,7 +277,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
 
     private fun neutralDepth() {
         offscreen(history)
-        glClearColor(.5f,0f,0f,1f)
+        glClearColor(.5f,0f,.5f,0f)
         glClear(GL_COLOR_BUFFER_BIT)
         glBindFramebuffer(GL_FRAMEBUFFER,0)
     }
@@ -317,6 +323,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 if (renderEpoch >= 0) neutralDepth()
                 renderEpoch = frameEpoch
                 clock.reset()
+                plane.reset()
             }
             lastFrameAt = now
             if (!checked) {
@@ -401,11 +408,12 @@ internal class StereoRenderer(private val context: Context, private val output: 
         readback = DepthReadback(size)
         preview = direct(size.pixels*4)
         depth = direct(size.pixels)
+        pair = direct(size.pixels*2)
         glActiveTexture(GL_TEXTURE1)
         for (i in 1..4) {
             glBindTexture(GL_TEXTURE_2D,textures[i])
-            glTexImage2D(GL_TEXTURE_2D,0,if (i==3) GL_R8 else GL_RGBA8,size.width,size.height,
-                0,if (i==3) GL_RED else GL_RGBA,GL_UNSIGNED_BYTE,null)
+            glTexImage2D(GL_TEXTURE_2D,0,if (i==3) GL_RG8 else GL_RGBA8,size.width,size.height,
+                0,if (i==3) GL_RG else GL_RGBA,GL_UNSIGNED_BYTE,null)
         }
         glBindTexture(GL_TEXTURE_2D,textures[history])
         neutralDepth()
@@ -423,7 +431,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             if (sampleEpoch != epoch) { busy = false; return }
             worker.execute {
                 try {
-                    requireNotNull(estimator).estimate(preview,depth,sampleEpoch)
+                    requireNotNull(estimator).estimate(preview,depth,sampleEpoch,pair)
                     gl.post { upload(start,sampleEpoch) }
                 } catch (e: Throwable) {
                     try { DepthRuntime.fallback(size,e) }
@@ -449,7 +457,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
         try {
             glActiveTexture(GL_TEXTURE2)
             glBindTexture(GL_TEXTURE_2D,textures[3])
-            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,size.width,size.height,GL_RED,GL_UNSIGNED_BYTE,depth)
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,size.width,size.height,GL_RG,GL_UNSIGNED_BYTE,pair)
+            plane.update(depth,size.width,size.height,now)
             check(glGetError() == GL_NO_ERROR)
             val elapsed = SystemClock.uptimeMillis()-start
             if (size == budget.current && !loading) budget.record(elapsed)
@@ -470,7 +479,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 }
             },220L)
             if (!converted) {
-                Log.i("BiCoBiCo","Stereo depth ready ${width}x$height first=${now-start}ms")
+                Log.i("BiCoBiCo","Stereo depth ready ${width}x$height first=${now-start}ms disparity=${options.tuning.disparity}")
                 firstDepth()
                 converted = true
             }
@@ -584,6 +593,9 @@ internal class StereoRenderer(private val context: Context, private val output: 
         val confidence = if (uploadedEpoch == epoch) clock.gain else 0f
         val tuning = options.tuning
         glUniform2f(shapeLoc,tuning.depth,tuning.pop)
+        // The middle component stays enabled during playback. The device test also
+        // renders a reference pass without occlusion filling for the same frame.
+        glUniform3f(projectionLoc,plane.value,1f,size.width.toFloat())
         glUniform1f(strengthLoc,tuning.disparity * (if (options.reverse) -1f else 1f) * confidence * options.scale)
         glUniform2f(softLoc,options.edgeBlur,options.edgeFeather)
         glUniform2f(visibleLoc,options.visible.u,options.visible.v)
@@ -634,6 +646,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             uniform bool testMode;
             uniform float strength;
             uniform vec2 shape;
+            uniform vec3 projection; // shared zero, forward projection, depth width
             uniform vec2 visibleUV;
             uniform bool filterPass;
             uniform highp sampler2D incoming;
@@ -642,11 +655,92 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 vec2 z=texture2D(depthMap,t).rg;
                 return z.x+z.y/255.;
             }
+            float offsetAt(float nearZ,float plane) {
+                float z=nearZ-plane;
+                float gain=shape.x/(1.+max(0.,shape.x-1.)*2.*abs(z));
+                z*=abs(z)/(abs(z)+.045)*1.09*(z<0. ? .65 : 1.);
+                return clamp(z*gain+shape.y*.25,-.5,.5);
+            }
+            float sharpDepth(float x,float y) {
+                vec2 v=texture2D(depthMap,vec2(x,y)).ba;
+                return v.x+v.y/255.;
+            }
+            // Project horizontal depth cells, solving for the nearest covering surface.
+            // Coordinates are in depth texels. With width <= 896 and strength <= 2%,
+            // half the shift spans at most 8.96 texels on either side.
+            vec4 projectRow(vec2 t,float shift,float plane,float fallbackX) {
+                float w=projection.z;
+                float dx=shift*w;
+                float radius=ceil(.5*abs(dx));
+                float target=t.x*w;
+                float x=floor(target-.5)+.5-radius;
+                float a=sharpDepth(x/w,t.y);
+                float u=x-offsetAt(a,plane)*dx;
+                float best=-1.;
+                float source=fallbackX*w;
+                float donor=2.;
+                vec4 hole=vec4(fallbackX,0.,0.,0.);
+                for (int i=0;i<19;i++) {
+                    if (float(i)>2.*radius) break;
+                    float b=sharpDepth((x+1.)/w,t.y);
+                    float v=x+1.-offsetAt(b,plane)*dx;
+                    if (abs(b-a)<.10) {
+                        if (target>=min(u,v) && target<=max(u,v)) {
+                            float f=abs(v-u)<.00001 ? .5 : (target-u)/(v-u);
+                            float z=mix(a,b,f);
+                            if (z>best) { best=z; source=x+f; }
+                        }
+                    } else {
+                        // Two half-cells at a silhouette. Resolve overlaps by inverse depth.
+                        if (target>=u && target<=u+.5 && a>best) {
+                            best=a; source=x+target-u;
+                        }
+                        if (target>=v-.5 && target<=v && b>best) {
+                            best=b; source=x+1.+target-v;
+                        }
+                        // Only the uncovered interval may borrow the farther side's colour.
+                        if (target>u+.5 && target<v-.5 && min(a,b)<donor) {
+                            donor=min(a,b);
+                            float direction=a<b ? -1. : 1.;
+                            float distanceInGap=a<b ? target-u-.5 : v-.5-target;
+                            hole=vec4((x+(a<b ? 0. : 1.))/w,direction,donor,distanceInGap/w);
+                        }
+                    }
+                    x+=1.; u=v; a=b;
+                }
+                return best<0. ? hole : vec4(source/w,0.,0.,0.);
+            }
             uniform float brightness;
             varying vec2 uv;
             $STEREO_COLOR_GLSL
             vec3 sampleVideo(vec2 q) {
                 return texture2D(video,(matrix*vec4(clamp(q,0.,1.),0.,1.)).xy).rgb;
+            }
+            // Only uncovered pixels enter here. Follow the background into the image,
+            // rejecting other layers. One dark contour texel must not paint the entire gap.
+            vec3 fillBackground(vec2 p,vec4 hole,vec3 edgeColor) {
+                float spacing=max(2./eyeSize.x,1./projection.z);
+                float stepX=hole.y*spacing;
+                float x=hole.x+hole.y*min(.5*hole.w,2.*spacing);
+                vec3 colors[3];
+                vec3 previous=edgeColor;
+                float weight=1.;
+                for (int i=0;i<3;i++) {
+                    // Stop at the first depth break, including thin foreground slivers.
+                    float s=x+float(i)*stepX;
+                    float d=abs(sharpDepth(s,1.-p.y)-hole.z);
+                    weight*=1.-smoothstep(.035,.09,d);
+                    previous=mix(previous,sampleVideo(vec2(s,p.y)),weight);
+                    colors[i]=previous;
+                }
+                // Choose one real sample by median luma. Independent RGB medians can
+                // produce black from three saturated primaries.
+                vec3 luma=vec3(.2126,.7152,.0722);
+                float a=dot(colors[0],luma);
+                float b=dot(colors[1],luma);
+                float c=dot(colors[2],luma);
+                if (a>=min(b,c) && a<=max(b,c)) return colors[0];
+                return b>=min(a,c) && b<=max(a,c) ? colors[1] : colors[2];
             }
             // Four symmetric taps at a time, with radii specified in eye pixels.
             vec3 ring(vec2 q, vec2 v) {
@@ -657,11 +751,14 @@ internal class StereoRenderer(private val context: Context, private val output: 
             void main() {
                 if (filterPass) {
                     // Store fractional precision in green, so slow convergence cannot stall at an 8-bit step.
-                    float displayed=depthAt(uv);
-                    float delta=(texture2D(incoming,uv).r-displayed)*response.x;
-                    float z=displayed+clamp(delta,-response.y,response.y);
-                    float scaled=clamp(z,0.,1.)*255.;
-                    gl_FragColor=vec4(floor(scaled)/255.,fract(scaled),0.,1.);
+                    vec4 prev=texture2D(depthMap,uv);
+                    vec2 displayed=prev.rb+prev.ga/255.;
+                    vec2 delta=(texture2D(incoming,uv).rg-displayed)*response.x;
+                    vec2 z=displayed+clamp(delta,-response.y,response.y);
+                    vec2 scaled=clamp(z,0.,1.)*255.;
+                    vec2 whole=floor(scaled)/255.;
+                    vec2 part=fract(scaled);
+                    gl_FragColor=vec4(whole.x,part.x,whole.y,part.y);
                     return;
                 }
                 // glReadPixels starts at the bottom. Flip only the model pass and depth lookup.
@@ -682,15 +779,8 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 // Inverse sampling: a foreground feature moves right on the left eye.
                 float eye=uv.x<.5 ? -1. : 1.;
                 float shift=eye*strength*smoothstep(.01,.09,edge);
-                // Keep the screen plane fixed. Compress distant disparities and ease
-                // small fluctuations around zero, where captions and faces often sit.
-                float z=nearZ-.5;
-                float gain=shape.x/(1.+max(0.,shape.x-1.)*2.*abs(z));
-                // Soft knee around the screen plane. The bounded derivative avoids
-                // amplifying small depth steps at the edge of the old dead zone.
-                z*=abs(z)/(abs(z)+.045)*1.09*(z<0. ? .65 : 1.);
-                z=clamp(z*gain+shape.y*.25,-.5,.5);
-                vec2 q=p+vec2(z*shift,0.);
+                float plane=testMode ? .5 : projection.x;
+                vec2 q=p+vec2(offsetAt(nearZ,plane)*shift,0.);
                 // Screen-space coverage is independent of depth, eye order and decoder crop.
                 float alpha=1.;
                 vec2 visibleSize=eyeSize*visibleUV;
@@ -706,6 +796,21 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 if (testMode) { gl_FragColor=vec4(q,.5+16.*(q.x-p.x),alpha); return; }
                 if (alpha==0.) { gl_FragColor=vec4(0.); return; }
                 vec3 rgb=sampleVideo(q);
+                // Keep the continuously filtered warp as the reference for this eye.
+                // A stale silhouette can put even a "covered" projected pixel on the
+                // wrong side of a moving edge, before the gap filler ever runs.
+                if (projection.y>.5 && abs(shift)>.000001) {
+                    vec4 hit=projectRow(t,shift,plane,q.x);
+                    vec3 candidate=sampleVideo(vec2(hit.x,p.y));
+                    if (hit.y!=0.) candidate=fillBackground(p,hit,candidate);
+                    // Reject cross-surface donations in both directions. Fade smoothly
+                    // for moderate disagreement; never replace a bright pixel by black.
+                    vec3 delta=abs(candidate-rgb);
+                    float contrast=max(max(delta.r,delta.g),delta.b);
+                    float travel=abs(hit.x-q.x)*eyeSize.x;
+                    float trust=(1.-smoothstep(.045,.17,contrast))*(1.-smoothstep(1.5,6.,travel));
+                    rgb=mix(rgb,candidate,trust);
+                }
                 // Independent of alpha: soften detail before the transparent transition.
                 float blur=softEdge.x*(1.-smoothstep(.012,.095,min(inset.x,inset.y)/side));
                 if (blur > .001) {
