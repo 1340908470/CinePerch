@@ -522,6 +522,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val http = playbackHttp(stream.audio != null,live)
         if (stream.audio != null) http.setReadTimeoutMs(3500)
         val builder = ExoPlayer.Builder(context)
+            .setAudioAttributes(audioMode.audioAttributes, false)
         if (!live) builder.setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(50000,50000,900,2500).build())
         if (audioMode != AudioMode.OFF) {
