@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -179,13 +178,13 @@ private fun CreatorContent(account: Account, mid: Long, back: (() -> Unit)?, ope
         .clip(RoundedCornerShape(32.dp)).windowMaterial().padding(26.dp,18.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val c = card
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(primary.copy(.055f))) {
-            if (!c?.banner.isNullOrBlank()) AsyncImage(c?.banner,null,Modifier.matchParentSize(),contentScale = ContentScale.Crop)
+            if (!c?.banner.isNullOrBlank()) FocusImage(c?.banner,null,Modifier.matchParentSize(),contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(.77f),
                 Color.Black.copy(.66f),Color.Black.copy(.52f)))))
             Row(Modifier.fillMaxWidth().padding(20.dp,18.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (back != null) Box(Modifier.background(panelBacking,CircleShape)) { BackButton(back) }
-            if (c != null) AsyncImage(c.avatar,c.name,Modifier.size(88.dp).background(Color.White,CircleShape)
+            if (c != null) FocusImage(c.avatar,c.name,Modifier.size(88.dp).background(Color.White,CircleShape)
                 .padding(3.dp).clip(CircleShape),contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {

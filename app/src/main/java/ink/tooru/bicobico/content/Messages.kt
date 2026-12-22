@@ -143,9 +143,9 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
                                         Action("已读同步失败，重试") { manage(item,ChatAction.READ) }
                                     if (item.pictures.isNotEmpty()) {
                                         val navigator = com.pico.spatial.ui.platform.containers.LocalSpatialNavigator.current
-                                        coil.compose.AsyncImage(item.pictures.first().url,"消息图片预览",
+                                        FocusImage(item.pictures.first().url,"消息图片预览",
                                             Modifier.size(74.dp).clip(RoundedCornerShape(10.dp)).background(primary.copy(.04f))
-                                                .target { navigator.openGallery(item.pictures,0) })
+                                                .target { navigator.openGallery(item.pictures,0) },thumbnail = true)
                                     }
                                 }
                                 if (privateChat) ChatMenu(item,changing == 0L && !busy) { manage(item,it) }
@@ -389,7 +389,7 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
         attachment?.let { bytes ->
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                coil.compose.AsyncImage(bytes,"待发送图片",Modifier.size(90.dp).clip(RoundedCornerShape(12.dp)))
+                FocusImage(bytes,"待发送图片",Modifier.size(90.dp).clip(RoundedCornerShape(12.dp)),thumbnail = true)
                 Text("发送原图给 ${peer.author}",Modifier.weight(1f),maxLines = 1,color = primary)
                 Action("取消",enabled = !sending) { attachment = null }
                 Action("发送图片",selected = true,enabled = !sending) { submit(image = bytes) }
@@ -469,14 +469,14 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
     if (m.pictures.isNotEmpty()) Pictures(m.pictures,detail = true,comment = true,label = "查看消息图片")
     for (card in m.cards) {
         val shape = RoundedCornerShape(14.dp)
-        val action = if (card.bvid.isEmpty()) Modifier else Modifier.target(shape) {
-            open(Clip(card.title,m.author,card.cover,card.bvid))
-        }
+        val clip = Clip(card.title,m.author,card.cover,card.bvid)
+        val preview = rememberPreviewFocus(clip.key)
+        val action = if (card.bvid.isEmpty()) Modifier else Modifier.previewFocus(preview).target(shape) { open(clip) }
         Row(Modifier.fillMaxWidth().background(primary.copy(.055f),shape).then(action).padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
             if (card.cover.isNotBlank()) {
-                if (card.bvid.isNotBlank()) coil.compose.AsyncImage(card.cover,null,Modifier.width(120.dp)
-                    .aspectRatio(16f/9).clip(RoundedCornerShape(10.dp)))
+                if (card.bvid.isNotBlank()) VideoCover(clip,preview,Modifier.width(120.dp)
+                    .aspectRatio(16f/9).clip(RoundedCornerShape(10.dp)),320)
                 else Box(Modifier.width(120.dp)) {
                     Pictures(listOf(Picture(card.cover,16f/9)),detail = true,label = "查看消息图片")
                 }

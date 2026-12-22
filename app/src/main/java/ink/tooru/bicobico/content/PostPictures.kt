@@ -26,8 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.decode.BitmapFactoryDecoder
 import coil.request.ImageRequest
 import coil.size.Scale
 import com.pico.spatial.ui.design.Icon
@@ -73,8 +71,8 @@ internal fun PostPictures(images: List<Picture>, pager: PagerState) {
             var failed by remember(picture) { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().target(shape) { navigator.openGallery(images,page) },
                 contentAlignment = Alignment.Center) {
-                AsyncImage(request,"查看大图 ${page+1} / ${images.size}",Modifier.fillMaxSize(),
-                    contentScale = ContentScale.FillWidth,alignment = Alignment.TopCenter,
+                FocusImage(request,"查看大图 ${page+1} / ${images.size}",Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillWidth,alignment = Alignment.TopCenter,thumbnail = true,
                     onSuccess = { result ->
                         val size = result.painter.intrinsicSize
                         if (size.isSpecified && size.width > 0 && size.height > 0) {
@@ -115,7 +113,6 @@ internal fun PictureStrip(images: List<Picture>, pager: PagerState) {
     val scope = rememberCoroutineScope()
     val strip = rememberLazyListState()
     val context = LocalContext.current
-    val decoder = remember { BitmapFactoryDecoder.Factory() }
     val shape = RoundedCornerShape(12.dp)
     LaunchedEffect(index) {
         val layout = strip.layoutInfo
@@ -130,13 +127,13 @@ internal fun PictureStrip(images: List<Picture>, pager: PagerState) {
             var source by remember(url) { mutableStateOf(thumbnailUrl(url,192)) }
             val thumbnail = remember(context,source) {
                 ImageRequest.Builder(context).data(source).size(192).scale(Scale.FIT)
-                    .decoderFactory(decoder).memoryCacheKey("post-thumb:$url").build()
+                    .memoryCacheKey("post-thumb:$url").build()
             }
-            AsyncImage(thumbnail,"第 ${i+1} 张",Modifier.size(60.dp).choiceTarget(i == index,shape) {
+            FocusImage(thumbnail,"第 ${i+1} 张",Modifier.size(60.dp).choiceTarget(i == index,shape) {
                 scope.launch { pager.scrollToPage(i) }
             }
                 .then(if (i == index) Modifier.border(3.dp,pink,shape) else Modifier),
-                contentScale = ContentScale.Crop,onError = { if (source != url) source = url })
+                contentScale = ContentScale.Crop,thumbnail = true,onError = { if (source != url) source = url })
         }
     }
 }

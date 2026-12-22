@@ -234,20 +234,17 @@ internal fun previewIndex(points: org.json.JSONArray, ms: Long): Int {
     return lo - first
 }
 
-private class Shots(private val info: JSONObject) {
-    private val times = info.optJSONArray("index")
-    private val urls = info.optJSONArray("image")
-    private val columns = info.optInt("img_x_len",10).coerceIn(1,100)
-    private val rows = info.optInt("img_y_len",10).coerceIn(1,100)
+private class Shots(info: JSONObject) {
+    private val grid = ShotGrid(info)
     private var cached = -1
     private var page: Bitmap? = null
     @Synchronized fun frame(ms: Long): Bitmap? {
-        val points = times ?: return null
+        val points = grid.times ?: return null
         if (points.length() == 0) return null
         val idx = previewIndex(points,ms)
-        val sheet = idx/(columns*rows)
+        val sheet = idx/grid.capacity
         if (sheet != cached) {
-            val url = urls?.optString(sheet)?.secureUrl()?.takeIf { it.startsWith("https://") } ?: return null
+            val url = grid.url(sheet) ?: return null
             val request = Request.Builder().url(url).header("Referer","https://www.bilibili.com/").build()
             page = Bili.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
@@ -256,9 +253,9 @@ private class Shots(private val info: JSONObject) {
             cached = sheet
         }
         val img = page ?: return null
-        val width = img.width / columns
-        val height = img.height / rows
-        return Bitmap.createBitmap(img,(idx%columns)*width,(idx/columns%rows)*height,width,height)
+        val width = img.width / grid.columns
+        val height = img.height / grid.rows
+        return Bitmap.createBitmap(img,(idx%grid.columns)*width,(idx/grid.columns%grid.rows)*height,width,height)
     }
 }
 

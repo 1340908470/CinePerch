@@ -969,11 +969,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
 }
 
 @Composable internal fun Related(c: Clip, enabled: Boolean = true, click: () -> Unit) {
+    val preview = rememberPreviewFocus(c.key)
     Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(16.dp)).padding(9.dp)) {
-        Row(Modifier.fillMaxWidth().then(if (enabled) Modifier.target(click) else Modifier),
+        Row(Modifier.fillMaxWidth().previewFocus(preview).then(if (enabled) Modifier.target(click) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ListImage(c.cover,Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),320)
+            VideoCover(c,preview,Modifier.fillMaxWidth(.36f).aspectRatio(1.6f).clip(RoundedCornerShape(10.dp)),320)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(c.title, color = primary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val stats = listOfNotNull(c.duration.takeIf { it > 0 }?.let { timeLabel(it) },

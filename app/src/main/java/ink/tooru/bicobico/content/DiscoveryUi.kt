@@ -16,7 +16,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.menu.Menu
 import ink.tooru.bicobico.data.*
@@ -57,7 +56,7 @@ internal fun LiveFollowing(clips: List<Clip>,open: (Clip) -> Unit) {
             Row(Modifier.background(primary.copy(.06f),CircleShape).target(CircleShape) { open(clip) }
                 .padding(6.dp,5.dp,14.dp,5.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AsyncImage(clip.face,null,Modifier.size(36.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                FocusImage(clip.face,null,Modifier.size(36.dp).clip(CircleShape),contentScale = ContentScale.Crop)
                 Text(clip.author,Modifier.widthIn(max = 122.dp),maxLines = 1,overflow = TextOverflow.Ellipsis,
                     color = primary,fontSize = 15.sp)
             }

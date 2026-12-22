@@ -1,7 +1,6 @@
 package ink.tooru.bicobico.content
 
 import android.graphics.Paint
-import coil.compose.SubcomposeAsyncImage
 import com.pico.spatial.ui.design.TextField
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
@@ -652,10 +651,12 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
                                     segment(overlay.substring(start,item.range.first))
                                     val label = overlay.substring(item.range)
                                     if (item.image == null) segment(label,item.time)
-                                    else SubcomposeAsyncImage(item.image,label,Modifier.size(emoteSize),
-                                        alpha = opacity,error = {
-                                            BulletText(label,font*.44f,opacity,style,fallback = true)
-                                        })
+                                    else {
+                                        var failed by remember(item.image) { mutableStateOf(false) }
+                                        if (failed) BulletText(label,font*.44f,opacity,style,fallback = true)
+                                        else FocusImage(item.image,label,Modifier.size(emoteSize),
+                                            alpha = opacity,onError = { failed = true })
+                                    }
                                     start = item.range.last + 1
                                 }
                                 segment(overlay.substring(start))

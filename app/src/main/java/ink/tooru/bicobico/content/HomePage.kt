@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
@@ -232,7 +231,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
             },contentAlignment = Alignment.Center) {
                 val user = account.user
                 if (user == null) Icon(painterResource(R.drawable.ic_person_fill),"我的",Modifier.size(28.dp),tint = primary)
-                else AsyncImage(user.face,"我的",Modifier.size(46.dp).clip(CircleShape),
+                else FocusImage(user.face,"我的",Modifier.size(46.dp).clip(CircleShape),
                     placeholder = painterResource(R.drawable.bili_default_avatar),
                     error = painterResource(R.drawable.bili_default_avatar),contentScale = ContentScale.Crop)
             }
@@ -266,6 +265,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
 
 @Composable
 private fun PlaybackMask(clip: Clip, showPlayer: () -> Unit, dismiss: () -> Unit) {
+    val preview = rememberPreviewFocus(clip.key)
     Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
         // Block input to the grid without making the whole window a dismissal target.
         Box(Modifier.matchParentSize().background(panelBacking.copy(alpha = .55f))
@@ -277,7 +277,8 @@ private fun PlaybackMask(clip: Clip, showPlayer: () -> Unit, dismiss: () -> Unit
             Box(Modifier.fillMaxWidth().height(189.dp).clip(RoundedCornerShape(16.dp)).background(primary.copy(.07f)),
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(54.dp),tint = primary.copy(.18f))
-                if (clip.cover.isNotBlank()) ListImage(clip.cover,Modifier.fillMaxSize(),960)
+                if (clip.cover.isNotBlank()) VideoCover(clip,preview,Modifier.fillMaxSize().previewFocus(preview)
+                    .spatialHoverEffect { _ -> alpha(1f) },960)
             }
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -562,10 +563,11 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
 
 @Composable
 private fun PopularCard(c: Clip, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(122.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val preview = rememberPreviewFocus(c.key)
+    Row(Modifier.fillMaxWidth().height(122.dp).previewFocus(preview),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxHeight().aspectRatio(16f/9).target(open)
             .background(primary.copy(.06f),RoundedCornerShape(14.dp))) {
-            ListImage(c.cover,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
+            VideoCover(c,preview,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
             if (c.duration > 0) Text(timeLabel(c.duration),Modifier.align(Alignment.BottomEnd).padding(7.dp)
                 .background(Color.Black.copy(.68f),RoundedCornerShape(7.dp)).padding(6.dp,2.dp),
                 color = Color.White,fontSize = 14.sp)
@@ -595,10 +597,11 @@ private val coverShadow = Brush.verticalGradient(0.48f to Color.Transparent, 1f 
 
 @Composable
 internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit) {
+    val preview = rememberPreviewFocus(c.key)
     Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(15.dp))) {
         // Cover, title and counters open the same video. Keep the author and menu separate.
-        Column(Modifier.fillMaxWidth().target(RoundedCornerShape(13.dp),click)) {
-            CoverArtwork(c)
+        Column(Modifier.fillMaxWidth().previewFocus(preview).target(RoundedCornerShape(13.dp),click)) {
+            CoverArtwork(c,preview)
             val text = Modifier.fillMaxWidth().padding(start = 13.dp,end = 9.dp)
             Text(c.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = primary,
                 maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis, modifier = text.padding(top = 6.dp).height(44.dp))
@@ -624,11 +627,11 @@ internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit)
 }
 
 @Composable
-private fun CoverArtwork(c: Clip) {
+private fun CoverArtwork(c: Clip, preview: PreviewFocus) {
     val history = c.localHistory || c.historyMs != null
     Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).clip(RoundedCornerShape(13.dp))
         .background(primary.copy(alpha = 0.07f))) {
-        ListImage(c.cover,Modifier.fillMaxSize().drawWithContent {
+        VideoCover(c,preview,Modifier.fillMaxSize().drawWithContent {
             drawContent()
             drawRect(coverShadow)
         })
@@ -697,10 +700,11 @@ private fun SeriesCalendar(days: List<AirDay>, date: String, select: (String) ->
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(day.entries,key = { it.clip.key }) { entry ->
                     val clip = entry.clip
+                    val preview = rememberPreviewFocus(clip.key)
                     val surface = Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(.045f))
-                    Column(if (entry.released) surface.target { open(clip) } else surface) {
+                    Column(if (entry.released) surface.previewFocus(preview).target { open(clip) } else surface) {
                         Box(Modifier.fillMaxWidth().aspectRatio(.76f).clip(RoundedCornerShape(13.dp))) {
-                            ListImage(clip.cover,Modifier.fillMaxSize(),384)
+                            VideoCover(clip,preview,Modifier.fillMaxSize(),384)
                             if ("中配" in clip.title || "中文配音" in clip.title || "国语" in clip.title)
                                 Text("中配",Modifier.align(Alignment.TopEnd).padding(6.dp)
                                     .background(Color.Black.copy(.72f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),

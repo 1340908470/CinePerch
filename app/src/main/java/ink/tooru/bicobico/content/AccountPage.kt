@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import androidx.compose.ui.res.painterResource
@@ -135,7 +134,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                 if (user == null) {
                     Icon(painterResource(R.drawable.ic_person_fill),null,
                         Modifier.size(50.dp).background(primary.copy(.08f),CircleShape).padding(12.dp),tint = secondary)
-                } else AsyncImage(user.face,null,Modifier.size(50.dp).clip(CircleShape),contentScale = ContentScale.Crop)
+                } else FocusImage(user.face,null,Modifier.size(50.dp).clip(CircleShape),contentScale = ContentScale.Crop)
                 Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(user?.name ?: "未登录",color = primary,fontWeight = FontWeight.Bold,fontSize = 19.sp,
                         maxLines = 1,overflow = TextOverflow.Ellipsis)

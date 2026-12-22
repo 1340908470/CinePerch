@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
 import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
@@ -293,10 +292,11 @@ private fun PostBody(post: Post, open: (Clip) -> Unit, pager: PagerState? = null
         else Pictures(post.pictures,detail = false)
     }
     post.video?.let { video ->
-        Column(Modifier.fillMaxWidth().target { open(video) }.padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val preview = rememberPreviewFocus(video.key)
+        Column(Modifier.fillMaxWidth().previewFocus(preview).target { open(video) }.padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp))
                 .background(primary.copy(alpha = .06f))) {
-                ListImage(video.cover,Modifier.fillMaxSize(),if (detail) 1280 else 800)
+                VideoCover(video,preview,Modifier.fillMaxSize(),if (detail) 1280 else 800)
                 Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).size(42.dp)
                     .background(Color.White.copy(alpha = .85f), RoundedCornerShape(13.dp)),
                     contentAlignment = Alignment.Center) {
@@ -348,7 +348,7 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
                                 if (detail) picture.url else ImageRequest.Builder(context).data(picture.url)
                                     .size(if (columns == 1) 1024 else 512).scale(Scale.FIT).build()
                             }
-                            AsyncImage(model,description,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
+                            FocusImage(model,description,Modifier.fillMaxSize(),contentScale = ContentScale.Crop,thumbnail = true)
                         }
                         if (index == shown.lastIndex && images.size > shown.size)
                             Text("+${images.size - shown.size}", color = Color.White, fontSize = 21.sp,

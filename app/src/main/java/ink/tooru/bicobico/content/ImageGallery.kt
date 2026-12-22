@@ -85,7 +85,7 @@ internal fun GalleryWindow(args: Bundle?) {
                     HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxHeight(),
                         pageSpacing=16.dp,beyondViewportPageCount=1,
                         userScrollEnabled=urls.size>1 && view.canPage) { page ->
-                        PhotoCanvas(urls[page],views[page],Modifier.fillMaxSize())
+                        PhotoCanvas(urls[page],views[page],Modifier.fillMaxSize(),page == index)
                     }
                     Column(Modifier.width(controlsWidth).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -319,7 +319,7 @@ private fun MiniMap(url: String,v: PhotoView) {
 }
 
 @Composable
-private fun PhotoCanvas(url: String,v: PhotoView,modifier: Modifier) {
+private fun PhotoCanvas(url: String,v: PhotoView,modifier: Modifier,selected: Boolean) {
     val context = LocalContext.current
     var retry by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("加载中…") }
@@ -374,11 +374,11 @@ private fun PhotoCanvas(url: String,v: PhotoView,modifier: Modifier) {
             }
         },contentAlignment=Alignment.Center) {
         key(retry) {
-            AsyncImage(remember { ImageRequest.Builder(context).data(url).size(4096,4096)
+            FocusImage(remember { ImageRequest.Builder(context).data(url).size(4096,4096)
                 .precision(coil.size.Precision.INEXACT)
                 .scale(coil.size.Scale.FIT).build() },"图片",Modifier.fillMaxSize().graphicsLayer {
                 scaleX=v.zoom; scaleY=v.zoom; translationX=v.pan.x; translationY=v.pan.y
-            }.oriented(v),contentScale=ContentScale.Fit,onSuccess={
+            }.oriented(v),contentScale=ContentScale.Fit,animate=false,autoplay=selected && !v.detail,onSuccess={
                 val d=it.result.drawable
                 val bitmap=(d as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 val width=bitmap?.width ?: d.intrinsicWidth
