@@ -170,11 +170,11 @@ internal class ProgressSync(private val account: Account) {
                     playerBookmark(data)
                 }
                 bookmark.also {
-                    android.util.Log.i("BiCoBiCo","Progress read succeeded season=${c.season > 0} hasBookmark=${it != null}")
+                    android.util.Log.i("CinePerch","Progress read succeeded season=${c.season > 0} hasBookmark=${it != null}")
                 }
             } catch (e: CancellationException) { throw e }
               catch (e: Exception) {
-                  android.util.Log.i("BiCoBiCo","Progress unavailable: ${e.javaClass.simpleName}")
+                  android.util.Log.i("CinePerch","Progress unavailable: ${e.javaClass.simpleName}")
                   null
               }
         }

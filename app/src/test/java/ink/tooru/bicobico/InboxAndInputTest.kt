@@ -24,7 +24,7 @@ class InboxAndInputTest {
     }
 
     @Test fun windowNamesUseHumanReadableDetailsAndSafeTruncation() {
-        assertEquals("BiCoBiCo",windowName("BiCoBiCo"))
+        assertEquals("CinePerch",windowName("CinePerch"))
         assertEquals("用户主页",windowName("用户主页","  "))
         assertEquals("用户主页 · 作者甲",windowName("用户主页","作者甲"))
         assertEquals("播放器 · 第一集 上",windowName("播放器"," 第一集\n  上 "))

@@ -1,5 +1,7 @@
 <resources>
-    <string name="app_name">BiCoBiCo</string>
+    <string name="app_name">CinePerch</string>
+    <string name="app_description">为 PICO 打造的沉浸式哔哩哔哩客户端</string>
+    <string name="brand_tagline">随处入座，自成影院。</string>
     <string name="player_window">播放器</string>
     <string name="creator_window">用户主页</string>
     <string name="verify_window">登录验证</string>

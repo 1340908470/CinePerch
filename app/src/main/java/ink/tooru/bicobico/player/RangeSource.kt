@@ -18,7 +18,7 @@ import java.io.IOException
  * overload has no HTTP header parameter. Read only the requested blocks in memory. */
 internal class RangeSource(private val url: String, private val length: Long) :
     ProxyFileDescriptorCallback(), Closeable {
-    private val thread = HandlerThread("BiCoBiCo-Media")
+    private val thread = HandlerThread("CinePerch-Media")
     private var file: ParcelFileDescriptor? = null
     private val blockSize = 1024 * 1024
     private var offset = -1L

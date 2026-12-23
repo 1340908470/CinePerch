@@ -1,12 +1,46 @@
 <p align="center">
-  <img src="design/assets/landscape-brand.jpg" width="100%" alt="BiCoBiCo 粉色封面，白色小电视图标和品牌字样">
+  <img src="design/assets/landscape-brand.jpg" width="100%" alt="CinePerch，随处入座，自成影院。暮色中的座椅面向悬浮在云海上的弧形银幕。">
 </p>
 
-# BiCoBiCo · PICO 眼追与自适应播放版
+# <img src="design/assets/app-icon/icon_preview.png" width="44" align="center" alt=""> CinePerch
 
-面向 **PICO Space Pro** 的非官方哔哩哔哩客户端，使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。注视视频卡片的任意位置并捏合，即可进入播放页。视频窗口跟随片源比例，简介、评论和控制栏排在画面外侧。
+**为 PICO 打造的沉浸式哔哩哔哩客户端**　「随处入座，自成影院。」
 
-本项目基于 [@toorux](https://github.com/toorux) 的 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 二次开发，由 [@1340908470](https://github.com/1340908470) 独立维护。感谢原作者及所有上游贡献者。本项目与哔哩哔哩及 PICO 官方无隶属关系。
+**[下载最新版 APK](https://github.com/1340908470/CinePerch/releases/latest) · [界面预览](#界面预览) · [窗口与画面](#调整窗口与画面) · [构建与运行](#构建与运行) · [GPL-3.0-only](LICENSE)**
+
+Cine 代表电影，Perch 是栖息之处。戴上 PICO，注视一张视频卡片并捏合，就能在自己喜欢的位置看一场电影。画面跟随片源比例，简介和评论在两侧展开。想专心看时，进入聚焦模式，轻点画面就能找回控制栏。
+
+## 安装
+
+从 [GitHub Releases](https://github.com/1340908470/CinePerch/releases) 下载适用于 **PICO Space Pro** 的 ARM64 APK。安装后在应用库打开 **CinePerch**。安装前可把 APK 的 SHA-256 与发布页中的校验值进行比对。
+
+- 独立包名为 `app.cineperch.player`，可以与 BiCoBiCo（`ink.tooru.bicobico`）并存。原应用的账号、偏好和本地记录保留在原应用，浏览公开内容无需登录。若要使用账号功能，请在 CinePerch 中重新登录。
+- 使用 PICO CLI 侧载时，将下载的 APK 放在当前目录并运行以下命令。更新同一签名的版本时可在安装命令末尾添加 `--replace`。
+
+```powershell
+pico-cli device list
+$serial = Read-Host "请输入目标 PICO 真机的 ADB 序列号"
+pico-cli app install .\CinePerch-1.3.1-release-arm64.apk --device $serial
+pico-cli app launch app.cineperch.player --device $serial
+```
+
+## 界面预览
+
+点击图片可查看大图。中央内容来自 PICO B3110 上实际运行的 CinePerch 1.3.1。展示图为透明窗口补上浅色底，顶部导航和个人入口按应用布局还原，底部采用新版启动图标。客厅背景为场景示意，系统窗口栏和玻璃反射效果以头显为准。
+
+<p align="center">
+  <a href="design/assets/screenshots/home.jpg"><img src="design/assets/screenshots/home.jpg" width="49%" alt="推荐页整张卡片均可捏合播放"></a>
+  <a href="design/assets/screenshots/popular.jpg"><img src="design/assets/screenshots/popular.jpg" width="49%" alt="全站热门列表与选中的热门标签"></a>
+</p>
+
+<p align="center">
+  <a href="design/assets/screenshots/anime.jpg"><img src="design/assets/screenshots/anime.jpg" width="49%" alt="番剧追番时间表和人气榜"></a>
+  <a href="design/assets/screenshots/cinema.jpg"><img src="design/assets/screenshots/cinema.jpg" width="49%" alt="影视分类、筛选条件与封面列表"></a>
+</p>
+
+## 项目背景
+
+CinePerch 使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。本项目基于 [@toorux](https://github.com/toorux) 的 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 二次开发，由 [@1340908470](https://github.com/1340908470) 独立维护。感谢原作者及所有上游贡献者。本项目与哔哩哔哩及 PICO 官方无隶属关系。
 
 **[源码来源](#源码来源) · [定制改动](#本分支改了什么) · [构建与运行](#构建与运行) · [参考与致谢](#参考项目与致谢) · [GPL-3.0-only](LICENSE)**
 
@@ -16,8 +50,8 @@
 | --- | --- |
 | 原始版本 | [toorux/BiCoBiCo 1.3.1，构建号 22](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f)，对应 2026 年 12 月 21 日的提交 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)。保留原始 Git 提交历史和[许可全文](LICENSE)。 |
 | 继承的实现 | 基于原项目的 [Kotlin 客户端源码](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/app/src/main/java/ink/tooru/bicobico) 继续开发，沿用账号与数据接口、视频解码、弹幕与评论、空间窗口、实时 3D 和构建工具。 |
-| 视觉素材 | 顶部封面及下方截图来自[原项目设计目录](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/design/assets)。本版沿用原始应用名称及[启动图标](app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png)。 |
-| 本版修改 | 2026 年 12 月 23–24 日，在 `pico-adaptive` 分支调整眼追交互、画面适配、聚焦控制和空间界面，补充回归测试。[对比基线与当前实现](https://github.com/1340908470/BiCoBiCo/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。 |
+| 视觉素材 | CinePerch 封面、小电视图标与预览图的客厅背景使用 OpenAI 图像生成工具制作。粉蓝渐变底与小电视分层，使用 PICO CLI 生成空间图标。见[图标源文件](design/source/)和[图层](design/assets/app-icon/)。上游设计见 [BiCoBiCo 设计目录](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/design/assets)。 |
+| 本版修改 | 2026 年 12 月 23–24 日，在 `pico-adaptive` 分支调整眼追交互、画面适配、聚焦控制和空间界面，补充回归测试，并启用 CinePerch 名称、独立包名与签名。[对比基线与当前实现](https://github.com/1340908470/CinePerch/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。 |
 
 原项目代码及本版修改均遵循 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)。模型及其他第三方资源的授权说明见[开源许可与第三方权利](#开源许可与第三方权利)。
 
@@ -39,23 +73,6 @@
 - **播放窗口**　在底栏齿轮「播放与弹幕设置 → 画面与声音 → 播放窗口」调整大小。100% 以打开播放器时的主窗口高度为准。松开滑杆后应用新尺寸，也可以用系统窗口边缘分别调整宽高。
 - **窗口比例**　「跟随视频」会按横屏、竖屏或宽银幕片源自动调整。手动改变窗口形状后，「完整显示」保留全部画面，必要时留边。「拉伸」会改变画面比例，「裁切」会截去部分边缘。
 - **一键恢复**　点播放窗口的「还原」，即可同时恢复起始高度、「跟随视频」和「完整显示」。普通和聚焦模式分别记录高度，同一窗口切换视频时保留当前模式和高度。
-
-## 上游应用截图
-
-以下图片来自原项目，供了解页面结构。定制分支的卡片、玻璃材质和播放布局已有调整。
-
-<p align="center">
-  <a href="design/assets/screenshots/popular.jpg"><img src="design/assets/screenshots/popular.jpg" width="49%" alt="首页全站热门视频列表，显示播放量和弹幕数"></a>
-  <a href="design/assets/screenshots/chapters.jpg"><img src="design/assets/screenshots/chapters.jpg" width="49%" alt="播放器顶部显示章节和空降助手标注，左右两侧分别显示章节列表和评论"></a>
-</p>
-<p align="center">
-  <a href="design/assets/screenshots/search.jpg"><img src="design/assets/screenshots/search.jpg" width="49%" alt="搜索何同学，按视频、番剧、影视、用户或直播筛选结果"></a>
-  <a href="design/assets/screenshots/anime.jpg"><img src="design/assets/screenshots/anime.jpg" width="49%" alt="番剧页的追番时间表和人气榜"></a>
-</p>
-<p align="center">
-  <a href="design/assets/screenshots/cinema.jpg"><img src="design/assets/screenshots/cinema.jpg" width="49%" alt="影视页按类型、风格和付费类型筛选片源"></a>
-  <a href="design/assets/screenshots/focus.jpg"><img src="design/assets/screenshots/focus.jpg" width="49%" alt="聚焦模式收起两侧面板，放大视频画面"></a>
-</p>
 
 ## 功能
 
@@ -88,7 +105,7 @@
 
 3D 视频在窗口内居中显示，四周留出透明空隙。边缘虚化让画面边缘失焦，边缘羽化控制透明过渡的宽度。羽化默认 50%，对应可见画面短边的 7.5%，拉满时为 25%。两项都可以拉到 0 单独关闭。浮窗底部的「重置为默认值」会恢复 3D 参数，保留当前开关状态。
 
-BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的相对深度，通过 OpenGL ES 生成左右眼画面，再交给 PICO 双目视频材质显示。转换过程无需相机，也无需把视频帧上传到推理服务。当前实现独立于 PICO 系统播放器的转换算法。
+CinePerch 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的相对深度，通过 OpenGL ES 生成左右眼画面，再交给 PICO 双目视频材质显示。转换过程无需相机，也无需把视频帧上传到推理服务。当前实现独立于 PICO 系统播放器的转换算法。
 
 此功能仍在实验阶段。快速运动、切镜和物体边缘可能出现深度滞后或重影。模拟器可检查双目输出，佩戴舒适度和帧率仍需真机验证。如感到不适，请关闭实时 3D。
 
@@ -99,8 +116,8 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 获取本分支的源码和上游历史，建议使用仅含英文和数字的本地目录。
 
 ```sh
-git clone --branch pico-adaptive https://github.com/1340908470/BiCoBiCo.git
-cd BiCoBiCo
+git clone --branch pico-adaptive https://github.com/1340908470/CinePerch.git
+cd CinePerch
 ```
 
 1. 安装 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0。将 `JAVA_HOME` 指向 JDK 安装目录。Android SDK 路径可通过 `ANDROID_HOME` 或本机 `local.properties` 中的 `sdk.dir` 指定。
@@ -114,13 +131,13 @@ cd BiCoBiCo
 
    Debug 和 Release 都压缩 DEX。运行 `./gradlew assembleRelease` 可生成启用 R8 和资源裁剪的未签名 APK，安装前需签名。
 
-3. 安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，连接已开启调试的 PICO 真机，在 PowerShell 中确认序列号并安装调试包。此分支沿用上游包名 `ink.tooru.bicobico`。覆盖安装需要相同的签名，卸载会清除本地数据。
+3. 安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，连接已开启调试的 PICO 真机，在 PowerShell 中确认序列号并安装调试包。调试包与发布包使用相同包名、不同签名。无法直接互相覆盖，卸载会清除本地数据。
 
    ```powershell
    pico-cli device list
    $serial = Read-Host "请输入目标 PICO 真机的 ADB 序列号"
    pico-cli app install app/build/outputs/apk/debug/app-debug.apk --device $serial --replace
-   pico-cli app launch ink.tooru.bicobico --device $serial
+   pico-cli app launch app.cineperch.player --device $serial
    ```
 
 4. 如需在 PICO 模拟器上运行，启动模拟器后另行构建模拟器版本。
@@ -129,20 +146,27 @@ cd BiCoBiCo
    .\gradlew.bat assembleDebug -PpicoEmulator=true
    $serial = Read-Host "请输入目标 PICO 模拟器的 ADB 序列号"
    pico-cli app install app/build/outputs/apk/debug/app-debug.apk --device $serial --replace
-   pico-cli app launch ink.tooru.bicobico --device $serial
+   pico-cli app launch app.cineperch.player --device $serial
    ```
 
 仓库中的 [dev.ps1](dev.ps1) 适用于原开发机的 `.local` 目录布局和指定模拟器。其他环境建议直接使用上面的 Gradle Wrapper 和 PICO CLI 命令。
 
+### 复现应用图标
+
+应用资源已经随源码提交，构建 APK 时无需重新绘制图标。若需修改，可在项目根目录使用 Node.js 22 或更高版本，安装 `@napi-rs/canvas@0.1.80` 后运行 `node design/source/render-icon.cjs`。将生成的 `icon_bg.png` 和 `icon_fg2.png` 按由后向前的顺序传给 `pico-cli project icon create`，目标模块为 `:app`。
+
 ### 本分支验证记录
 
-2026 年 12 月 23 日，ARM64 Release 构建成功，342 项单元测试通过。在 PICO B3110 上播放 3840 × 2160 的视频时，应用报告初始画面为 1451 × 816 dp，放大一档后为 1596 × 898 dp。切换至 4∶3 窗口时仍使用完整显示，还原后返回初始尺寸。4 秒采样只获得系统运行时的帧率，应用自身帧率和长时间播放表现仍需验证。
+2026 年 12 月 24 日，CinePerch 1.3.1 的 ARM64 Release 已通过签名校验，并在 PICO B3110 安装、启动及检查访客界面。342 项单元测试和 7 项时间轴演示测试通过。PICO 图标的透明度、轮廓和合成检查通过。静态样式检查仍有 11 处悬停、配色和字体提示。
+
+2026 年 12 月 23 日，改名前的 ARM64 Release 通过了以下窗口测试。在 PICO B3110 上播放 3840 × 2160 的视频时，应用报告初始画面为 1451 × 816 dp，放大一档后为 1596 × 898 dp。切换至 4∶3 窗口时仍使用完整显示，还原后返回初始尺寸。4 秒采样只获得系统运行时的帧率，应用自身帧率和长时间播放表现仍需验证。
 
 ## 运行诊断
 
-在「关于 → 诊断信息」选择「开始自检」查看当前网络状态、内存、存储、热状态、解码和 3D 支持情况。「导出诊断包」会重新检查，将 `BiCoBiCo-Diagnostics-*.zip` 保存到「下载」根目录。先看 `01-summary.txt`，再按故障发生时间（UTC）核对明细。
+在「我的 → 设置 → 关于 → 运行诊断」选择「开始自检」查看当前网络状态、内存、存储、热状态、解码和 3D 支持情况。「导出诊断包」会重新检查，将 `CinePerch-Diagnostics-*.zip` 保存到「下载」根目录。先看 `01-summary.txt`，再按故障发生时间（UTC）核对明细。
 
-导出成功后，点击文件名旁的「分享」即可通过系统分享面板发送该 ZIP。点击「问题反馈」可先自检、导出并打开飞书问卷，也可直接打开问卷。请填写问题描述和发生时间，如需附上诊断包，请在问卷中从「下载」手动选择 ZIP 文件。
+导出成功后，可点击文件名旁的「分享」，通过系统分享面板自行发送 ZIP。「项目主页」打开 CinePerch 的 GitHub 仓库，不会附带诊断文件。请勿在公开页面发布含个人信息的日志。
+
 
 遇到画质回退时，在 `quality.csv` 里按时间查看请求画质、切换前后的画质和编码、原因、错误码及大会员有效状态（有效、无效或未知）。结合 `play.csv` 和 `track.csv` 判断是否发生解码失败、连接超时或分轨读取异常。原因编号见 `01-summary.txt`。自动降档只影响本次播放，手动选择的画质偏好会保留。
 
@@ -164,7 +188,7 @@ cd BiCoBiCo
 
 ## 参考项目与致谢
 
-### 本版设计与实现参考
+### CinePerch 设计与实现参考
 
 | 资料 | 与本版的关系 |
 | --- | --- |
@@ -204,7 +228,7 @@ cd BiCoBiCo
 
 ## 开源许可与第三方权利
 
-BiCoBiCo 的原创代码及此分支的修改均采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`，仅第 3 版）。再分发时请保留版权与许可声明。发布修改版时，请注明修改及相关日期。分发 APK 时，请按许可证第 6 条提供与该构建对应的完整源代码。完整条款及无担保声明见 [LICENSE](LICENSE)。
+BiCoBiCo 的原创代码和 CinePerch 的修改均采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`，仅第 3 版）。再分发时请保留版权与许可声明。发布修改版时，请注明修改及相关日期。分发 APK 时，请按许可证第 6 条提供与该构建对应的完整源代码。完整条款及无担保声明见 [LICENSE](LICENSE)。
 
 第三方依赖、模型及其他资源分别遵循各自的许可条款。随附的 ZipDepth 模型保留其 [MIT 许可与版权声明](app/src/main/assets/zipdepth-LICENSE.txt)，来源与转换过程见 [ZipDepth 说明](app/ZipDepth.md)。
 

@@ -104,7 +104,8 @@ internal fun Action(label: String, selected: Boolean = false, enabled: Boolean =
     }
 }
 
-internal val selectedSurface @Composable get() = PicoTheme.colorScheme.lightenHover
+// Keep text legible even when the system compositor omits hover materials.
+internal val selectedSurface @Composable get() = pink.copy(alpha = if (primary.red > .5f) .21f else .13f)
 
 // One shape for the persistent selection and the system hover mask. Avoid a second
 // translucent highlight when the pointer moves over an already selected control.

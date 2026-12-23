@@ -109,7 +109,7 @@ internal class DiagnosticReport(val time: Long, checks: List<CheckResult>, priva
                 zip.closeEntry()
             }
             entry("01-summary.txt") {
-                appendLine("BiCoBiCo · 诊断摘要   ${Instant.ofEpochMilli(time)}")
+                appendLine("CinePerch · 诊断摘要   ${Instant.ofEpochMilli(time)}")
                 appendLine("时间为 UTC。自检为导出时的快照，历史统计覆盖最近 72 小时内已有的记录。")
                 appendLine("最早记录：${rows.firstOrNull()?.timestamp ?: "无"}    事件：${events.size} 条")
                 appendLine("\n【优先排查】")

@@ -23,6 +23,10 @@ internal const val CREDITS_TITLE = "开源许可与致谢"
 private data class Project(val name: String, val description: String, val license: String, val url: String)
 
 private val credits = mapOf(
+    "项目源码" to listOf(
+        Project("CinePerch", "PICO 眼追交互、窗口适配与聚焦播放", "GPL-3.0-only", PROJECT_URL),
+        Project("BiCoBiCo · toorux", "基于 1.3.1（8ed5639）二次开发，感谢原作者及贡献者", "GPL-3.0-only", "https://github.com/toorux/BiCoBiCo"),
+    ),
     "模型" to listOf(
         Project("ZipDepth Base", "估计画面深度，用于将视频和图片转为 3D", "MIT", "https://github.com/fabiotosi92/ZipDepth"),
         Project("ZipDepth ONNX", "Jens-Duttke 导出的端侧推理模型", "MIT", "https://huggingface.co/Jens-Duttke/ZipDepth-ONNX"),

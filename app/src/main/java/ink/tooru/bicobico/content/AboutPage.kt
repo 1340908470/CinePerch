@@ -32,9 +32,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private const val FEEDBACK_FORM = "https://my.feishu.cn/share/base/form/shrcnQ0GWh3RWOhxCs9EKBlrcSy"
+internal const val PROJECT_URL = "https://github.com/1340908470/CinePerch"
 
-internal fun feedbackBrowserIntent() = browserIntent(FEEDBACK_FORM)
+internal fun projectBrowserIntent() = browserIntent(PROJECT_URL)
 
 internal fun browserIntent(url: String) = Intent(Intent.ACTION_VIEW,Uri.parse(url)).apply {
     selector = Intent(Intent.ACTION_VIEW,Uri.parse("https:")).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -85,22 +85,19 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
             } finally { sharing = false }
         }
     }
-    var feedback by remember { mutableStateOf(false) }
     var browserError by remember { mutableStateOf(false) }
-    fun openFeedback() {
-        feedback = false
+    fun openProject() {
         browserError = try {
-            context.startActivity(feedbackBrowserIntent())
+            context.startActivity(projectBrowserIntent())
             false
         } catch (_: ActivityNotFoundException) { true }
           catch (_: SecurityException) { true }
     }
     var networkMenu by remember { mutableStateOf(false) }
     var networkJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    fun diagnose(export: Boolean, thenFeedback: Boolean = false, longTest: Boolean = false) {
+    fun diagnose(export: Boolean, longTest: Boolean = false) {
         if (busy || sharing) return
         if (export) saved = null
-        feedback = false
         browserError = false
         busy = true
         result = null
@@ -119,7 +116,6 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
                 val report = context.diagnosticReport()
                 summary = report.summary
                 if (export) saved = context.exportDiagnostics(report)
-                if (thenFeedback) openFeedback()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -146,7 +142,8 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
                 Image(painterResource(R.mipmap.ic_spatial_launcher), null, Modifier.size(92.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(context.getString(R.string.app_name), color = primary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("面向 PICO Space Pro 的非官方哔哩哔哩客户端", color = secondary, fontSize = 16.sp)
+                    Text(context.getString(R.string.app_description), color = secondary, fontSize = 16.sp)
+                    Text(context.getString(R.string.brand_tagline), color = primary, fontSize = 16.sp)
                     Text(version, color = primary, fontSize = 16.sp)
                 }
             }
@@ -174,22 +171,7 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
                         }
                     }
                     Action("导出诊断包",enabled = !busy) { diagnose(true) }
-                    Box {
-                        Action("问题反馈",enabled = !busy) { feedback = true }
-                        if (feedback) Menu(positionProvider = panelMenuPosition(),onDismissRequest = { feedback = false }) {
-                            Column(Modifier.width(356.dp).padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("反馈前可以先自检",color = primary,fontSize = 18.sp,fontWeight = FontWeight.Bold)
-                                Text("建议先自检并导出诊断包。浏览器打开飞书问卷后，请描述问题和发生时间，再从「下载」中选择 ZIP 手动上传。",
-                                    color = secondary,fontSize = 15.sp,lineHeight = 22.sp)
-                                SettingHint("诊断包包含设备型号和运行时间。不会自动上传，也可直接填写问卷。")
-                                PopupAction("导出诊断包并打开问卷",R.drawable.ic_gallery_save,featured = true) {
-                                    diagnose(export = true,thenFeedback = true)
-                                }
-                                PopupAction("直接打开问卷",R.drawable.ic_globe) { openFeedback() }
-                                PopupAction("取消",R.drawable.ic_cross) { feedback = false }
-                            }
-                        }
-                    }
+                    Action("项目主页",enabled = !busy) { openProject() }
                 }
                 saved?.let { file ->
                     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +184,7 @@ internal fun AboutPage(account: ink.tooru.bicobico.data.Account, modifier: Modif
                     }
                 }
                 result?.let { Text(it,color = primary,fontSize = 15.sp) }
-                if (browserError) Text("无法打开问卷，请检查系统浏览器后重试。",color = primary,fontSize = 15.sp)
+                if (browserError) Text("无法打开项目主页，请检查系统浏览器后重试。",color = primary,fontSize = 15.sp)
                 if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stage,Modifier.weight(1f),color = accent,fontSize = 15.sp)
                     if (networkJob != null) Action("取消") { networkJob?.cancel() }

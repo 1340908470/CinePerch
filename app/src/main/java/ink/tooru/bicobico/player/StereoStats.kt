@@ -36,7 +36,7 @@ internal class StereoStats {
         if (i == intervals.lastIndex) {
             intervals.sort()
             draw.sort()
-            Log.i("BiCoBiCo","Stereo timing frames=$frames gapP50/95=${intervals[60]}/${intervals[113]}ms " +
+            Log.i("CinePerch","Stereo timing frames=$frames gapP50/95=${intervals[60]}/${intervals[113]}ms " +
                 "workP95=${draw[113]}ms samples=$samples readMax=${read.maxOrNull()}ms lagMax=${lag}ms " +
                 "gain=$min..$max step=$largestStep")
             samples = 0

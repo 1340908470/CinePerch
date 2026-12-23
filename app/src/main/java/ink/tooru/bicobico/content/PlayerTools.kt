@@ -522,7 +522,7 @@ internal fun Modifier.timelineInput(player: Playback?, enabled: Boolean, thumbRa
                     if (!step.pressed) {
                         player.seek(chapters.chapterAt(target)?.start ?: target,origin = origin,
                             gestureMs = step.uptimeMillis - down.uptimeMillis)
-                        android.util.Log.i("BiCoBiCo","Timeline seek committed")
+                        android.util.Log.i("CinePerch","Timeline seek committed")
                         break
                     }
                     player.previewMs = target

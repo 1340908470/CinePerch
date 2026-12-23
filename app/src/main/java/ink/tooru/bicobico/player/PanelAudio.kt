@@ -57,7 +57,7 @@ internal class PanelAudio(
         binding = extension
         try {
             extension.attachToEntityWithAudioTrack(panel, track)
-            Log.i("BiCoBiCo", "Spatial audio attached to video panel: $spatialMode")
+            Log.i("CinePerch", "Spatial audio attached to video panel: $spatialMode")
         } catch (e: Throwable) {
             if (e !is Exception && e !is LinkageError) throw e
             reportFailure(e)
@@ -65,7 +65,7 @@ internal class PanelAudio(
     }
 
     private fun reportFailure(e: Throwable) {
-        Log.w("BiCoBiCo", "Panel audio unavailable", e)
+        Log.w("CinePerch", "Panel audio unavailable", e)
         unavailable()
     }
 

@@ -32,7 +32,7 @@ internal fun Context.shareCardIntent(bitmap: Bitmap): Intent {
     val dir = File(cacheDir, "comment-cards").apply { mkdirs() }
     val cutoff = System.currentTimeMillis() - 86_400_000L
     dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
-    val file = File.createTempFile("BiCoBiCo-", ".png", dir)
+    val file = File.createTempFile("CinePerch-", ".png", dir)
     bitmap.writePng(file.outputStream())
     val uri = FileProvider.getUriForFile(this, "$packageName.commentcards", file)
     return Intent(Intent.ACTION_SEND).apply {
@@ -46,9 +46,9 @@ internal fun Context.shareCardIntent(bitmap: Bitmap): Intent {
 internal fun Context.saveCard(bitmap: Bitmap): Uri {
     val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "BiCoBiCo-${System.currentTimeMillis()}.png")
+        put(MediaStore.Images.Media.DISPLAY_NAME, "CinePerch-${System.currentTimeMillis()}.png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BiCoBiCo")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CinePerch")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
     val uri = checkNotNull(contentResolver.insert(images, values))
@@ -104,7 +104,7 @@ internal fun ShareCardPreview(clip: Clip, comment: Comment? = null, post: Post? 
             try {
                 if (save) {
                     withContext(Dispatchers.IO) { context.saveCard(card) }
-                    message = "已保存到 Pictures/BiCoBiCo"
+                    message = "已保存到 Pictures/CinePerch"
                 } else {
                     val send = withContext(Dispatchers.IO) { context.shareCardIntent(card) }
                     context.startActivity(Intent.createChooser(send,"分享$kind").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

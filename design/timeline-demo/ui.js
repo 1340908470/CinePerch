@@ -28,7 +28,7 @@ const fmt = (t) => pad(Math.floor(t / 60)) + ':' + pad(Math.floor(t % 60))
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 const pct = (t) => (100 * t) / duration + '%'
 const colors = { official: 'var(--gold)', community: 'var(--mint)', up: 'var(--blue)' }
-const key = ['BiCoBiCo', 'timeline', 'demo', 'v1'].join('.')
+const key = ['CinePerch', 'timeline', 'demo', 'v1'].join('.')
 let prefs = { ...defaults },
   db,
   version = 0,

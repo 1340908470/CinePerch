@@ -81,7 +81,7 @@ private fun HomePlaybackSettings(account: Account, navigation: HomeNavigation) {
     fun resize(size: PlayerSize) = with(density) {
         val sent = SpatialContainerUtils.resizeCurrentWindowContainer(context,
             size.width.dp.roundToPx(),size.height.dp.roundToPx())
-        android.util.Log.i("BiCoBiCo","Home fit ${size.width}x${size.height} dp, sent=$sent")
+        android.util.Log.i("CinePerch","Home fit ${size.width}x${size.height} dp, sent=$sent")
     }
     WindowScale("主窗口",home.height,PlayerSize.HOME.height,home.homeHeightRange(),
         "还原",{ resize(PlayerSize.HOME) }) { resize(PlayerSize.fit(it,home.aspect)) }

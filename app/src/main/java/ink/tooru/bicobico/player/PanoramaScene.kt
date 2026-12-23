@@ -49,9 +49,9 @@ private fun SphereView(session: Playback) {
             val entity = resources.attach(session)
             content.addEntity(entity)
             session.setStageVisible(true)
-            Log.i("BiCoBiCo","Panorama stage ready "+session.stageFormat)
+            Log.i("CinePerch","Panorama stage ready "+session.stageFormat)
         } catch (error: Exception) {
-            Log.e("BiCoBiCo","Cannot attach panorama",error)
+            Log.e("CinePerch","Cannot attach panorama",error)
             scope.launch { navigator.closeStage() }
         }
     })

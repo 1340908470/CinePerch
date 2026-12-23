@@ -38,7 +38,7 @@ internal class DepthComparison(private val width: Int, private val height: Int) 
         }
         previousEpoch = epoch
         if (++frames == 40 && count > 0) {
-            Log.i("BiCoBiCo","Depth target variation samples=$count baseline=${oldDelta/count} filtered=${newDelta/count}")
+            Log.i("CinePerch","Depth target variation samples=$count baseline=${oldDelta/count} filtered=${newDelta/count}")
         }
     }
 }

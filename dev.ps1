@@ -9,7 +9,8 @@ try {
     $env:Path = "$env:ANDROID_HOME\platform-tools;$env:Path"
     $env:TEMP = "$PSScriptRoot\.local\temp"
     $env:TMP = $env:TEMP
-    if ($env:BICOBICO_JDK) { $env:JAVA_HOME = $env:BICOBICO_JDK }
+    if ($env:CINEPERCH_JDK) { $env:JAVA_HOME = $env:CINEPERCH_JDK }
+    elseif ($env:BICOBICO_JDK) { $env:JAVA_HOME = $env:BICOBICO_JDK }
     $emulatorBuild = if ($Install) { 'true' } else { 'false' }
     .\gradlew.bat assembleDebug testDebugUnitTest "-PpicoEmulator=$emulatorBuild" --console=plain
     if ($LASTEXITCODE) { throw 'Build or tests failed' }
@@ -21,7 +22,7 @@ try {
         }
         pico-cli app install app/build/outputs/apk/debug/app-debug.apk --device $serial --replace
         if ($LASTEXITCODE) { throw 'Installation failed' }
-        pico-cli app launch ink.tooru.bicobico --device $serial
+        pico-cli app launch app.cineperch.player --device $serial
         if ($LASTEXITCODE) { throw 'Launch failed' }
     }
 } finally {

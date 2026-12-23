@@ -24,7 +24,7 @@ internal class CdnSession(context: Context, stream: Stream, routes: StreamRoutes
         CdnTrack(urls,route,audio,bitrate,mode,network,if (audio) audioHistory else videoHistory) { why,from,to,bps,buffer ->
             Diagnostics.measure(Metric.CDN,session,if (audio) 1L else 0L,why.code,from.toLong(),to.toLong(),bps,buffer)
             if (why != RouteReason.SAMPLE)
-                Log.i("BiCoBiCo","CDN audio=$audio reason=$why from=$from to=$to bps=$bps bufferedMs=$buffer")
+                Log.i("CinePerch","CDN audio=$audio reason=$why from=$from to=$to bps=$bps bufferedMs=$buffer")
         }
 
     val video = track(listOf(stream.url) + stream.videoBackup,routes.video,false,stream.bitrate,preference,session)

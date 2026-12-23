@@ -313,7 +313,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
     var shots by remember(clip.cid) { mutableStateOf<Shots?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(preview != null) { if (preview != null) android.util.Log.i("BiCoBiCo","Seek preview frame ready") }
+    LaunchedEffect(preview != null) { if (preview != null) android.util.Log.i("CinePerch","Seek preview frame ready") }
     LaunchedEffect(clip.cid) {
         if (clip.live || clip.cid <= 0 || clip.bvid.isBlank()) return@LaunchedEffect
         try {
@@ -376,7 +376,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                 val link = if (focusControls?.visible == false) null else links.hit(down.position, 6.dp.toPx())
                 down.consume()
                 val slop = maxOf(viewConfiguration.touchSlop,10.dp.toPx())
-                android.util.Log.d("BiCoBiCo","Video press input=${down.type}")
+                android.util.Log.d("CinePerch","Video press input=${down.type}")
                 val old = p.speed
                 val initial = p.position
                 val left = down.position.x < size.width/2
@@ -395,7 +395,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                         holding = true
                         p.changeSpeed(maxOf(old,options.holdSpeed))
                         feedback = "快进  ${p.speed}×"
-                        android.util.Log.i("BiCoBiCo","Gesture hold ${p.speed}")
+                        android.util.Log.i("CinePerch","Gesture hold ${p.speed}")
                     }
                 }
                 try {
@@ -404,27 +404,27 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                         if (hoverOnly(event.changes)) continue
                         val step = event.changes.firstOrNull { it.id == down.id && (it.pressed || it.previousPressed) } ?: break
                         if (event.changes.any { it.id != down.id && it.pressed }) {
-                            android.util.Log.d("BiCoBiCo","Video gesture cancelled: multiple pointers")
+                            android.util.Log.d("CinePerch","Video gesture cancelled: multiple pointers")
                             break
                         }
                         val delta = step.position - down.position
                         if (!step.pressed) {
                             if (gesture == VideoGesture.SEEK && target != null) {
                                 p.seek(requireNotNull(target),origin = initial,gestureMs = step.uptimeMillis - down.uptimeMillis)
-                                android.util.Log.i("BiCoBiCo","Gesture seek committed")
+                                android.util.Log.i("CinePerch","Gesture seek committed")
                             } else if (gesture == VideoGesture.LEVEL) {
-                                android.util.Log.i("BiCoBiCo",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")
+                                android.util.Log.i("CinePerch",if (left) "Gesture brightness ${options.brightness}" else "Gesture volume ${p.volume}")
                             } else if (gesture == VideoGesture.PENDING && step.uptimeMillis - down.uptimeMillis < 460) {
                                 if (link != null && link <= p.duration && delta.getDistance() <= slop) {
                                     lastTap = -1000L
-                                    android.util.Log.i("BiCoBiCo","Bullet time seek")
+                                    android.util.Log.i("CinePerch","Bullet time seek")
                                     p.seek(link,origin = initial,gestureMs = step.uptimeMillis - down.uptimeMillis)
                                 } else if (isDoubleTap(step.uptimeMillis-lastTap,
                                         (step.position-lastPoint).getDistance(),slop)) {
                                     feedback = if (p.playing) "暂停" else "播放"
                                     p.toggle()
                                     lastTap = -1000L
-                                    android.util.Log.i("BiCoBiCo","Gesture double tap")
+                                    android.util.Log.i("CinePerch","Gesture double tap")
                                 } else {
                                     focusControls?.reveal()
                                     lastTap = step.uptimeMillis
@@ -452,7 +452,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                     press.cancel()
                     if (holding) {
                         p.restoreHoldSpeed(old)
-                        android.util.Log.i("BiCoBiCo","Gesture hold released speed=${p.speed}")
+                        android.util.Log.i("CinePerch","Gesture hold released speed=${p.speed}")
                         holding = false
                         feedback = ""
                     }

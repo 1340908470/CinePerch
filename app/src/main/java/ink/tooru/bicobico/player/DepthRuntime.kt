@@ -64,7 +64,7 @@ internal object DepthRuntime {
                 DataInputStream(context.assets.open("zipdepth/$size.bin").buffered()).use { unpackDepthGraph(base,it) }
             } else base
             env.createSession(model,options).also {
-                Log.i("BiCoBiCo","ZipDepth ${if (profile.npu) "QNN NPU" else "CPU"} $size")
+                Log.i("CinePerch","ZipDepth ${if (profile.npu) "QNN NPU" else "CPU"} $size")
             }
         }
 
@@ -73,6 +73,6 @@ internal object DepthRuntime {
             error is java.util.concurrent.CancellationException) throw error
         unavailable = true
         ink.tooru.bicobico.data.Diagnostics.record(ink.tooru.bicobico.data.AppEvent.DEPTH_CPU)
-        Log.w("BiCoBiCo","ZipDepth NPU failed, using CPU 256x256",error)
+        Log.w("CinePerch","ZipDepth NPU failed, using CPU 256x256",error)
     }
 }

@@ -206,16 +206,16 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     retries = 0
                     if (event.messages.isEmpty()) {
                         roomError = null
-                        android.util.Log.i("BiCoBiCo","Live chat connected")
+                        android.util.Log.i("CinePerch","Live chat connected")
                     } else {
-                        if (!logged) android.util.Log.i("BiCoBiCo","Live chat incoming count=${event.messages.size}")
+                        if (!logged) android.util.Log.i("CinePerch","Live chat incoming count=${event.messages.size}")
                         logged = true
                         addChat(event.messages)
                     }
                 }
             } catch (e: Exception) {
                 roomError = e.readable() + " · 下拉重连"
-                android.util.Log.i("BiCoBiCo","Live chat unavailable: ${e.javaClass.simpleName}")
+                android.util.Log.i("CinePerch","Live chat unavailable: ${e.javaClass.simpleName}")
                 if (e is ServiceError || e is SignedOut) {
                     while (true) { delay(12000); history() }
                 }
@@ -477,7 +477,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             SpatialContainerUtils.resizeCurrentWindowContainer(context,
                 target.windowWidth.dp.roundToPx(),target.windowHeight.dp.roundToPx())
         }
-        android.util.Log.i("BiCoBiCo","Player fit ${target.width}x${target.height} dp, source=$sourceAspect, sent=$sent")
+        android.util.Log.i("CinePerch","Player fit ${target.width}x${target.height} dp, source=$sourceAspect, sent=$sent")
         if (sent) withTimeoutOrNull(600L) {
             snapshotFlow { measured }.first { size ->
                 size != null && target.matchesWindow(size.width.toFloat(),size.windowHeight.toFloat())
@@ -490,7 +490,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (sizing || immersive) return@LaunchedEffect
         framing.recordDrag(panels,canvas,sourceAspect)
         delay(160)
-        android.util.Log.i("BiCoBiCo","Player measured ${canvas.width}x${canvas.height} dp, window ${canvas.windowWidth}x${canvas.windowHeight}")
+        android.util.Log.i("CinePerch","Player measured ${canvas.width}x${canvas.height} dp, window ${canvas.windowWidth}x${canvas.windowHeight}")
     }
     if (opening && sizing && failure == null) {
         Box(bounds)
@@ -544,7 +544,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     fun restoreHome() {
         val restore = restoreStageHome ?: return
         restoreStageHome = null
-        if (!restore()) android.util.Log.w("BiCoBiCo","Could not restore home container")
+        if (!restore()) android.util.Log.w("CinePerch","Could not restore home container")
     }
     fun toggleStage() {
         val current = currentSession ?: return
@@ -562,7 +562,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             } else if (current.ready && current.format.vr && PanoramaStage.owner == null) {
                 PanoramaStage.owner = current
                 val result = runCatching { stageNavigator.openStage(PANORAMA_STAGE,StageStyle.Full) }
-                android.util.Log.i("BiCoBiCo","Open panorama "+result)
+                android.util.Log.i("CinePerch","Open panorama "+result)
                 if (result.getOrNull() !is OpenStageResult.Allowed) {
                     PanoramaStage.clear(current)
                     qualityNotice = "无法进入全景，已保留画布播放"

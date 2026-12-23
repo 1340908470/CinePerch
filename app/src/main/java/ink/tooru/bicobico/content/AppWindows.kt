@@ -263,7 +263,7 @@ internal class HomeNavigation {
             it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
         }
         if (task != null) {
-            Log.i("BiCoBiCo","Bringing Home task to front task=${task.taskInfo.taskId}")
+            Log.i("CinePerch","Bringing Home task to front task=${task.taskInfo.taskId}")
             task.moveToFront()
             return true
         }
@@ -271,7 +271,7 @@ internal class HomeNavigation {
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
             android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
             android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        Log.i("BiCoBiCo","Launching Home activity")
+        Log.i("CinePerch","Launching Home activity")
         context.startActivity(intent)
         return true
     }
@@ -364,7 +364,7 @@ internal class AppWindows {
                             val minimized = navigator.minimizeWindowContainer()
                             if (!minimized) activity.decorHiddenByPlayer = true
                             navigation.homeHidden = true
-                            Log.i("BiCoBiCo","Home hidden task=${activity.taskId} minimized=$minimized")
+                            Log.i("CinePerch","Home hidden task=${activity.taskId} minimized=$minimized")
                             true
                         }
                     },
@@ -377,7 +377,7 @@ internal class AppWindows {
                             } else navigator.restoreWindowContainer()
                             if (restored) {
                                 navigation.homeHidden = false
-                                Log.i("BiCoBiCo","Home container restored task=${activity.taskId}")
+                                Log.i("CinePerch","Home container restored task=${activity.taskId}")
                             }
                             restored
                         }
@@ -480,8 +480,8 @@ internal class AppWindows {
                 val mode = if (focused) CaptionBarType.AutomaticHide else CaptionBarType.Default
                 when (val result = updater.setCaptionBarType(mode)) {
                     is WindowContainerParamsUpdater.UpdateResult.Failure ->
-                        Log.w("BiCoBiCo","Caption bar $mode failed: ${result.reason}")
-                    else -> Log.i("BiCoBiCo","Player caption bar $mode")
+                        Log.w("CinePerch","Caption bar $mode failed: ${result.reason}")
+                    else -> Log.i("CinePerch","Player caption bar $mode")
                 }
             }
             LaunchedEffect(panels.descending,panels.newest) {
@@ -507,10 +507,10 @@ internal class AppWindows {
                     // Restore before the last foreground window disappears. A normal pause
                     // (system UI or focus change) must leave Home hidden.
                     val closing = LifecycleEventObserver { _, event ->
-                        Log.i("BiCoBiCo","Player lifecycle $event finishing=${player?.isFinishing}")
+                        Log.i("CinePerch","Player lifecycle $event finishing=${player?.isFinishing}")
                         if (event == Lifecycle.Event.ON_DESTROY ||
                             event == Lifecycle.Event.ON_STOP && player?.isFinishing == true) {
-                            Log.i("BiCoBiCo","Restoring Home after player close")
+                            Log.i("CinePerch","Restoring Home after player close")
                             navigation.restoreOrLaunch(context)
                         }
                     }

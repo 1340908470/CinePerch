@@ -168,7 +168,7 @@ private class TrackSource(private val factory: HttpDataSource.Factory, private v
             switched = { report(it as Connection) })
         track.opened(c.index,RouteReason.OPEN,cdnNow()-start)
         report(c)
-        Log.i("BiCoBiCo","Track audio=${track.audio} route=${c.index} firstBytesMs=${cdnNow()-start}")
+        Log.i("CinePerch","Track audio=${track.audio} route=${c.index} firstBytesMs=${cdnNow()-start}")
         transferStarted(dataSpec)
         return c.length
     }
@@ -348,7 +348,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             prepareOutput(stream,position,enabled)
             true
         } catch (e: Exception) {
-            Log.w("BiCoBiCo","Rebuilding video output: ${e.javaClass.simpleName}")
+            Log.w("CinePerch","Rebuilding video output: ${e.javaClass.simpleName}")
             false
         }
     }
@@ -375,7 +375,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     renderer?.paused = !player.playWhenReady
                     player.setVideoSurface(input)
                     if (!player.playWhenReady && !live) player.seekTo(player.currentPosition)
-                    Log.i("BiCoBiCo","Reused Media3 stereo=$enabled outputMs=${android.os.SystemClock.elapsedRealtime()-started} bufferedMs=${player.totalBufferedDuration}")
+                    Log.i("CinePerch","Reused Media3 stereo=$enabled outputMs=${android.os.SystemClock.elapsedRealtime()-started} bufferedMs=${player.totalBufferedDuration}")
                 }
             } finally {
                 previous?.close()
@@ -409,7 +409,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             next.renderer = StereoRenderer(context,surface,format = format,sessionStart = metrics.start,
                 ready = { input -> handler.post {
                     try { bind(input) } catch (e: Exception) {
-                        Log.w("BiCoBiCo","Video output bind failed: ${e.javaClass.simpleName}")
+                        Log.w("CinePerch","Video output bind failed: ${e.javaClass.simpleName}")
                         failed()
                     }
                 } },
@@ -434,7 +434,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val panel = createPanel(w,h,fit)
         mesh = panel
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
-        Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
+        Log.i("CinePerch", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
         Diagnostics.record(when {
             !fallback -> AppEvent.PLAYER_NATIVE
             stereo -> AppEvent.PLAYER_3D
@@ -462,24 +462,24 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     if (autoplay && !inputPause.active) { if (foreground) p.play() else resumeOnStart = true }
                 }
                 override fun onStarted() = dispatch {
-                    Log.i("BiCoBiCo","Cypress started")
+                    Log.i("CinePerch","Cypress started")
                     Diagnostics.record(AppEvent.PLAYER_READY)
                     playing = true; recovering = false; ended = false; error = null
                 }
                 override fun onPaused() = dispatch {
                     playing = false
-                    Log.w("BiCoBiCo","Cypress paused autoplay=$autoplay foreground=$foreground inputPause=${inputPause.active}")
+                    Log.w("CinePerch","Cypress paused autoplay=$autoplay foreground=$foreground inputPause=${inputPause.active}")
                     if (autoplay && foreground && !inputPause.active && !closed) {
                         recovering = true
                         handler.postDelayed({
                             if (!closed && autoplay && foreground && !inputPause.active && !playing) {
-                                Log.i("BiCoBiCo","Cypress pause recovery")
+                                Log.i("CinePerch","Cypress pause recovery")
                                 native?.resume()
                             }
                         },220L)
                         handler.postDelayed({
                             if (!closed && autoplay && foreground && !inputPause.active && !playing) {
-                                Log.i("BiCoBiCo","Cypress pause recovery fallback")
+                                Log.i("CinePerch","Cypress pause recovery fallback")
                                 native?.play()
                             }
                         },700L)
@@ -489,7 +489,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 override fun onStopped() = dispatch {
                     playing = false
                     recovering = false
-                    Log.w("BiCoBiCo","Cypress stopped autoplay=$autoplay foreground=$foreground")
+                    Log.w("CinePerch","Cypress stopped autoplay=$autoplay foreground=$foreground")
                 }
                 override fun onCompleted() = dispatch {
                     // Cypress may signal completion on a truncated CDN read. Preserve the last
@@ -573,7 +573,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                 metrics.size(videoSize.width,videoSize.height)
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
-                    Log.i("BiCoBiCo","Decoded video ${videoSize.width}x${videoSize.height}")
+                    Log.i("CinePerch","Decoded video ${videoSize.width}x${videoSize.height}")
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
@@ -582,7 +582,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
                     metrics.ready()
                     if (!ready) {
                         Diagnostics.record(AppEvent.PLAYER_READY)
-                        Log.i("BiCoBiCo","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
+                        Log.i("CinePerch","Media3 ready ${p.videoSize.width}x${p.videoSize.height}, audio=${p.audioFormat != null}")
                     }
                     ready = true; tick()
                 }
@@ -633,7 +633,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
             (renderer ?: pending?.renderer)?.configure(stereoPrefs)
         }
-        Log.i("BiCoBiCo","Video fit=$fit source=$displayAspect screen=$screenAspect")
+        Log.i("CinePerch","Video fit=$fit source=$displayAspect screen=$screenAspect")
         return next
     }
 
@@ -641,7 +641,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val obj = entity ?: return
         if (w <= 0f || h <= 0f || geometry == PanelGeometry(w,h,displayAspect,fit)) return
         val next = try { createPanel(w,h,fit) } catch (e: Exception) {
-            Log.w("BiCoBiCo","Video mesh unavailable: ${e.javaClass.simpleName}")
+            Log.w("CinePerch","Video mesh unavailable: ${e.javaClass.simpleName}")
             return
         }
         obj.components[VideoPlayerComponent::class.java]?.setMesh(next)
@@ -735,7 +735,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         sampleFrames()
         metrics.finish(true,code)
         Diagnostics.record(AppEvent.PLAYER_ERROR)
-        Log.w("BiCoBiCo",message)
+        Log.w("CinePerch",message)
         errorCode = code
         error = message
         playing = false
@@ -760,7 +760,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         if (!inputPause.acquire(field,wouldPlay)) return
         resumeOnStart = false
         if (ready) pause() else exo?.playWhenReady = false
-        Log.i("BiCoBiCo","Player paused for text input")
+        Log.i("CinePerch","Player paused for text input")
     }
     fun inputBlurred(field: Any) {
         if (!inputPause.active || closed) return
@@ -769,7 +769,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             if (!inputPause.release(field) || closed || !autoplay || ended || error != null) return@post
             if (!foreground) resumeOnStart = true
             else if (ready) play() else exo?.playWhenReady = true
-            Log.i("BiCoBiCo","Text input released, foreground=$foreground")
+            Log.i("CinePerch","Text input released, foreground=$foreground")
         }
     }
     private fun pause() { native?.pause(); exo?.pause() }
@@ -845,7 +845,7 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
     }
     LaunchedEffect(session,windowFocused,session.playing,session.ready,session.error,session.waitingSince) {
         if ((!session.ready && session.waitingSince == null) || session.error != null) return@LaunchedEffect
-        if (session.playing) Log.i("BiCoBiCo","Playback UI windowFocused=$windowFocused")
+        if (session.playing) Log.i("CinePerch","Playback UI windowFocused=$windowFocused")
         do {
             session.tick()
             if (!session.playing && session.waitingSince == null) break

@@ -99,14 +99,14 @@ internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long,
                 archive.load(target) {
                     fetchWithRetry { mobileBullets(Bili.client,clip.cid,target) }
                 }
-                android.util.Log.i("BiCoBiCo","Danmaku segment=$target/$count total=${archive.items.size}")
+                android.util.Log.i("CinePerch","Danmaku segment=$target/$count total=${archive.items.size}")
                 break
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Diagnostics.record(AppEvent.failure(e))
                 val reason = if (e is ServiceError) e.message else e.javaClass.simpleName
-                android.util.Log.w("BiCoBiCo","Danmaku segment=$target/$count failed=$reason")
+                android.util.Log.w("CinePerch","Danmaku segment=$target/$count failed=$reason")
                 // Wait for fresh playback progress and avoid hammering a rejecting service.
                 delay(if (e is ServiceError) 30000L else 5000L)
                 val last = currentPlayer?.position

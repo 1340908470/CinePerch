@@ -3,7 +3,7 @@ package ink.tooru.bicobico.platform
 import android.content.ContentUris
 import android.content.Intent
 import android.os.Environment
-import ink.tooru.bicobico.content.feedbackBrowserIntent
+import ink.tooru.bicobico.content.projectBrowserIntent
 import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
 import ink.tooru.bicobico.data.AppEvent
@@ -27,12 +27,12 @@ class DiagnosticsDeviceTest {
         assertTrue(latest.details.none { it.second.contains("://") })
     }
 
-    @Test fun feedbackOpensOnlyTheFormWithoutAttachingDiagnostics() {
-        val intent = feedbackBrowserIntent()
+    @Test fun projectOpensWithoutAttachingDiagnostics() {
+        val intent = projectBrowserIntent()
         assertEquals(Intent.ACTION_VIEW,intent.action)
         assertEquals("https",intent.data?.scheme)
-        assertEquals("my.feishu.cn",intent.data?.host)
-        assertTrue(intent.data?.path.orEmpty().matches(Regex("/share/base/form/[a-zA-Z0-9_-]+")))
+        assertEquals("github.com",intent.data?.host)
+        assertEquals("/1340908470/CinePerch",intent.data?.path)
         assertNull(intent.data?.query)
         assertNull(intent.clipData)
         assertNull(intent.extras)

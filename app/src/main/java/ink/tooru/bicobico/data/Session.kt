@@ -244,7 +244,7 @@ internal class Account(context: Context) {
                     if (profileSource == null || !debugProfile) return
                     val count = if (profileSource == "uploads") data?.optJSONObject("list")?.optJSONArray("vlist")?.length()
                         else data?.optJSONArray("items")?.length()
-                    android.util.Log.i("BiCoBiCo","ProfileFeed source=$profileSource signedIn=${auth != null} web=${clientCookies.isNotEmpty()} " +
+                    android.util.Log.i("CinePerch","ProfileFeed source=$profileSource signedIn=${auth != null} web=${clientCookies.isNotEmpty()} " +
                         "http=${response.code} code=$code items=$count more=${data?.optBoolean("has_more")} append=${!request.url.queryParameter("offset").isNullOrEmpty()}")
                 }
                 if (!response.isSuccessful) trace(null,null)

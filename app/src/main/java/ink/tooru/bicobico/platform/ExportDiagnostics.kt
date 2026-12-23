@@ -39,7 +39,7 @@ internal data class DiagnosticExport(val name: String, val uri: Uri) {
 
 internal suspend fun Context.exportDiagnostics(report: DiagnosticReport): DiagnosticExport = withContext(Dispatchers.IO) {
     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
-    val name = "BiCoBiCo-Diagnostics-$stamp.zip"
+    val name = "CinePerch-Diagnostics-$stamp.zip"
     val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
         put(MediaStore.Downloads.MIME_TYPE, "application/zip")

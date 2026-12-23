@@ -138,9 +138,9 @@ private suspend fun saveStereo(context: Context,source: Bitmap,tuning: StereoTun
     }
     val resolver=context.contentResolver
     val values=ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME,"BiCoBiCo_${System.currentTimeMillis()}_SBS.jpg")
+        put(MediaStore.Images.Media.DISPLAY_NAME,"CinePerch_${System.currentTimeMillis()}_SBS.jpg")
         put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
-        put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/BiCoBiCo")
+        put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/CinePerch")
         put(MediaStore.Images.Media.IS_PENDING,1)
     }
     val uri=requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values))
@@ -153,5 +153,5 @@ private suspend fun saveStereo(context: Context,source: Bitmap,tuning: StereoTun
         resolver.delete(uri,null,null)
         throw e
     }
-    return "已保存至 Pictures/BiCoBiCo"
+    return "已保存至 Pictures/CinePerch"
 }

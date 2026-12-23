@@ -45,9 +45,9 @@ internal fun PhotoExport.original(context: Context, url: String, number: Int, sh
                     } else {
                         val media = context.contentResolver
                         val values = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, "BiCoBiCo_${System.currentTimeMillis()}.$ext")
+                            put(MediaStore.Images.Media.DISPLAY_NAME, "CinePerch_${System.currentTimeMillis()}.$ext")
                             put(MediaStore.Images.Media.MIME_TYPE, mime)
-                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BiCoBiCo")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CinePerch")
                             put(MediaStore.Images.Media.IS_PENDING, 1)
                         }
                         val uri = requireNotNull(media.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
@@ -72,7 +72,7 @@ internal fun PhotoExport.original(context: Context, url: String, number: Int, sh
             if (intent != null) {
                 context.startActivity(Intent.createChooser(intent, "分享图片").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 message = ""
-            } else message = "第 ${number} 张已保存至 Pictures/BiCoBiCo"
+            } else message = "第 ${number} 张已保存至 Pictures/CinePerch"
         } catch (e: CancellationException) {
             message = "已取消"
             throw e

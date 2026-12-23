@@ -27,6 +27,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BiCoBiCo"
+rootProject.name = "CinePerch"
 
 include(":app")

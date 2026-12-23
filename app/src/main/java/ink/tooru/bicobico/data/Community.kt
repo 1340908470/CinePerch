@@ -96,7 +96,7 @@ internal suspend fun Account.recommendations(index: Int, more: Boolean): List<Cl
     val cards = data.optJSONArray("item").objects().mapNotNull { item ->
         video(item)?.copy(recommendationTrack = item.str("track_id").ifBlank { data.str("track_id") })
     }.distinctBy { it.key }
-    android.util.Log.i("BiCoBiCo","Recommendations signedIn=$personal index=$index more=$more count=${cards.size}")
+    android.util.Log.i("CinePerch","Recommendations signedIn=$personal index=$index more=$more count=${cards.size}")
     if (cards.isEmpty() && !more) throw ServiceError("暂时没有推荐内容，请重试")
     return cards
 }

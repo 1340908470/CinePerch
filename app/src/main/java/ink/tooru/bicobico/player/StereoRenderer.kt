@@ -179,7 +179,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
     } }
 
     private fun failed(e: Throwable) {
-        Log.w("BiCoBiCo","Stereo failed: ${e.javaClass.simpleName} ${e.message?.take(100)}")
+        Log.w("CinePerch","Stereo failed: ${e.javaClass.simpleName} ${e.message?.take(100)}")
         if (!closed) error()
     }
 
@@ -302,7 +302,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
             if (transfer != appliedTransfer) {
                 glUniform1i(transferLoc,transfer)
                 appliedTransfer = transfer
-                Log.i("BiCoBiCo","Stereo color dataspace=$dataSpace source=$sourceTransfer mapping=$transfer")
+                Log.i("CinePerch","Stereo color dataspace=$dataSpace source=$sourceTransfer mapping=$transfer")
             }
             texture.getTransformMatrix(transform)
             glUniformMatrix4fv(matrix,1,false,transform,0)
@@ -470,7 +470,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
                 }
             },220L)
             if (!converted) {
-                Log.i("BiCoBiCo","Stereo depth ready ${width}x$height first=${now-start}ms")
+                Log.i("CinePerch","Stereo depth ready ${width}x$height first=${now-start}ms")
                 firstDepth()
                 converted = true
             }
@@ -512,14 +512,14 @@ internal class StereoRenderer(private val context: Context, private val output: 
             value(192,16,2)-value(64,16,2)
         }
         check(levels[0] > 0 && levels[0] < levels[1] && levels[1] < levels[2])
-        Log.i("BiCoBiCo","Stereo level disparity samples /4080: $levels")
+        Log.i("CinePerch","Stereo level disparity samples /4080: $levels")
         // The internal SBS seam must feather exactly like the outside edges.
         for (x in listOf(0,127,128,255)) check(value(x,32,3) < 12)
         for (x in listOf(64,192)) {
             check(value(x,0,3) < 12 && value(x,63,3) < 12)
             check(value(x,1,3) == 0 && value(x,4,3) in 75..130 && value(x,32,3) == 255)
         }
-        Log.i("BiCoBiCo","SBS alpha edge/mid/center=${value(64,0,3)}/${value(64,2,3)}/${value(64,32,3)}")
+        Log.i("CinePerch","SBS alpha edge/mid/center=${value(64,0,3)}/${value(64,2,3)}/${value(64,32,3)}")
         // Changing blur alone must leave the coverage of both eyes unchanged.
         val coverage = IntArray(64) { value(64,it,3) }
         glUniform2f(softLoc,1f,.5f)
@@ -542,7 +542,7 @@ internal class StereoRenderer(private val context: Context, private val output: 
         check(value(0,0,3) == 255 && value(1,0,3) == 255)
         glUniform2f(eyeSizeLoc,width*.5f,height.toFloat())
         glUniform1i(testLoc,0)
-        Log.i("BiCoBiCo","SBS projection verified: left first, near crossed, far uncrossed, vertical aligned, midpoint stable")
+        Log.i("CinePerch","SBS projection verified: left first, near crossed, far uncrossed, vertical aligned, midpoint stable")
     }
 
     private var cameraLoc = -1
