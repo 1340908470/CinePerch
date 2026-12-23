@@ -6,9 +6,20 @@
 
 面向 **PICO Space Pro** 的非官方哔哩哔哩客户端，使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。注视视频卡片的任意位置并捏合，即可进入播放页。视频窗口跟随片源比例，简介、评论和控制栏排在画面外侧。
 
-**项目来源**　[1340908470/BiCoBiCo](https://github.com/1340908470/BiCoBiCo) 派生自 [toorux/BiCoBiCo](https://github.com/toorux/BiCoBiCo)。感谢原作者及上游贡献者提供客户端、空间播放器、实时 3D 和构建工具。此版本由 [@1340908470](https://github.com/1340908470) 独立维护，与哔哩哔哩及 PICO 官方无隶属关系。
+本项目基于 [@toorux](https://github.com/toorux) 的 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 二次开发，由 [@1340908470](https://github.com/1340908470) 独立维护。感谢原作者及所有上游贡献者。本项目与哔哩哔哩及 PICO 官方无隶属关系。
 
-**版本与许可**　定制分支 [`pico-adaptive`](https://github.com/1340908470/BiCoBiCo/tree/pico-adaptive) 基于上游 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)（1.3.1，构建号 22），于 2026 年 12 月 23–24 日修改。原项目代码及本分支的改动遵循 [GPL-3.0-only](LICENSE)。[查看相对基线的完整改动](https://github.com/1340908470/BiCoBiCo/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。
+**[源码来源](#源码来源) · [定制改动](#本分支改了什么) · [构建与运行](#构建与运行) · [参考与致谢](#参考项目与致谢) · [GPL-3.0-only](LICENSE)**
+
+## 源码来源
+
+| 内容 | 来源与范围 |
+| --- | --- |
+| 原始版本 | [toorux/BiCoBiCo 1.3.1，构建号 22](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f)，对应 2026 年 12 月 21 日的提交 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)。保留原始 Git 提交历史和[许可全文](LICENSE)。 |
+| 继承的实现 | 基于原项目的 [Kotlin 客户端源码](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/app/src/main/java/ink/tooru/bicobico) 继续开发，沿用账号与数据接口、视频解码、弹幕与评论、空间窗口、实时 3D 和构建工具。 |
+| 视觉素材 | 顶部封面及下方截图来自[原项目设计目录](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/design/assets)。本版沿用原始应用名称及[启动图标](app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png)。 |
+| 本版修改 | 2026 年 12 月 23–24 日，在 `pico-adaptive` 分支调整眼追交互、画面适配、聚焦控制和空间界面，补充回归测试。[对比基线与当前实现](https://github.com/1340908470/BiCoBiCo/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。 |
+
+原项目代码及本版修改均遵循 [GNU GPL 第 3 版（GPL-3.0-only）](LICENSE)。模型及其他第三方资源的授权说明见[开源许可与第三方权利](#开源许可与第三方权利)。
 
 ## 本分支改了什么
 
@@ -153,7 +164,18 @@ cd BiCoBiCo
 
 ## 参考项目与致谢
 
-下表保留[上游项目](https://github.com/toorux/BiCoBiCo)记录的参考资料和致谢。客户端使用自己的 Kotlin 数据层直接请求哔哩哔哩服务。
+### 本版设计与实现参考
+
+| 资料 | 与本版的关系 |
+| --- | --- |
+| [Apple · Designing for visionOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-visionos) | 空间层次、界面留白和观看时减少遮挡的设计参考。窗口材质、描边和注视反馈由 PICO Spatial SDK 与 Compose 实现，见 [Glass.kt](app/src/main/java/ink/tooru/bicobico/content/Glass.kt)。 |
+| [PICO Spatial SDK Samples](https://github.com/Pico-Developer/PICO-Spatial-SDK-Samples) | 空间窗口、面板布局和原生交互示例。本版的窗口注册见 [Main.kt](app/src/main/java/ink/tooru/bicobico/Main.kt)，窗口状态见 [AppWindows.kt](app/src/main/java/ink/tooru/bicobico/content/AppWindows.kt)。 |
+| [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3/exoplayer) | 兼容播放及解码尺寸信息。窗口尺寸由 [PlayerSize.kt](app/src/main/java/ink/tooru/bicobico/player/PlayerSize.kt) 计算，画面几何和裁切坐标由 [PictureFit.kt](app/src/main/java/ink/tooru/bicobico/player/PictureFit.kt) 处理。 |
+| [PICO Spatial Profiler](https://developer.picoxr.com/document/spatial-toolkit/pico-spatial-profiler/) | 真机性能分析参考。调试时需分别查看应用和系统运行时指标，尤其关注快速滚动、窗口缩放和弹幕密集的播放场景。 |
+
+### 原项目的参考与致谢
+
+以下保留[原项目 README](https://github.com/toorux/BiCoBiCo/blob/8ed5639d287159a2257fb45dda3951dba361fe8f/README.md) 记录的参考资料和致谢。客户端使用自己的 Kotlin 数据层直接请求哔哩哔哩服务。
 
 | 项目 | 参考内容 |
 | --- | --- |
