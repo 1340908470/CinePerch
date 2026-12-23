@@ -292,7 +292,8 @@ internal fun bulletHitDistance(rect: androidx.compose.ui.geometry.Rect, point: a
 
 @Composable
 internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
-                              chapters: List<VideoMark>,bullets: @Composable (BulletLinks?) -> Unit,content: @Composable () -> Unit) {
+                              chapters: List<VideoMark>,focusControls: FocusControls?,
+                              bullets: @Composable (BulletLinks?) -> Unit,content: @Composable () -> Unit) {
     if (p.format.vr) {
         Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
             content()
@@ -349,7 +350,8 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
         .semantics {
             contentDescription = "视频画面"
             role = Role.Button
-            if (!locked) onClick("播放或暂停") { p.toggle(); true }
+            if (!locked && focusControls != null) onClick("显示播放控制") { focusControls.reveal(); true }
+            else if (!locked) onClick("播放或暂停") { p.toggle(); true }
         }
         .pointerInput(p,locked) {
             if (locked) return@pointerInput
@@ -364,14 +366,14 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                 }
             }
         }
-        .pointerInput(p,locked) {
+        .pointerInput(p,locked,focusControls) {
             if (locked) return@pointerInput
             var lastTap = -1000L
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
             awaitEachGesture {
                 val down = awaitCanvasDown()
                 // Capture before the label scrolls away. A drag or hold still takes precedence.
-                val link = links.hit(down.position, 6.dp.toPx())
+                val link = if (focusControls?.visible == false) null else links.hit(down.position, 6.dp.toPx())
                 down.consume()
                 val slop = maxOf(viewConfiguration.touchSlop,10.dp.toPx())
                 android.util.Log.d("BiCoBiCo","Video press input=${down.type}")
@@ -424,6 +426,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                                     lastTap = -1000L
                                     android.util.Log.i("BiCoBiCo","Gesture double tap")
                                 } else {
+                                    focusControls?.reveal()
                                     lastTap = step.uptimeMillis
                                     lastPoint = step.position
                                 }
@@ -488,7 +491,7 @@ internal fun panoramaPointer(changes: List<PointerInputChange>, active: PointerI
     else changes.firstOrNull { it.id == active && (it.pressed || it.previousPressed) }
 
 @Composable
-internal fun Modifier.panoramaInput(p: Playback, locked: Boolean): Modifier {
+internal fun Modifier.panoramaInput(p: Playback, locked: Boolean, focusControls: FocusControls?): Modifier {
     if (!p.format.vr || p.immersive || locked) return this
     val context = LocalContext.current
     var spatialDrag by remember(p) { mutableStateOf(false) }
@@ -505,9 +508,10 @@ internal fun Modifier.panoramaInput(p: Playback, locked: Boolean): Modifier {
         .semantics {
             contentDescription = "视频画面"
             role = Role.Button
-            onClick("播放或暂停") { p.toggle(); true }
+            if (focusControls != null) onClick("显示播放控制") { focusControls.reveal(); true }
+            else onClick("播放或暂停") { p.toggle(); true }
         }
-        .pointerInput(p) {
+        .pointerInput(p,focusControls) {
             val slop = viewConfiguration.touchSlop
             var lastTap = -1000L
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
@@ -554,6 +558,7 @@ internal fun Modifier.panoramaInput(p: Playback, locked: Boolean): Modifier {
                                 p.toggle()
                                 lastTap = -1000L
                             } else {
+                                focusControls?.reveal()
                                 lastTap = step.uptimeMillis
                                 lastPoint = first.position
                             }

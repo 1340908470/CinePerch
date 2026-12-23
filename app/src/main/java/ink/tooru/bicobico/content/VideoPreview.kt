@@ -45,7 +45,9 @@ internal class SingleOpener {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val preview = VideoPreview(this,clip,load)
-                withTimeoutOrNull(600) { preview.await() }
+                // Home already determines the canvas. Coalesce rapid selections without
+                // waiting on a slow detail request before opening the player.
+                withTimeoutOrNull(140) { preview.await() }
                 ensureActive()
                 pending = null
                 loading.value = null

@@ -36,6 +36,7 @@ import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
+import ink.tooru.bicobico.player.PlayerSize
 import ink.tooru.bicobico.player.SkipPolicy
 import ink.tooru.bicobico.player.SkipMode
 import ink.tooru.bicobico.player.TimelineOptions
@@ -170,6 +171,45 @@ private fun SliderSetting(name: String,value: Float,range: ClosedFloatingPointRa
         Slider(value = value,valueRange = range,onValueChange = change,
             modifier = Modifier.weight(1f).height(38.dp).semantics { contentDescription = name })
         Text(label,Modifier.width(labelWidth),fontSize = 14.sp,color = secondary,textAlign = TextAlign.End,maxLines = 1)
+    }
+}
+
+/** Keep the slider still under the pointer. Only resize the spatial host on release. */
+@Composable
+internal fun WindowScale(name: String, height: Int, baseline: Int, range: IntRange,
+                         resetText: String, reset: () -> Unit, scale: (Int) -> Unit) {
+    var draft by remember(height,range) { mutableStateOf<Int?>(null) }
+    val current = draft ?: height
+    val step = (baseline * .1f).roundToInt()
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name,color = primary,fontSize = 16.sp)
+            Slider(value = current.coerceIn(range).toFloat(),valueRange = range.first.toFloat()..range.last.toFloat(),
+                enabled = range.last > range.first,
+                onValueChange = { draft = it.roundToInt() },
+                onValueChangeFinished = {
+                    draft?.let { if (it != height) scale(it) }
+                    draft = null
+                },
+                modifier = Modifier.weight(1f).height(42.dp).semantics { contentDescription = "${name}大小" })
+            Text("${(100f*current/baseline).roundToInt()}%",Modifier.width(46.dp),
+                fontSize = 15.sp,color = secondary,textAlign = TextAlign.End)
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            @Composable fun button(label: String, enabled: Boolean = true, action: () -> Unit) {
+                val shape = RoundedCornerShape(13.dp)
+                Box(Modifier.weight(1f).height(44.dp).background(primary.copy(.075f),shape)
+                    .semantics { contentDescription = label + name }
+                    .then(if (enabled) Modifier.target(shape,action) else Modifier),
+                    contentAlignment = Alignment.Center) {
+                    Text(label,fontSize = 15.sp,color = if (enabled) primary else secondary)
+                }
+            }
+            button("缩小",height > range.first) { scale((height-step).coerceIn(range)) }
+            button(resetText,action = reset)
+            button("放大",height < range.last) { scale((height+step).coerceIn(range)) }
+        }
     }
 }
 
@@ -501,7 +541,8 @@ private fun CdnSettings(stream: Stream, selected: Int, select: (Int) -> Unit) {
 }
 
 @Composable
-internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
+internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,layout: PlayerSize,
+    preferredAspect: Float,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit,
     stream: Stream?, cdnPreference: Int, selectLine: (Int) -> Unit,
     feed: WatchFeed?,openCommunitySettings: () -> Unit) {
@@ -512,14 +553,19 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     when (category) {
         0 -> {
             Group("画面与声音") {
+                WindowScale("播放窗口",layout.height,panels.homeSize.height,
+                    PlayerSize.MIN..PlayerSize.maxHeight(framing.draggedAspect ?: preferredAspect),
+                    "还原",{ framing.reset(panels) }) { framing.scale(panels,it) }
+                Separator()
+                DropdownSetting<PictureRatio?>("窗口比例",framing.ratio.takeIf { framing.draggedAspect == null },
+                    PictureRatio.entries,{ it?.label ?: "手动" }) { if (it != null) framing.selectRatio(it) }
+                Separator()
                 if (feed == null) {
                     DropdownSetting("播放控制样式",opts.multiLineControls,listOf(false,true),
                         { if (it) "多行" else "单行" },opts::changeControlStyle)
                     Separator()
                 }
-                DropdownSetting("画面比例",framing.ratio,PictureRatio.entries,{ it.label }) { framing.ratio = it }
-                Separator()
-                ModeSetting("显示方式") {
+                ModeSetting("画面显示") {
                     OptionGrid(PictureFit.entries.map { it.label },framing.fit.ordinal,3) {
                         framing.fit = PictureFit.entries[it]
                     }
@@ -609,7 +655,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     SettingsReset {
         when (category) {
             0 -> {
-                framing.ratio = PictureRatio.AUTO; framing.fit = PictureFit.FIT; opts.brightness = 1f
+                framing.reset(panels)
+                opts.brightness = 1f
                 opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f)
                 if (!live) { p?.changeSpeed(1f); selectLine(CDN_AUTO) }
             }

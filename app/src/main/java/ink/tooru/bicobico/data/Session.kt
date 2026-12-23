@@ -107,12 +107,8 @@ internal class Account(context: Context) {
         autoBlurHome = enabled
         preferences.edit().putBoolean("autoBlurHome",enabled).apply()
     }
-    var clickableAuthors by mutableStateOf(preferences.getBoolean("clickableAuthors",true))
-        private set
-    fun updateClickableAuthors(enabled: Boolean) {
-        clickableAuthors = enabled
-        preferences.edit().putBoolean("clickableAuthors",enabled).apply()
-    }
+    // Shared by the library and the separate player window. Only update after server success.
+    var watchLaterIds by mutableStateOf(emptySet<Long>())
     var myPageHistory by mutableStateOf(preferences.getBoolean("myPageHistory",true))
         private set
     fun updateMyPageHistory(enabled: Boolean) {
@@ -297,6 +293,7 @@ internal class Account(context: Context) {
             withContext(Dispatchers.IO) { vault.save(value) }
             dynamicPages.clear()
             receipts.clear()
+            watchLaterIds = emptySet()
             cookie = value
             user = verified
             revision++
@@ -446,6 +443,7 @@ internal class Account(context: Context) {
             val saved = withContext(Dispatchers.IO) { vault.load() } ?: return
             val verified = profile(fetch("$API/x/web-interface/nav", saved).first)
             dynamicPages.clear()
+            watchLaterIds = emptySet()
             cookie = saved
             user = verified
             revision++
@@ -460,6 +458,7 @@ internal class Account(context: Context) {
     fun logout() {
         receipts.clear()
         dynamicPages.clear()
+        watchLaterIds = emptySet()
         vault.clear()
         cookie = null
         wbiImages = null

@@ -42,7 +42,9 @@ class AccountTest {
         val post = JSONObject("""{"id_str":"123456789","modules":{"module_author":{"name":"UP"},
             "module_dynamic":{"desc":{"text":"图文"},"major":{"archive":{"bvid":"BV123","title":"投稿"}}}}}""")
         assertEquals("BV123", dynamic(post)?.clip?.bvid)
+        assertEquals("BV123", dynamic(post)?.post?.feedVideo?.bvid)
         post.getJSONObject("modules").getJSONObject("module_dynamic").remove("major")
+        assertNull(dynamic(post)?.post?.feedVideo)
         assertEquals("图文", dynamic(post)?.title)
         assertEquals("https://t.bilibili.com/123456789", dynamic(post)?.link)
     }
@@ -73,6 +75,7 @@ class AccountTest {
         assertEquals("投稿配文", post.original?.text)
         assertEquals("乙", post.original?.author)
         assertEquals("BV123", post.original?.video?.bvid)
+        assertSame(post.original?.video,post.feedVideo)
         assertEquals("03:10", post.original?.duration)
     }
 
@@ -91,6 +94,7 @@ class AccountTest {
           "modules":{"module_author":{"mid":88,"name":"更新"},
           "module_dynamic":{"major":{"pgc":{"epid":52,"title":"第七集"}}}}}"""))
         assertEquals(52L, entry?.clip?.episode)
+        assertEquals(52L, entry?.post?.feedVideo?.episode)
         assertTrue(PostFilter.SERIES.accepts(requireNotNull(entry?.post)))
         assertEquals(88L, entry?.post?.mid)
     }

@@ -294,6 +294,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private var audioDecoder: String? = null
     private var entity: Entity? = null
     private var mesh: MeshResource? = null
+    private data class PanelGeometry(val width: Float, val height: Float, val source: Float, val fit: PictureFit)
+    private var geometry: PanelGeometry? = null
     private var foreground = true
     private var resumeOnStart = false
     private val inputPause = InputPause()
@@ -421,16 +423,16 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         } else bind(surface)
     }
 
-    fun attach(stream: Stream, start: Long, w: Float, h: Float): Entity {
+    fun attach(stream: Stream, start: Long, w: Float, h: Float, fit: PictureFit): Entity {
         metrics.begin(stream)
         Diagnostics.media(MediaDetail(metrics.start,"selected",stream.codecId,stream.codecString,
             stream.bitrate,stream.fps,host = Uri.parse(stream.url).host))
         val url = stream.url
         val obj = Entity()
         entity = obj
-        val panel = MeshResource.createVideoPanel(w, h, 0.012f)
+        // SpatialView initialization and the first resize effect can arrive in either order.
+        val panel = createPanel(w,h,fit)
         mesh = panel
-        if (stereo) stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,VideoRect()))
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
         Log.i("BiCoBiCo", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
         Diagnostics.record(when {
@@ -621,20 +623,27 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         if (w > 0 && h > 0) aspect = w.toFloat() / h
     }
 
-    fun resize(w: Float, h: Float, fit: PictureFit) {
-        val obj = entity ?: return
+    private fun createPanel(w: Float, h: Float, fit: PictureFit): MeshResource {
         screenAspect = w/h
+        val next = videoMesh(w,h,if (format.vr) screenAspect else displayAspect,fit)
+        geometry = PanelGeometry(w,h,displayAspect,fit)
         if (format.render) (renderer ?: pending?.renderer)?.view(angle,screenAspect,stageFormat.takeIf { immersive })
-        val next = try { videoMesh(w,h,if (format.vr) screenAspect else displayAspect,fit) } catch (e: Exception) {
-            Log.w("BiCoBiCo","Video mesh unavailable: ${e.javaClass.simpleName}")
-            return
-        }
         if (stereo) {
-            val rect = videoRect(aspect,w/h,fit)
+            val rect = videoRect(displayAspect,screenAspect,fit)
             stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
             (renderer ?: pending?.renderer)?.configure(stereoPrefs)
         }
-        Log.i("BiCoBiCo","Video fit=$fit source=$aspect screen=${w/h}")
+        Log.i("BiCoBiCo","Video fit=$fit source=$displayAspect screen=$screenAspect")
+        return next
+    }
+
+    fun resize(w: Float, h: Float, fit: PictureFit) {
+        val obj = entity ?: return
+        if (w <= 0f || h <= 0f || geometry == PanelGeometry(w,h,displayAspect,fit)) return
+        val next = try { createPanel(w,h,fit) } catch (e: Exception) {
+            Log.w("BiCoBiCo","Video mesh unavailable: ${e.javaClass.simpleName}")
+            return
+        }
         obj.components[VideoPlayerComponent::class.java]?.setMesh(next)
         obj.components[VideoComponent::class.java]?.setMesh(next)
         mesh?.close()
@@ -859,7 +868,7 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         val h = converter.dpToLength(maxHeight, LengthUnit.Meters) * scale
         SpatialView(modifier = Modifier.fillMaxSize().depth(8.dp), initial = { content, _ ->
             try {
-                content.addEntity(session.attach(stream, start, w, h))
+                content.addEntity(session.attach(stream, start, w, h, fit))
             } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}",cause = e) }
         })
         LaunchedEffect(w,h,session.aspect,fit) { session.resize(w,h,fit) }

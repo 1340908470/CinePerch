@@ -79,12 +79,15 @@ internal suspend fun fetchWithRetry(
 internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long,
                                    catalog: Map<String,String>, enabled: Boolean): Pair<BulletArchive,Long> {
     val archive = remember(clip.cid,catalog) { BulletArchive(catalog) }
-    val position = player?.takeIf { it.ready }?.position ?: start
     val duration = player?.duration?.takeIf { it > 0 } ?: (clip.duration * 1000L)
-    val count = bulletSegmentCount(if (duration > 0) duration else position + 1)
-    val segment = bulletSegment(position).coerceAtMost(count)
+    // The page needs the six-minute segment, not every tick of the playback clock.
+    val current by remember(player,start) {
+        derivedStateOf { bulletSegment(player?.takeIf { it.ready }?.position ?: start) }
+    }
+    val count = if (duration > 0) bulletSegmentCount(duration) else current
+    val segment = current.coerceAtMost(count)
     val needed = clip.cid > 0 && !clip.live && (enabled || archive.expanded)
-    val progress by rememberUpdatedState(position / 100)
+    val currentPlayer by rememberUpdatedState(player)
     LaunchedEffect(archive,needed,segment,archive.requested,archive.loaded,archive.retry) {
         archive.current = segment
         if (!needed) return@LaunchedEffect
@@ -106,8 +109,8 @@ internal fun rememberBulletArchive(clip: Clip, player: Playback?, start: Long,
                 android.util.Log.w("BiCoBiCo","Danmaku segment=$target/$count failed=$reason")
                 // Wait for fresh playback progress and avoid hammering a rejecting service.
                 delay(if (e is ServiceError) 30000L else 5000L)
-                val last = progress
-                snapshotFlow { progress }.first { it != last }
+                val last = currentPlayer?.position
+                snapshotFlow { currentPlayer?.position }.first { it != null && it != last }
             }
         }
     }

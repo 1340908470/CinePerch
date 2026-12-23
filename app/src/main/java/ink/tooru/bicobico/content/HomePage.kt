@@ -1,6 +1,8 @@
 package ink.tooru.bicobico.content
 
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +57,7 @@ import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.platform.Material
 import ink.tooru.bicobico.data.*
 import kotlinx.coroutines.CancellationException
 
@@ -114,8 +118,23 @@ internal fun Modifier.choiceTarget(active: Boolean, shape: androidx.compose.ui.g
 
 internal fun Modifier.target(click: () -> Unit) = target(RoundedCornerShape(12.dp),click)
 
-internal fun Modifier.target(shape: androidx.compose.ui.graphics.Shape, click: () -> Unit) =
+internal fun Modifier.target(shape: Shape, click: () -> Unit) =
     clip(shape).spatialHoverEffect().clickable(role = Role.Button, onClick = click)
+
+internal fun Clip.playbackLabel(): String {
+    val action = when {
+        live -> "进入直播间"
+        cinema -> "播放影视"
+        season > 0 || episode > 0 -> "播放番剧"
+        else -> "播放视频"
+    }
+    val name = title.ifBlank { author }
+    return if (name.isBlank()) action else "$action，$name"
+}
+
+// One eye-tracking target per playable card, including its padding and byline.
+internal fun Modifier.playbackTarget(clip: Clip, shape: Shape, click: () -> Unit) =
+    cardTarget(clip.playbackLabel(),shape,click)
 
 // Leave space inside the hover outline so a text glyph never touches a clipped corner.
 internal fun Modifier.textTarget(click: () -> Unit) =
@@ -192,41 +211,44 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     val search = navigation.search
     val searching = search != null
     // PICO anchors the whole navigation strip outside the content window.
-    val navColor = selectedSurface
-    // Use the host for placement and focus, and expose the actual selection on each
-    // item. The built-in selected fill is opaque and has no per-item color override.
-    fun Modifier.navSelection(active: Boolean) = semantics { selected = active }
-        .background(if (active) navColor else Color.Transparent,CircleShape)
     val tabs = remember { Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT } }
+    val mine = !searching && channel == Channel.MINE
+    val destination = when {
+        searching -> 0
+        mine -> tabs.size + 1
+        else -> tabs.indexOf(channel) + 1
+    }
+    val position = animateFloatAsState(destination.toFloat(),tween(190),label = "导航选择")
+    val tint = pink
     val density = LocalDensity.current
-    var tabWidth by remember(density) { mutableStateOf(64.dp) }
+    var tabWidth by remember(density) { mutableStateOf(76.dp) }
     val maskClip = navigation.playingClip?.takeIf { !account.autoHideHome && account.autoBlurHome && !navigation.homeMaskDismissed }
     val showNavigation = maskClip == null && !navigation.homeHidden
     if (showNavigation) TabBar {
         item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
             modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
-                .width(60.dp).navSelection(searching),
+                .width(76.dp).navigationLens(0,searching,position,tint),
             mainContent = {
                 Box(Modifier.size(46.dp),
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_search),"搜索",Modifier.size(25.dp),tint = primary)
                 }
             })
-        tabs.forEach { tab ->
+        tabs.forEachIndexed { index,tab ->
             val selected = !searching && channel == tab
-            item(selected = false, modifier = Modifier.navSelection(selected), onClick = {
+            item(selected = false, modifier = Modifier.navigationLens(index + 1,selected,position,tint), onClick = {
                 if (selected) control.reselect() else { navigation.search = null; channel = tab }
-            }, mainContent = { Text(tab.label,fontSize = 20.sp,color = primary) })
+            }, mainContent = { Text(tab.label,fontSize = 20.sp,color = primary,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) })
         }
     }
     // SDK 6.3.4 gives all tabs equal widths, with 4dp gaps and two 4dp padding layers.
     val barWidth = tabWidth * (tabs.size + 1) + 4.dp * tabs.size + 16.dp
-    val mine = !searching && channel == Channel.MINE
     if (showNavigation) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
         enableMaterialBackground = false, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxSize().clip(CircleShape).windowMaterial().choiceTarget(mine,CircleShape) {
+            Box(Modifier.fillMaxSize().glassWindow(CircleShape,Material.Regular).choiceTarget(mine,CircleShape) {
                 if (mine) control.reselect()
                 else { navigation.search = null; channel = Channel.MINE }
             },contentAlignment = Alignment.Center) {
@@ -253,7 +275,7 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
         Box(Modifier.fillMaxSize().then(backdrop)) {
             if (search != null) key(account.revision,search) {
                 SearchPage(account,prefs,open,search.term) { navigation.search = null }
-            } else HomeSection(section,feed,control,account,recent,open,navigation.playingClip?.title,showPlayer,
+            } else HomeSection(section,feed,control,account,recent,open,navigation,showPlayer,
                 browse = { cards ->
                     val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
                     val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
@@ -329,15 +351,16 @@ private fun NowPlaying(title: String,showPlayer: () -> Unit) {
 
 @Composable
 private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,account: Account,
-                        recent: List<Clip>,open: (Clip) -> Unit,playerTitle: String?,showPlayer: () -> Unit,
+                        recent: List<Clip>,open: (Clip) -> Unit,navigation: HomeNavigation,showPlayer: () -> Unit,
                         browse: (List<Clip>) -> Unit, selectRecommendation: (Channel) -> Unit) {
     if (channel == Channel.MINE || channel == Channel.FEED) {
         CompositionLocalProvider(LocalRefresh provides control) {
-            key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, open) }
+            key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, navigation, open) }
         }
         return
     }
     // Wait for the account before choosing its cache, without flashing a network notice.
+    val playerTitle = navigation.playingClip?.title
     if (channel == Channel.HOME && account.checking) return
     val timetable = channel == Channel.SERIES && feed.sort == SeriesSort.HOT
     LaunchedEffect(timetable,feed,feed.refresh) {
@@ -562,25 +585,22 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
 
 @Composable
 private fun PopularCard(c: Clip, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(122.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxHeight().aspectRatio(16f/9).target(open)
-            .background(primary.copy(.06f),RoundedCornerShape(14.dp))) {
-            ListImage(c.cover,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
-            if (c.duration > 0) Text(timeLabel(c.duration),Modifier.align(Alignment.BottomEnd).padding(7.dp)
-                .background(Color.Black.copy(.68f),RoundedCornerShape(7.dp)).padding(6.dp,2.dp),
-                color = Color.White,fontSize = 14.sp)
-        }
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Text(c.title,Modifier.fillMaxWidth().weight(1f).textTarget(open),maxLines = 2,overflow = TextOverflow.Ellipsis,
-                fontSize = 16.sp,lineHeight = 21.sp,fontWeight = FontWeight.Medium,color = primary)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.author,Modifier.fillMaxWidth().cardAuthor(c.mid),fontSize = 14.sp,color = secondary,
-                        maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    Text(videoCounts(c),Modifier.fillMaxWidth().textTarget(open).padding(bottom = 5.dp),
-                        fontSize = 13.sp,color = secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                }
-                MoreMenu(c)
+    GlassCard(c.playbackLabel(),open,Modifier.fillMaxWidth().height(122.dp)) {
+        Row(Modifier.fillMaxSize(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxHeight().aspectRatio(16f/9)
+                .background(primary.copy(.06f),RoundedCornerShape(14.dp))) {
+                ListImage(c.cover,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)))
+                if (c.duration > 0) Text(timeLabel(c.duration),Modifier.align(Alignment.BottomEnd).padding(7.dp)
+                    .background(Color.Black.copy(.68f),RoundedCornerShape(7.dp)).padding(6.dp,2.dp),
+                    color = Color.White,fontSize = 14.sp)
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = 9.dp,end = 12.dp,bottom = 9.dp)) {
+                Text(c.title,Modifier.fillMaxWidth().weight(1f),maxLines = 2,overflow = TextOverflow.Ellipsis,
+                    fontSize = 16.sp,lineHeight = 21.sp,fontWeight = FontWeight.Medium,color = primary)
+                Text(c.author,Modifier.fillMaxWidth(),fontSize = 14.sp,color = secondary,
+                    maxLines = 1,overflow = TextOverflow.Ellipsis)
+                Text(videoCounts(c),Modifier.fillMaxWidth().padding(top = 3.dp),
+                    fontSize = 13.sp,color = secondary,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -594,22 +614,18 @@ private fun videoCounts(c: Clip) = buildString {
 private val coverShadow = Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color.Black.copy(0.72f))
 
 @Composable
-internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(primary.copy(.045f),RoundedCornerShape(15.dp))) {
-        // Cover, title and counters open the same video. Keep the author and menu separate.
-        Column(Modifier.fillMaxWidth().target(RoundedCornerShape(13.dp),click)) {
+internal fun CoverCard(c: Clip, click: () -> Unit) {
+    GlassCard(c.playbackLabel(),click) {
+        Column(Modifier.fillMaxWidth()) {
             CoverArtwork(c)
-            val text = Modifier.fillMaxWidth().padding(start = 13.dp,end = 9.dp)
+            val text = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
             Text(c.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = primary,
                 maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis, modifier = text.padding(top = 6.dp).height(44.dp))
             if (!c.live && c.season == 0L && (c.views > 0 || c.danmaku != null)) {
                 Text(videoCounts(c), fontSize = 13.sp, color = secondary, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = text)
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp,end = 4.dp,bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).cardAuthor(c.mid),
-                verticalAlignment = Alignment.CenterVertically,
+            Row(text.padding(top = 5.dp,bottom = 10.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (c.live && c.face.isNotBlank()) ListImage(c.face,Modifier.size(25.dp).clip(CircleShape),128)
                 val byline = if (c.cinema && c.author.endsWith("上映")) c.author.removeSuffix("上映")
@@ -618,7 +634,6 @@ internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit)
                 if (c.live && c.tag.isNotBlank()) Text(c.tag,Modifier.widthIn(max = 88.dp),color = secondary,
                     fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
             }
-            MoreMenu(c,remove)
         }
     }
 }
@@ -626,7 +641,7 @@ internal fun CoverCard(c: Clip, remove: (() -> Unit)? = null, click: () -> Unit)
 @Composable
 private fun CoverArtwork(c: Clip) {
     val history = c.localHistory || c.historyMs != null
-    Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).clip(RoundedCornerShape(13.dp))
+    Box(Modifier.fillMaxWidth().aspectRatio(if (c.season > 0 && !history) .76f else 16f/9).clip(RoundedCornerShape(16.dp))
         .background(primary.copy(alpha = 0.07f))) {
         ListImage(c.cover,Modifier.fillMaxSize().drawWithContent {
             drawContent()
@@ -697,23 +712,25 @@ private fun SeriesCalendar(days: List<AirDay>, date: String, select: (String) ->
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(day.entries,key = { it.clip.key }) { entry ->
                     val clip = entry.clip
-                    val surface = Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(.045f))
-                    Column(if (entry.released) surface.target { open(clip) } else surface) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(.76f).clip(RoundedCornerShape(13.dp))) {
-                            ListImage(clip.cover,Modifier.fillMaxSize(),384)
-                            if ("中配" in clip.title || "中文配音" in clip.title || "国语" in clip.title)
-                                Text("中配",Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                    .background(Color.Black.copy(.72f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
-                                    color = Color.White,fontSize = 13.sp)
-                            Text(entry.time,Modifier.align(Alignment.BottomStart).padding(8.dp)
-                                .background(Color.Black.copy(.67f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
-                                color = Color.White,fontSize = 14.sp)
+                    GlassCard(clip.playbackLabel(),{ open(clip) },Modifier.width(140.dp),radius = 15.dp,
+                        enabled = entry.released) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(.76f).clip(RoundedCornerShape(13.dp))) {
+                                ListImage(clip.cover,Modifier.fillMaxSize(),384)
+                                if ("中配" in clip.title || "中文配音" in clip.title || "国语" in clip.title)
+                                    Text("中配",Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                        .background(Color.Black.copy(.72f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
+                                        color = Color.White,fontSize = 13.sp)
+                                Text(entry.time,Modifier.align(Alignment.BottomStart).padding(8.dp)
+                                    .background(Color.Black.copy(.67f),RoundedCornerShape(6.dp)).padding(6.dp,2.dp),
+                                    color = Color.White,fontSize = 14.sp)
+                            }
+                            Text(clip.title,Modifier.padding(6.dp,4.dp),maxLines = 1,overflow = TextOverflow.Ellipsis,
+                                color = primary,fontSize = 15.sp)
+                            Text(if (entry.released) clip.author else "待更新 · ${clip.author}",
+                                Modifier.padding(start = 6.dp,bottom = 7.dp),maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,color = secondary,fontSize = 14.sp)
                         }
-                        Text(clip.title,Modifier.padding(6.dp,4.dp),maxLines = 1,overflow = TextOverflow.Ellipsis,
-                            color = primary,fontSize = 15.sp)
-                        Text(if (entry.released) clip.author else "待更新 · ${clip.author}",
-                            Modifier.padding(start = 6.dp,bottom = 7.dp),maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,color = secondary,fontSize = 14.sp)
                     }
                 }
             }

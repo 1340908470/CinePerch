@@ -55,6 +55,7 @@ import com.pico.spatial.ui.foundation.geometry.Rotation3D
 import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.platform.Material
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
@@ -62,6 +63,43 @@ import ink.tooru.bicobico.player.PlayerSize
 import kotlin.math.roundToInt
 
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
+
+/** Only a tap on the picture reveals the bar. Hover from eye tracking never renews the timer. */
+internal class FocusControls {
+    var visible by mutableStateOf(false)
+        private set
+    var interaction by mutableIntStateOf(0)
+        private set
+    var pressed by mutableStateOf(false)
+
+    fun reveal() {
+        visible = true
+        interaction++
+    }
+
+    fun hideIfIdle(since: Int) {
+        if (!pressed && interaction == since) visible = false
+    }
+}
+
+// Observe the initial pass without consuming the actual slider, button or video gesture.
+internal fun Modifier.trackActivity(controls: FocusControls?): Modifier {
+    if (controls == null) return this
+    return pointerInput(controls) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            controls.pressed = true
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                controls.pressed = false
+                if (controls.visible) controls.reveal()
+            }
+        }
+    }
+}
 
 internal val LocalPlayerBar = staticCompositionLocalOf { false }
 internal class PlayerPopupAnchor(val content: State<@Composable () -> Unit>) {
@@ -144,16 +182,16 @@ internal fun LoadingTool(label: String = "正在加载视频") {
 
 @Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
-                         stacked: Boolean, belowPicture: Boolean, onBarSize: (IntSize) -> Unit,
+                         stacked: Boolean, focusControls: FocusControls?, keepOpen: Boolean, onBarSize: (IntSize) -> Unit,
                          bottomTiltDegrees: Int,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
                          subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit, speedTool: @Composable () -> Unit,
                          loading: Boolean = false) {
-    PlayerBarWindow(belowPicture, layout, bottomTiltDegrees) {
+    PlayerBarWindow(layout, bottomTiltDegrees, focusControls, keepOpen || settings) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
-            val surface = Modifier.onSizeChanged(onBarSize).clip(RoundedCornerShape(24.dp))
-                .windowMaterial().padding(4.dp)
+            val surface = Modifier.trackActivity(focusControls).onSizeChanged(onBarSize)
+                .glassWindow(RoundedCornerShape(24.dp),Material.Thin).padding(4.dp)
             val showSkips = stacked || layout.showSkips
             val transport: @Composable () -> Unit = {
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
@@ -263,47 +301,56 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
 }
 
 @Composable
-private fun PlayerBarWindow(belowPicture: Boolean, layout: PlayerSize, bottomTiltDegrees: Int,
+private fun PlayerBarWindow(layout: PlayerSize, bottomTiltDegrees: Int, controls: FocusControls?, keepOpen: Boolean,
                             content: @Composable () -> Unit) {
-    if (belowPicture) {
-        // Anchor below the picture without resizing the video.
-        val clearance = layout.windowHeight - layout.height
-        val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
-        Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
-            // Keep the bar in front of the video window where the tilted top
-            // row overlaps its lower edge. +Z points toward the viewer.
-            offset = DpOffset3D(0.dp,(PlayerSize.BAR_GAP - clearance).dp,24.dp),
-            // Keep the upper control row anchored beside the picture, then tilt
-            // the rest of the bar upward around that edge.
-            rotation3D = Rotation3D(bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
-            cornerRadius = 24.dp,
-            enableMaterialBackground = true) {
+    val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
+    val opacity = remember(controls) { Animatable(if (controls == null) 1f else 0f) }
+    if (controls != null) {
+        val since = controls.interaction
+        val busy = keepOpen || controls.pressed || popups.isNotEmpty()
+        LaunchedEffect(controls,since,busy) {
+            opacity.animateTo(1f,tween(120))
+            if (!busy) {
+                delay(3000)
+                opacity.animateTo(0f,tween(140))
+                controls.hideIfIdle(since)
+            }
+        }
+    }
+    Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
+        // Keep the bar in front of the video window where the tilted top
+        // row overlaps its lower edge. +Z points toward the viewer.
+        offset = DpOffset3D(0.dp,layout.barOffset.dp,24.dp),
+        // Keep the upper control row anchored beside the picture, then tilt
+        // the rest of the bar upward around that edge.
+        rotation3D = Rotation3D(bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
+        cornerRadius = 24.dp,
+        enableMaterialBackground = false) {
+        val fade = if (controls == null) Modifier else Modifier.graphicsLayer { alpha = opacity.value }
+        Box(fade) {
             CompositionLocalProvider(LocalPlayerPopups provides popups) { content() }
         }
-        // Move the anchor and its material together. Offsetting just the popup
-        // content in Z separates its corners from the system's rounded surface.
-        val parallax = (layout.height * .033f).dp
-        val tilt = Math.toRadians(bottomTiltDegrees.toDouble())
-        popups.forEach { popup ->
-            val x = popup.center ?: return@forEach
-            key(popup) {
-                // Project the trigger's top edge onto the flat popup plane.
-                // Controls in row two have their own anchor below row one.
-                val buttonTop = popup.top * kotlin.math.cos(tilt).toFloat()
-                Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.BottomCenter,
-                    offset = DpOffset3D(x,(PlayerSize.BAR_GAP - clearance).dp + buttonTop - parallax,48.dp),
-                    enableMaterialBackground = false) {
-                    Box(Modifier.width(popup.width).height(1.dp)) {
-                        val position = barPopupPosition(x, layout.windowWidth)
-                        CompositionLocalProvider(LocalPlayerBar provides true,
-                            LocalPlayerMenuPosition provides position) { popup.content.value() }
-                    }
+    }
+    // Move the anchor and its material together. Offsetting just the popup
+    // content in Z separates its corners from the system's rounded surface.
+    val parallax = (layout.height * .033f).dp
+    val tilt = Math.toRadians(bottomTiltDegrees.toDouble())
+    popups.forEach { popup ->
+        val x = popup.center ?: return@forEach
+        key(popup) {
+            // Project the trigger's top edge onto the flat popup plane.
+            // Controls in row two have their own anchor below row one.
+            val buttonTop = popup.top * kotlin.math.cos(tilt).toFloat()
+            Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.BottomCenter,
+                offset = DpOffset3D(x,layout.barOffset.dp + buttonTop - parallax,48.dp),
+                enableMaterialBackground = false) {
+                Box(Modifier.width(popup.width).height(1.dp)) {
+                    val position = barPopupPosition(x, layout.windowWidth)
+                    CompositionLocalProvider(LocalPlayerBar provides true,
+                        LocalPlayerMenuPosition provides position) { popup.content.value() }
                 }
             }
         }
-    } else {
-        Toolbar(contentConfiguration = ToolbarDefaults.contentConfiguration(enableMaterial = false,
-            contentPadding = PaddingValues(0.dp), itemGap = 0.dp)) { content() }
     }
 }
 

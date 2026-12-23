@@ -60,6 +60,7 @@ internal suspend fun Account.later(aid: Long, remove: Boolean) {
     require(aid > 0)
     if (remove) submit("/x/v2/history/toview/v2/dels", mapOf("resources" to aid.toString()))
     else submit("/x/v2/history/toview/add", mapOf("aid" to aid.toString()))
+    watchLaterIds = if (remove) watchLaterIds - aid else watchLaterIds + aid
 }
 
 internal enum class Inbox(val label: String, val path: String) {

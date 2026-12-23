@@ -31,11 +31,11 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         defaultSize = WindowContainerSize(width = 960.dp, height = 740.dp)) {
         with(windows) { Creator() }
     }
-    val playerSize = PlayerSize.fit(PlayerSize.DEFAULT,16f / 9f)
+    val playerSize = PlayerSize.HOME
     WindowContainer(id = PLAYER_WINDOW, form = Form.Planar,
         targetActivity = PlayerActivity::class.java,
         resizeType = ContainerResizeType.ContentSize,
-        defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
+        defaultResizeRestriction = ContainerResizeRestriction.NonUniformResizable,
         defaultSize = WindowContainerSize(width = playerSize.windowWidth.dp, height = playerSize.windowHeight.dp),
         enableMaterialBackground = false) {
         with(windows) { Player() }

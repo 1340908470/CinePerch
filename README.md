@@ -2,13 +2,36 @@
   <img src="design/assets/landscape-brand.jpg" width="100%" alt="BiCoBiCo 粉色封面，白色小电视图标和品牌字样">
 </p>
 
-# BiCoBiCo
+# BiCoBiCo · PICO 眼追与自适应播放版
 
-面向 **PICO Space Pro** 的非官方哔哩哔哩客户端，使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。项目独立维护，与哔哩哔哩及 PICO 官方无隶属关系。
+面向 **PICO Space Pro** 的非官方哔哩哔哩客户端，使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK 开发。注视视频卡片的任意位置并捏合，即可进入播放页。视频窗口跟随片源比例，简介、评论和控制栏排在画面外侧。
 
-从首页打开视频，播放器会出现在独立窗口中。你可以一边看视频，一边在左侧查简介、选集，在右侧看弹幕、回复评论。点击 UP 主头像会打开新的个人空间窗口，视频继续播放。想专心看时，开启**聚焦模式**即可收起两侧面板并放大画面。
+**项目来源**　[1340908470/BiCoBiCo](https://github.com/1340908470/BiCoBiCo) 派生自 [toorux/BiCoBiCo](https://github.com/toorux/BiCoBiCo)。感谢原作者及上游贡献者提供客户端、空间播放器、实时 3D 和构建工具。此版本由 [@1340908470](https://github.com/1340908470) 独立维护，与哔哩哔哩及 PICO 官方无隶属关系。
 
-## 应用截图
+**版本与许可**　定制分支 [`pico-adaptive`](https://github.com/1340908470/BiCoBiCo/tree/pico-adaptive) 基于上游 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)（1.3.1，构建号 22），于 2026 年 12 月 23–24 日修改。原项目代码及本分支的改动遵循 [GPL-3.0-only](LICENSE)。[查看相对基线的完整改动](https://github.com/1340908470/BiCoBiCo/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。
+
+## 本分支改了什么
+
+| 场景 | 操作与效果 |
+| --- | --- |
+| 动态 | 默认打开「投稿」。切到「全部」仍能看图文和转发，纯图文可进入动态详情。 |
+| 眼追选片 | 推荐、热门、动态、直播、番剧、影视、搜索和个人库里的可播放卡片各只有一个播放入口。点封面、标题、作者名或卡片留白都会打开对应内容。 |
+| 查看作者与更多操作 | 在播放页左侧「简介」中打开 UP 主主页。标题旁的更多菜单按内容来源提供稍后再看、推荐反馈等操作。 |
+| 自适应播放 | 默认用主窗口当前高度和视频的显示比例计算画面尺寸。左右面板与画面区域等高，底部控制栏独立悬浮。 |
+| 聚焦模式 | 收起侧栏并放大画面。单击视频唤出控制栏，空闲约 3 秒后自动收起。PICO 系统窗口栏使用系统自动隐藏模式，显示时机由系统控制。 |
+| 玻璃材质与动效 | 主窗口、控制栏和文字面板分别使用 PICO 的 Regular、Thin 和 Thick 材质。卡片共享背景、缓存渐变和描边，注视时显示高光。导航选中状态平滑移动。 |
+| 播放负载 | 调整尺寸时复用解码器并更新视频网格。弹幕按分段变化触发加载，减少播放进度更新引起的页面重组。 |
+
+### 调整窗口与画面
+
+- **主窗口**　在「我的 → 设置 → 主窗口」拖动滑杆，或选择「缩小」「还原」「放大」。100% 对应默认高度 816 dp。
+- **播放窗口**　在底栏齿轮「播放与弹幕设置 → 画面与声音 → 播放窗口」调整大小。100% 以打开播放器时的主窗口高度为准。松开滑杆后应用新尺寸，也可以用系统窗口边缘分别调整宽高。
+- **窗口比例**　「跟随视频」会按横屏、竖屏或宽银幕片源自动调整。手动改变窗口形状后，「完整显示」保留全部画面，必要时留边。「拉伸」会改变画面比例，「裁切」会截去部分边缘。
+- **一键恢复**　点播放窗口的「还原」，即可同时恢复起始高度、「跟随视频」和「完整显示」。普通和聚焦模式分别记录高度，同一窗口切换视频时保留当前模式和高度。
+
+## 上游应用截图
+
+以下图片来自原项目，供了解页面结构。定制分支的卡片、玻璃材质和播放布局已有调整。
 
 <p align="center">
   <a href="design/assets/screenshots/popular.jpg"><img src="design/assets/screenshots/popular.jpg" width="49%" alt="首页全站热门视频列表，显示播放量和弹幕数"></a>
@@ -43,7 +66,8 @@
 | 长按画面 | 临时加速，松开恢复原倍速。长按速度可在「其他设置」中调整。 |
 | 在画面左半边或右半边上下滑动、滚动 | 左侧调亮度，右侧调音量 |
 | 点击底部音量图标 | 展开或收起竖向音量滑杆 |
-| 使用系统窗口缩放 | 等比调整播放器大小 |
+| 聚焦时单击画面 | 显示底部控制栏 |
+| 拖动系统窗口边缘 | 在系统允许的尺寸范围内调整宽高，默认按片源比例完整显示 |
 
 直播不支持拖动进度或长按快进。开启「播放与弹幕设置 → 其他设置 → 锁定播放控制」可防止误调进度和音量。
 
@@ -61,6 +85,13 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
 本项目使用 Android SDK 35、PICO Spatial SDK BOM 6.3.4 和 Gradle Wrapper 8.13。Windows 构建已在 JDK 21 环境验证。版本配置见 [Gradle 版本目录](gradle/libs.versions.toml) 和 [应用构建脚本](app/build.gradle.kts)。
 
+获取本分支的源码和上游历史，建议使用仅含英文和数字的本地目录。
+
+```sh
+git clone --branch pico-adaptive https://github.com/1340908470/BiCoBiCo.git
+cd BiCoBiCo
+```
+
 1. 安装 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0。将 `JAVA_HOME` 指向 JDK 安装目录。Android SDK 路径可通过 `ANDROID_HOME` 或本机 `local.properties` 中的 `sdk.dir` 指定。
 2. 在项目根目录运行构建和单元测试。首次构建需要联网下载依赖。
 
@@ -72,7 +103,16 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
    Debug 和 Release 都压缩 DEX。运行 `./gradlew assembleRelease` 可生成启用 R8 和资源裁剪的未签名 APK，安装前需签名。
 
-3. 安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，启动 PICO 模拟器。确认目标序列号后，在 PowerShell 中执行以下命令。多台设备同时连接时，请核对目标，避免覆盖其他设备上的应用。
+3. 安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，连接已开启调试的 PICO 真机，在 PowerShell 中确认序列号并安装调试包。此分支沿用上游包名 `ink.tooru.bicobico`。覆盖安装需要相同的签名，卸载会清除本地数据。
+
+   ```powershell
+   pico-cli device list
+   $serial = Read-Host "请输入目标 PICO 真机的 ADB 序列号"
+   pico-cli app install app/build/outputs/apk/debug/app-debug.apk --device $serial --replace
+   pico-cli app launch ink.tooru.bicobico --device $serial
+   ```
+
+4. 如需在 PICO 模拟器上运行，启动模拟器后另行构建模拟器版本。
 
    ```powershell
    .\gradlew.bat assembleDebug -PpicoEmulator=true
@@ -82,6 +122,10 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
    ```
 
 仓库中的 [dev.ps1](dev.ps1) 适用于原开发机的 `.local` 目录布局和指定模拟器。其他环境建议直接使用上面的 Gradle Wrapper 和 PICO CLI 命令。
+
+### 本分支验证记录
+
+2026 年 12 月 23 日，ARM64 Release 构建成功，342 项单元测试通过。在 PICO B3110 上播放 3840 × 2160 的视频时，应用报告初始画面为 1451 × 816 dp，放大一档后为 1596 × 898 dp。切换至 4∶3 窗口时仍使用完整显示，还原后返回初始尺寸。4 秒采样只获得系统运行时的帧率，应用自身帧率和长时间播放表现仍需验证。
 
 ## 运行诊断
 
@@ -109,7 +153,7 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
 ## 参考项目与致谢
 
-下表列出开发过程中查阅或对照过的项目，以及它们对 BiCoBiCo 的具体帮助。客户端使用自己的 Kotlin 数据层直接请求哔哩哔哩服务。
+下表保留[上游项目](https://github.com/toorux/BiCoBiCo)记录的参考资料和致谢。客户端使用自己的 Kotlin 数据层直接请求哔哩哔哩服务。
 
 | 项目 | 参考内容 |
 | --- | --- |
@@ -138,7 +182,9 @@ BiCoBiCo 在设备上使用 [ZipDepth Base](app/ZipDepth.md) 估计视频帧的�
 
 ## 开源许可与第三方权利
 
-BiCoBiCo 的原创代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）。第三方依赖、模型及其他第三方资源保留各自的许可条款。
+BiCoBiCo 的原创代码及此分支的修改均采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`，仅第 3 版）。再分发时请保留版权与许可声明。发布修改版时，请注明修改及相关日期。分发 APK 时，请按许可证第 6 条提供与该构建对应的完整源代码。完整条款及无担保声明见 [LICENSE](LICENSE)。
+
+第三方依赖、模型及其他资源分别遵循各自的许可条款。随附的 ZipDepth 模型保留其 [MIT 许可与版权声明](app/src/main/assets/zipdepth-LICENSE.txt)，来源与转换过程见 [ZipDepth 说明](app/ZipDepth.md)。
 
 哔哩哔哩（bilibili）的商标、标识及 API 服务相关权利归哔哩哔哩或相应权利人所有。通过客户端访问的视频、音频、封面、弹幕和评论等内容，其权利归各自权利人所有。
 

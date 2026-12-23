@@ -42,9 +42,13 @@ internal fun tagKeyword(tag: String) = tag.trim { it.isWhitespace() || it == '#'
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VideoDetails(clip: Clip, data: VideoInfo?, actions: VideoActions, player: Playback?,
-                          loadTags: Boolean = true, search: (String) -> Unit) {
+                          source: Clip, loadTags: Boolean = true, search: (String) -> Unit) {
     val title = data?.title.orEmpty().ifBlank { clip.title }
-    Text(title, fontSize = 21.sp, color = primary, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title,Modifier.weight(1f),fontSize = 21.sp,color = primary,fontWeight = FontWeight.Bold)
+        // The detail response has no recommendation token or local resume position.
+        MoreMenu(if (source.recommendationTrack != null || source.localHistory) source else clip)
+    }
     if (title != clip.title) Text(clip.title, fontSize = 18.sp, color = primary)
     if (clip.author.isNotBlank() && clip.episode == 0L) Row(Modifier.author(clip.mid)
         .semantics { if (clip.mid > 0) contentDescription = "打开 UP 主主页" },

@@ -40,7 +40,7 @@ private data class Creator(val mid: Long, val name: String, val avatar: String)
 @Composable
 internal fun DynamicPage(account: Account, user: Profile, open: (Clip) -> Unit) {
     val visit = LocalCreator.current
-    var filter by remember { mutableStateOf(PostFilter.ALL) }
+    var filter by remember(user.id) { mutableStateOf(PostFilter.VIDEO) }
     val selected = 0L
     val control = rememberRefreshControl()
     var refresh by remember { mutableIntStateOf(0) }
@@ -127,7 +127,7 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
             entry.post?.takeIf { filter.accepts(it) && "post:${it.id}" !in hidden && "mid:${it.mid}" !in hidden }
         }
     }
-    val history = remember { mutableStateListOf<Post>() }
+    val history = remember(filter) { mutableStateListOf<Post>() }
     var selected by remember(filter) { mutableStateOf<Post?>(null) }
     val grid = key(filter) { rememberLazyStaggeredGridState() }
     val end = rememberPageEnd(grid, posts.size, refreshId)
@@ -150,28 +150,9 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
         verticalItemSpacing = 12.dp, contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         items(posts, key = { it.id }, contentType = { it.type }) { post ->
-            val label = when {
-                post.pictures.isNotEmpty() -> "打开图文动态"
-                post.video != null -> "打开视频动态"
-                else -> "打开动态详情"
-            }
-            // Keep the author's row out of the card hit target. A disabled space-owner
-            // avatar must not pass a pinch through to the post underneath it.
-            Column(Modifier.fillMaxWidth().background(primary.copy(alpha = .045f),RoundedCornerShape(22.dp))) {
-                PostHeader(post,Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp))
-                Column(Modifier.fillMaxWidth().semantics { contentDescription = label }
-                    .target(RoundedCornerShape(18.dp)) { selected = post }
-                    .padding(14.dp,10.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PostBody(post, open)
-                    post.original?.let { original ->
-                        Column(Modifier.fillMaxWidth().background(primary.copy(alpha = .06f), RoundedCornerShape(14.dp))
-                            .target(RoundedCornerShape(14.dp)) { selected = original }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("@${original.author}", Modifier.author(original.mid), color = pink, fontSize = 17.sp)
-                            PostBody(original, open)
-                        }
-                    }
-                    PostFooter(post)
-                }
+            DynamicCard(post) {
+                val video = post.feedVideo
+                if (video != null) open(video) else selected = post
             }
         }
         item(key = end.key, span = StaggeredGridItemSpan.FullLine) {
@@ -181,6 +162,24 @@ private fun PostFeedContent(account: Account, entries: List<Entry>, loading: Boo
                 next != null -> end.LoadMore(next, "加载更多${filter.label}动态", loadMore)
                 posts.isEmpty() -> Notice(if (space) "还没有动态" else "暂无此类动态")
                 else -> Notice("已看完全部动态")
+            }
+        }
+    }
+}
+
+// One hover region and one action, including the author, caption and quoted post.
+@Composable
+private fun DynamicCard(post: Post, click: () -> Unit) {
+    GlassCard(post.feedVideo?.playbackLabel() ?: "打开动态详情",click,radius = 22.dp) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PostHeader(post,interactive = false)
+            PostBody(post)
+            post.original?.let { original ->
+                Column(Modifier.fillMaxWidth().background(primary.copy(alpha = .06f),RoundedCornerShape(14.dp))
+                    .padding(12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("@${original.author}",color = pink,fontSize = 17.sp)
+                    PostBody(original)
+                }
             }
         }
     }
@@ -264,43 +263,52 @@ private fun PostDetail(account: Account, post: Post, open: (Clip) -> Unit, origi
 }
 
 @Composable
-private fun PostHeader(post: Post, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+private fun PostHeader(post: Post, interactive: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(post.avatar, post.author, Modifier.avatarTarget(post.mid))
-        Column(Modifier.weight(1f).author(post.mid), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Avatar(post.avatar, post.author, if (interactive) Modifier.avatarTarget(post.mid) else Modifier)
+        Column(Modifier.weight(1f).then(if (interactive) Modifier.author(post.mid) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(post.author, color = pink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = listOf(post.time.ifBlank { publishedAt(post.timestamp) }, post.action)
-                .filter { it.isNotBlank() }.joinToString("  ·  ")
+            val meta = remember(post.time,post.timestamp,post.action) {
+                listOf(post.time.ifBlank { publishedAt(post.timestamp) },post.action)
+                    .filter { it.isNotBlank() }.joinToString("  ·  ")
+            }
             if (meta.isNotEmpty()) Text(meta, color = secondary, fontSize = 15.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        MoreMenu(post.video,post = post)
+        if (interactive) MoreMenu(post.video,post = post)
     }
 }
 
 @Composable
-private fun PostBody(post: Post, open: (Clip) -> Unit, pager: PagerState? = null) {
+private fun PostBody(post: Post, open: ((Clip) -> Unit)? = null, pager: PagerState? = null) {
     val detail = pager != null
     if (post.article.isNotBlank()) Text(post.article, fontWeight = FontWeight.Bold, color = primary,
         fontSize = 20.sp, maxLines = if (detail) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
     if (post.text.isNotBlank() && post.text != post.article) {
-        EmoteText(post.text,post.emotes,if (detail) 20 else 18,if (detail) 30 else 26,if (detail) Int.MAX_VALUE else 5)
+        val lines = when {
+            detail -> Int.MAX_VALUE
+            post.feedVideo != null -> 2
+            else -> 5
+        }
+        EmoteText(post.text,post.emotes,if (detail) 20 else 18,if (detail) 30 else 26,lines)
     }
     if (post.pictures.isNotEmpty()) {
         if (pager != null) PostPictures(post.pictures,pager)
-        else Pictures(post.pictures,detail = false)
+        else Pictures(post.pictures,detail = false,interactive = false)
     }
     post.video?.let { video ->
-        Column(Modifier.fillMaxWidth().target { open(video) }.padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val target = if (open == null) Modifier else Modifier.playbackTarget(video,RoundedCornerShape(12.dp)) { open(video) }
+        Column(Modifier.fillMaxWidth().then(target).padding(bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(16.dp))
                 .background(primary.copy(alpha = .06f))) {
-                ListImage(video.cover,Modifier.fillMaxSize(),if (detail) 1280 else 800)
+                ListImage(video.cover,Modifier.fillMaxSize(),if (detail) 1280 else 640)
                 Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).size(42.dp)
                     .background(Color.White.copy(alpha = .85f), RoundedCornerShape(13.dp)),
                     contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_player_play), "播放视频", Modifier.size(24.dp), tint = Color.Black)
+                    Icon(painterResource(R.drawable.ic_player_play),null,Modifier.size(24.dp),tint = Color.Black)
                 }
                 if (post.duration.isNotBlank()) Text(post.duration, color = Color.White, fontSize = 15.sp,
                     modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
@@ -318,7 +326,7 @@ private fun PostBody(post: Post, open: (Clip) -> Unit, pager: PagerState? = null
 
 @Composable
 internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean = false, preview: Boolean = false,
-                      label: String = if (comment) "查看评论图片" else "查看图片") {
+                      label: String = if (comment) "查看评论图片" else "查看图片", interactive: Boolean = true) {
     val navigator = com.pico.spatial.ui.platform.containers.LocalSpatialNavigator.current
     val columns = when (images.size) { 1 -> 1; 2, 4 -> 2; else -> 3 }
     val shown = remember(images,detail,preview) {
@@ -335,12 +343,12 @@ internal fun Pictures(images: List<Picture>, detail: Boolean, comment: Boolean =
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 group.forEachIndexed { col, picture ->
                     val index = row * columns + col
-                    val tap = Modifier.target { navigator.openGallery(images,index) }
+                    val tap = if (interactive) Modifier.target { navigator.openGallery(images,index) } else Modifier
                     Box(Modifier.weight(1f).aspectRatio(if (columns == 1) picture.aspect.coerceIn(.82f, 2.4f) else 1f)
                         .then(tap).background(primary.copy(alpha = .05f)), contentAlignment = Alignment.Center) {
                         // Bound both decoded dimensions of tall strips and panoramas. The gallery
                         // still opens the original URL at full viewing resolution.
-                        val description = "$label ${index + 1} / ${images.size}"
+                        val description = if (interactive) "$label ${index + 1} / ${images.size}" else null
                         if (!detail && picture.aspect in .5f..3f) {
                             ListImage(picture.url,Modifier.fillMaxSize(),if (columns == 1) 800 else 384,description)
                         } else {

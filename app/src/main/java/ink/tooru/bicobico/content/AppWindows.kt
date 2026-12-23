@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -46,8 +46,9 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.*
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
-import com.pico.spatial.ui.platform.resize.ContainerResizeType
-import com.pico.spatial.ui.platform.resize.ContainerResizeRestriction
+import com.pico.spatial.ui.platform.containers.LocalWindowContainerParamsUpdater
+import com.pico.spatial.ui.platform.containers.WindowContainerParamsUpdater
+import com.pico.spatial.ui.platform.resize.CaptionBarType
 import com.pico.spatial.ui.platform.containers.WindowContainerScope
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.PictureRatio
@@ -93,11 +94,11 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
     val panelWidth = 360.dp
     Augment(
         anchor = anchor, alignment = alignment, offset = DpOffset3D(gap,0.dp,0.dp),
-        rotation3D = rotation, cornerRadius = 24.dp, enableMaterialBackground = true
+        rotation3D = rotation, cornerRadius = 24.dp, enableMaterialBackground = false
     ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
-        Box(Modifier.size(panelWidth,sideHeight.dp).clip(RoundedCornerShape(24.dp))
-            .windowMaterial().onGloballyPositioned {
+        Box(Modifier.size(panelWidth,sideHeight.dp).glassWindow(RoundedCornerShape(24.dp),Material.Thick)
+            .onGloballyPositioned {
             val left = it.positionInWindow().x.roundToInt()
             bounds = left until left + it.size.width
         }) {
@@ -154,13 +155,53 @@ internal fun PanelMenu(onDismissRequest: () -> Unit, content: @Composable Column
 internal class VideoFraming {
     var ratio by mutableStateOf(PictureRatio.AUTO)
     var fit by mutableStateOf(PictureFit.FIT)
+    var draggedAspect by mutableStateOf<Float?>(null)
+        private set
+    var resizeRequest by mutableIntStateOf(0)
+        private set
+
+    fun selectRatio(value: PictureRatio) {
+        ratio = value
+        draggedAspect = null
+        if (value == PictureRatio.AUTO) fit = PictureFit.FIT
+        resizeRequest++
+    }
+
+    fun target(panels: PlayerPanels, sourceAspect: Float) =
+        PlayerSize.fit(panels.currentHeight,draggedAspect ?: ratio.resolve(sourceAspect))
+
+    fun scale(panels: PlayerPanels, height: Int) {
+        panels.currentHeight = height
+        resizeRequest++
+    }
+
+    fun reset(panels: PlayerPanels) {
+        panels.currentHeight = panels.homeSize.height
+        selectRatio(PictureRatio.AUTO)
+    }
+
+    // System drags update the user's preferred height without scheduling a resize
+    // back to the OS. A clip change drops the custom shape but keeps the height.
+    fun recordDrag(panels: PlayerPanels, canvas: PlayerSize, sourceAspect: Float) {
+        panels.currentHeight = canvas.height
+        val natural = PlayerSize.fit(canvas.height,ratio.resolve(sourceAspect))
+        draggedAspect = canvas.aspect.takeUnless {
+            natural.matchesWindow(canvas.width.toFloat(),canvas.windowHeight.toFloat())
+        }
+    }
 }
 
 /** These choices belong to the open player window, not to an individual clip. */
-internal class PlayerPanels {
+internal class PlayerPanels(val homeSize: PlayerSize = PlayerSize.HOME) {
+    var pictureHeight by mutableIntStateOf(homeSize.height)
     var locked by mutableStateOf(false)
     var focusHeight by mutableStateOf<Int?>(null)
     val focused get() = focusHeight != null
+    var currentHeight: Int
+        get() = focusHeight ?: pictureHeight
+        set(value) {
+            if (focused) focusHeight = value else pictureHeight = value
+        }
     var focusSettings by mutableStateOf(false)
     fun toggleFocus(height: Int, aspect: Float) {
         focusSettings = false
@@ -197,6 +238,8 @@ internal class PlayerPanels {
 internal class SearchRequest(val term: String = "")
 
 internal class HomeNavigation {
+    // Snapshot on player open. A hidden/minimized Home must not resize a running player.
+    var homeSize by mutableStateOf(PlayerSize.HOME)
     var homeWindow: HomeWindow? = null
     var search by mutableStateOf<SearchRequest?>(null)
     var playingClip by mutableStateOf<Clip?>(null)
@@ -349,8 +392,15 @@ internal class AppWindows {
                     }
                 }
             }
-            Box(Modifier.windowConstraints(minWidth = 1100.dp, minHeight = 640.dp).fillMaxSize()
-                .clip(RoundedCornerShape(24.dp)).windowMaterial()) {
+            val density = LocalDensity.current
+            Box(Modifier.windowConstraints(minWidth = PlayerSize.HOME_MIN_WIDTH.dp, minHeight = PlayerSize.HOME_MIN_HEIGHT.dp).fillMaxSize()
+                .onSizeChanged { size ->
+                    if (size.width > 0 && size.height > 0 && !navigation.homeHidden) with(density) {
+                        navigation.homeSize = PlayerSize.fromHome(
+                            size.width.toDp().value.roundToInt(), size.height.toDp().value.roundToInt())
+                    }
+                }
+                .glassWindow(RoundedCornerShape(24.dp),Material.Regular)) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
                 CommunityScope(account, opener.loading, navigator::openCreator) {
@@ -412,15 +462,30 @@ internal class AppWindows {
             val storage = viewingPreferences(viewer)
             val prefs = remember(storage) { context.getSharedPreferences(storage,0) }
             val options = remember(prefs) { PlaybackOptions(prefs) }
+            // A new window starts at Home's current height. Changing clips in the same
+            // window keeps the user's focus mode, scale and panel selection.
             val panels = remember(prefs) {
-                PlayerPanels().apply {
-                    focusHeight = prefs.getInt("focusHeight",0).takeIf { it > 0 }
+                PlayerPanels(navigation.homeSize).apply {
                     descending = prefs.getBoolean("descending",false)
                     newest = prefs.getBoolean("newest",false)
                 }
             }
-            LaunchedEffect(panels.focusHeight,panels.descending,panels.newest) {
-                prefs.edit().remove("pictureRatio").putInt("focusHeight",panels.focusHeight ?: 0)
+            val updater = LocalWindowContainerParamsUpdater.current
+            var autoHideRequested by remember { mutableStateOf(false) }
+            LaunchedEffect(updater,panels.focused) {
+                // The host already starts in Default. A no-op has no change event to acknowledge.
+                val focused = panels.focused
+                if (autoHideRequested == focused) return@LaunchedEffect
+                autoHideRequested = focused
+                val mode = if (focused) CaptionBarType.AutomaticHide else CaptionBarType.Default
+                when (val result = updater.setCaptionBarType(mode)) {
+                    is WindowContainerParamsUpdater.UpdateResult.Failure ->
+                        Log.w("BiCoBiCo","Caption bar $mode failed: ${result.reason}")
+                    else -> Log.i("BiCoBiCo","Player caption bar $mode")
+                }
+            }
+            LaunchedEffect(panels.descending,panels.newest) {
+                prefs.edit().remove("pictureRatio")
                     .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()
             }
             val feed = browsing

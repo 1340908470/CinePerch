@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
@@ -23,9 +24,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.platform.resize.SpatialContainerUtils
 import androidx.compose.ui.res.painterResource
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
+import ink.tooru.bicobico.player.PlayerSize
 import kotlinx.coroutines.*
 
 @Composable
@@ -71,22 +74,29 @@ private fun QrLogin(account: Account, cancel: () -> Unit) {
 }
 
 @Composable
-private fun HomePlaybackSettings(account: Account) {
+private fun HomePlaybackSettings(account: Account, navigation: HomeNavigation) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val home = navigation.homeSize
+    fun resize(size: PlayerSize) = with(density) {
+        val sent = SpatialContainerUtils.resizeCurrentWindowContainer(context,
+            size.width.dp.roundToPx(),size.height.dp.roundToPx())
+        android.util.Log.i("BiCoBiCo","Home fit ${size.width}x${size.height} dp, sent=$sent")
+    }
+    WindowScale("主窗口",home.height,PlayerSize.HOME.height,home.homeHeightRange(),
+        "还原",{ resize(PlayerSize.HOME) }) { resize(PlayerSize.fit(it,home.aspect)) }
     Setting("打开播放器时隐藏主窗口",account.autoHideHome,
         hint = "关闭播放器后自动恢复主窗口",change = account::updateAutoHideHome)
     if (!account.autoHideHome) {
         Setting("播放时自动模糊主窗口",account.autoBlurHome,change = account::updateAutoBlurHome)
     }
-    Setting("视频卡片中的 UP 主名称可点击",account.clickableAuthors,
-        hint = if (account.clickableAuthors) "点击卡片中的 UP 主名称打开个人空间" else "关闭后名称不可聚焦也不可点击",
-        change = account::updateClickableAuthors)
     Setting("我的页面默认打开播放历史",account.myPageHistory,
         hint = if (account.myPageHistory) "进入「我的」时先显示播放历史" else "进入「我的」时先显示个人空间",
         change = account::updateMyPageHistory)
 }
 
 @Composable
-internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (Clip) -> Unit) {
+internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, navigation: HomeNavigation, open: (Clip) -> Unit) {
     val user = account.user
     var about by remember(user?.id, feed) { mutableStateOf(false) }
     var loggingIn by remember { mutableStateOf(false) }
@@ -212,7 +222,7 @@ internal fun MyPage(account: Account, recent: List<Clip>, feed: Boolean, open: (
                         },change = account::enableProgress)
                     if (syncIssue != null) Text(syncIssue,Modifier.padding(horizontal = 4.dp),color = pink,fontSize = 14.sp)
                     Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
-                    HomePlaybackSettings(account)
+                    HomePlaybackSettings(account,navigation)
                     Spacer(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(primary.copy(.07f)))
                     Setting("我的消息角标",account.showBadge,change = account::setBadge)
                 }
@@ -374,10 +384,12 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     val display = if (target.shelf == Shelf.HISTORY) remember(entries,recent) { mergeViewingHistory(entries,recent) }
         else entries
     val hidden = account.hidden
-    val visible = remember(display,hidden,videosOnly,target.shelf) {
+    val later = if (target.shelf == Shelf.LATER) account.watchLaterIds else null
+    val visible = remember(display,hidden,videosOnly,later) {
         display.filter { entry ->
             if (entry.clip == null) !videosOnly
-            else target.shelf == Shelf.LATER || (entry.clip.key !in hidden && "mid:${entry.clip.mid}" !in hidden)
+            else if (later != null) entry.clip.aid in later
+            else entry.clip.key !in hidden && "mid:${entry.clip.mid}" !in hidden
         }
     }
     val grid = refreshGrid()
@@ -385,14 +397,10 @@ internal fun LibraryContent(account: Account, target: Destination, videosOnly: B
     LazyVerticalGrid(GridCells.Adaptive(if (target.shelf == Shelf.SERIES) 156.dp else 232.dp), state = grid, verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         items(visible,contentType = { it.clip != null }) { item ->
-            if (item.clip != null)
-                CoverCard(item.clip, remove = if (target.shelf == Shelf.LATER) ({
-                    entries = entries.filterNot { it.clip?.aid == item.clip.aid }
-                }) else null) { open(item.clip) }
+            if (item.clip != null) CoverCard(item.clip) { open(item.clip) }
             else Column(Modifier.fillMaxWidth().semantics {
                 if (item.destination?.shelf == Shelf.SPACE) contentDescription = "打开用户主页 ${item.title}"
             }.target {
-                item.clip?.let(open)
                 item.destination?.let { if (it.shelf == Shelf.SPACE) visitUser(it.id) else visit(it) }
             }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 val person = target.shelf in listOf(Shelf.FANS,Shelf.FOLLOWING,Shelf.BLOCKED)

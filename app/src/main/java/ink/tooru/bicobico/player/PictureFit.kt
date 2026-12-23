@@ -5,7 +5,7 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 
-internal enum class PictureFit(val label: String) { FIT("平铺"), STRETCH("拉伸"), CROP("裁切") }
+internal enum class PictureFit(val label: String) { FIT("完整显示"), STRETCH("拉伸"), CROP("裁切") }
 
 internal data class VideoRect(val width: Float = 1f,val height: Float = 1f,
                               val u: Float = 1f,val v: Float = 1f)

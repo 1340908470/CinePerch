@@ -469,8 +469,9 @@ internal fun Messages(account: Account, open: (Clip) -> Unit, refresh: Int, sync
     if (m.pictures.isNotEmpty()) Pictures(m.pictures,detail = true,comment = true,label = "查看消息图片")
     for (card in m.cards) {
         val shape = RoundedCornerShape(14.dp)
-        val action = if (card.bvid.isEmpty()) Modifier else Modifier.target(shape) {
-            open(Clip(card.title,m.author,card.cover,card.bvid))
+        val action = if (card.bvid.isBlank()) Modifier else {
+            val video = Clip(card.title,m.author,card.cover,card.bvid)
+            Modifier.playbackTarget(video,shape) { open(video) }
         }
         Row(Modifier.fillMaxWidth().background(primary.copy(.055f),shape).then(action).padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.*
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.foundation.tooltip
+import com.pico.spatial.ui.platform.Material
 import androidx.compose.ui.res.painterResource
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.*
@@ -40,10 +41,6 @@ internal fun CommunityScope(account: Account, opening: androidx.compose.runtime.
 }
 
 @Composable
-internal fun Modifier.cardAuthor(mid: Long): Modifier =
-    if (LocalAccount.current.clickableAuthors) author(mid) else this
-
-@Composable
 internal fun Modifier.author(mid: Long): Modifier {
     val visit = LocalCreator.current
     return if (!canVisitCreator(mid,LocalSpaceOwner.current)) this else heightIn(min = 30.dp).textTarget { visit(mid) }
@@ -59,8 +56,7 @@ internal fun Modifier.avatarTarget(mid: Long): Modifier {
 internal fun BackButton(click: () -> Unit) = Tool(R.drawable.ic_arrow_left, "返回", click = click)
 
 @Composable
-internal fun MoreMenu(clip: Clip?, remove: (() -> Unit)? = null, post: Post? = null) {
-    val account = LocalAccount.current
+internal fun MoreMenu(clip: Clip?, post: Post? = null) {
     val key = if (post != null) "post:${post.id}" else requireNotNull(clip).key
     var open by remember(key) { mutableStateOf(false) }
     Box {
@@ -69,16 +65,13 @@ internal fun MoreMenu(clip: Clip?, remove: (() -> Unit)? = null, post: Post? = n
             Modifier.size(38.dp).tooltip(text = label).target(CircleShape) { open = !open }.padding(9.dp),
             tint = if (open) pink else primary)
         if (open) PanelMenu(onDismissRequest = { open = false }) {
-            MenuActions(clip,post?.mid ?: clip?.mid ?: 0,
-                close = { open = false },
-                remove = remove,post = post)
+            MenuActions(clip,post?.mid ?: clip?.mid ?: 0,close = { open = false },post = post)
         }
     }
 }
 
 @Composable
-private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
-                        remove: (() -> Unit)?, post: Post?) {
+private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit, post: Post?) {
     val account = LocalAccount.current
     val owner = LocalSpaceOwner.current
     val scope = rememberCoroutineScope()
@@ -116,7 +109,7 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
                         account.progress.uploadLocal(requireNotNull(clip))
                     }
                     else if (confirm == "拉黑") runAction("已拉黑", { close() }) { account.relation(mid,5) }
-                    else runAction("已移除", { close(); remove?.invoke() }) { account.later(requireNotNull(clip).aid,true) }
+                    else runAction("已移除",close) { account.later(requireNotNull(clip).aid,true) }
                 }
                 PopupFooter("取消") { confirm = "" }
             }
@@ -131,7 +124,7 @@ private fun MenuActions(clip: Clip?, mid: Long, close: () -> Unit,
                     PopupAction("同步这条到 B 站",R.drawable.ic_refresh) { confirm = "同步" }
                 }
                 if (clip != null && !clip.live && clip.aid > 0 && clip.episode == 0L) {
-                    if (remove != null) PopupAction("从稍后再看移除",R.drawable.ic_minus_circle) { confirm = "移除" }
+                    if (clip.aid in account.watchLaterIds) PopupAction("从稍后再看移除",R.drawable.ic_minus_circle) { confirm = "移除" }
                     else PopupAction("稍后再看",R.drawable.ic_history) { runAction("已加入稍后再看") { account.later(clip.aid,false) } }
                 }
                 if (post?.original != null && canVisitCreator(post.original.mid,owner)) PopupAction("查看原作者主页",R.drawable.ic_person_fill,onClick = withCreator(post.original.mid,close))
@@ -176,7 +169,7 @@ private fun CreatorContent(account: Account, mid: Long, back: (() -> Unit)?, ope
         try { card = account.creator(mid) } catch (e: Exception) { problem = e.readable() }
     }
     Column(Modifier.fillMaxSize().then(if (back == null) Modifier else Modifier
-        .clip(RoundedCornerShape(32.dp)).windowMaterial().padding(26.dp,18.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        .glassWindow(RoundedCornerShape(32.dp),Material.Regular).padding(26.dp,18.dp)), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val c = card
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(primary.copy(.055f))) {
             if (!c?.banner.isNullOrBlank()) AsyncImage(c?.banner,null,Modifier.matchParentSize(),contentScale = ContentScale.Crop)

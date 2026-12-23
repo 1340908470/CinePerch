@@ -42,6 +42,7 @@ internal data class Post(
     val emotes: Map<String,String> = emptyMap()
 ) {
     val submission get() = id.startsWith("upload:")
+    val feedVideo get() = video ?: original?.video
     val link get() = if (submission) video?.page.orEmpty() else "https://t.bilibili.com/$id"
 }
 
@@ -154,7 +155,11 @@ internal suspend fun Account.library(target: Destination, cursor: String?): Page
                 "&max=${after.optLong("max")}&view_at=${after.optLong("view_at")}&business=${after.str("business")}" else null
             Page(list.mapNotNull(::archive), token?.takeUnless { it == cursor })
         }
-        Shelf.LATER -> Page(get("/x/v2/history/toview").optJSONArray("list").objects().mapNotNull(::archive))
+        Shelf.LATER -> {
+            val entries = get("/x/v2/history/toview").optJSONArray("list").objects().mapNotNull(::archive)
+            watchLaterIds = entries.mapNotNull { it.clip?.aid }.toSet()
+            Page(entries)
+        }
         Shelf.FAVORITES -> if (target.id == 0L) {
             val folders = get("/x/v3/fav/folder/created/list-all?up_mid=${me.id}").optJSONArray("list").objects()
             Page(folders.map { folder ->

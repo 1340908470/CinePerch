@@ -1,9 +1,12 @@
 package ink.tooru.bicobico
 
 import ink.tooru.bicobico.player.PlayerSize
-import ink.tooru.bicobico.player.PlayerHeightProfile
+import ink.tooru.bicobico.content.FocusControls
+import ink.tooru.bicobico.player.PictureFit
+import ink.tooru.bicobico.player.videoRect
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.content.PlayerPanels
+import ink.tooru.bicobico.content.VideoFraming
 import ink.tooru.bicobico.content.HomeWindow
 import ink.tooru.bicobico.content.panelRotation
 import ink.tooru.bicobico.content.panelPopupLeft
@@ -34,14 +37,12 @@ class PlayerSizeTest {
         assertEquals(60f,PlayerSize.fit(360,0.5f).stackedMenuInset(440),0f)
     }
 
-    @Test fun openingWaitsForTheRequestedOrientationAndSavedHeight() {
+    @Test fun openingWaitsForTheRequestedCanvasAndExtraClearance() {
         val portrait = PlayerSize.fit(768,9f/16)
-        assertFalse(portrait.matchesWindow(924f,586f))
-        assertTrue(portrait.matchesWindow(432f,866f))
-        val wide = PlayerSize.fit(520,16f/9)
-        assertTrue(wide.matchesWindow(924f,586f))
-        assertFalse(wide.matchesWindow(432f,866f))
-        assertFalse(PlayerSize.fit(720,16f/9).matchesWindow(996f,631f))
+        assertFalse(portrait.matchesWindow(1536f,932f))
+        assertTrue(portrait.matchesWindow(432f,877f))
+        assertTrue(PlayerSize.HOME.matchesWindow(1536f,932f))
+        assertFalse(PlayerSize.HOME.matchesWindow(1536f,816f))
     }
 
     @Test fun playbackOnlyRestoresHomeOnceEvenAfterManualReturn() {
@@ -75,32 +76,132 @@ class PlayerSizeTest {
         assertFalse(home.restore())
     }
 
-    @Test fun sideWindowsStopAboveOverhangingControlsAndOtherwiseReachTheirBottom() {
-        val layout = PlayerSize(504,896)
-        assertEquals(504,layout.sideHeight(897,104,true))
-        assertEquals(616,layout.sideHeight(896,104,true))
-        assertEquals(616,layout.barBottom(104,true))
-        assertEquals(596,layout.barBottom(56,false))
-        assertEquals(596,layout.sideHeight(810,56,false))
-        assertEquals(504,layout.sideHeight(0,0,false))
-        assertEquals(504,PlayerSize.fit(504,9f/16).sideHeight(740,56,true))
+    @Test fun controlsAlwaysStartOutsideThePicture() {
+        for (height in listOf(360,520,816,1000,1512)) for (aspect in listOf(9f/16,16f/9,2f)) {
+            val size = PlayerSize.fit(height,aspect)
+            assertEquals(size.height + PlayerSize.BAR_GAP,size.windowHeight + size.barOffset)
+        }
     }
 
-    @Test fun playbackModesRememberIndependentHeights() {
-        val saved = mutableMapOf("windowPictureHeight" to 580)
-        fun height(aspect: Float, feed: Boolean = false) = PlayerHeightProfile.select(aspect,feed).let {
-            saved[it.key] ?: it.defaultHeight
+    @Test fun autoUsesHomeHeightAndFollowsEachSourceInsteadOfTheHomeAspect() {
+        for (home in listOf(PlayerSize.HOME,PlayerSize(1000,2000),PlayerSize(640,1100))) {
+            val panels = PlayerPanels(PlayerSize.fromHome(home.width,home.height))
+            val framing = VideoFraming()
+            for (source in listOf(9f/16,16f/9,2.39f,4f/3,1f)) {
+                val picture = framing.target(panels,source)
+                assertEquals(home.height,picture.height)
+                assertEquals(source,picture.aspect,.001f)
+                val rect = videoRect(source,picture.aspect,framing.fit)
+                assertEquals(source,picture.aspect * rect.width / rect.height,.001f)
+                assertEquals(1f,maxOf(rect.width,rect.height),.001f)
+                assertEquals(1f,rect.u,0f)
+                assertEquals(1f,rect.v,0f)
+            }
+            panels.toggleFocus(panels.pictureHeight,16f/9)
+            assertTrue(panels.focusHeight!! >= home.height)
+            panels.toggleFocus(panels.pictureHeight,16f/9)
+            assertEquals(home.height,panels.pictureHeight)
         }
-        assertEquals(520,PlayerHeightProfile.LANDSCAPE.defaultHeight)
-        assertEquals(768,height(9f/16))
-        assertEquals(432,PlayerSize.fit(height(9f/16),9f/16).width)
-        assertEquals(720,height(16f/9,true))
-        saved[PlayerHeightProfile.PORTRAIT.key] = 820
-        saved[PlayerHeightProfile.FEED.key] = 660
-        assertEquals(580,height(16f/9))
-        assertEquals(820,height(3f/4))
-        assertEquals(660,height(9f/16,true))
-        assertEquals(580,height(1f))
+        assertEquals(PlayerSize.HOME,PlayerSize.fromHome(0,0))
+        assertEquals(PlayerSize(1350,2700),PlayerSize.fromHome(4000,2000))
+    }
+
+    @Test fun nonUniformDragChangesOnlyTheFrameAndNeverRequestsACounterResize() {
+        val panels = PlayerPanels()
+        val framing = VideoFraming()
+        for (width in listOf(320,620,1350,2700)) for (height in listOf(360,816,1512)) {
+            val actual = PlayerSize.fromWindow(width,PlayerSize.hostHeight(height))
+            assertEquals(PlayerSize(height,width),actual)
+            for (source in listOf(9f/16,4f/3,16f/9,2.39f)) {
+                framing.recordDrag(panels,actual,source)
+                assertEquals(0,framing.resizeRequest)
+                assertEquals(height,panels.pictureHeight)
+                val rect = videoRect(source,actual.aspect,framing.fit)
+                assertEquals(source,actual.aspect*rect.width/rect.height,.001f)
+                assertEquals(1f,rect.u,0f)
+                assertEquals(1f,rect.v,0f)
+            }
+        }
+    }
+
+    @Test fun scalingPreservesManualShapeAndResetRestoresFullSource() {
+        val panels = PlayerPanels()
+        val framing = VideoFraming()
+        val source = 16f/9
+        framing.recordDrag(panels,PlayerSize(600,900),source)
+        framing.scale(panels,800)
+        assertEquals(PlayerSize(800,1200),framing.target(panels,source))
+        assertEquals(PlayerSize(800,450),VideoFraming().target(panels,9f/16))
+        framing.selectRatio(PictureRatio.CLASSIC)
+        assertEquals(PlayerSize(800,1067),framing.target(panels,source))
+        framing.fit = PictureFit.CROP
+        framing.selectRatio(PictureRatio.AUTO)
+        assertEquals(PictureFit.FIT,framing.fit)
+        assertEquals(PlayerSize(800,1422),framing.target(panels,source))
+        framing.fit = PictureFit.STRETCH
+        framing.reset(panels)
+        assertEquals(PlayerSize(816,1451),framing.target(panels,source))
+        assertEquals(PictureFit.FIT,framing.fit)
+        assertNull(framing.draggedAspect)
+    }
+
+    @Test fun focusAdjustmentsLeaveRegularWindowHeightAlone() {
+        val panels = PlayerPanels()
+        val framing = VideoFraming()
+        framing.scale(panels,700)
+        panels.toggleFocus(panels.currentHeight,16f/9)
+        assertEquals(1050,panels.currentHeight)
+        framing.scale(panels,1240)
+        assertEquals(1240,framing.target(panels,16f/9).height)
+        panels.toggleFocus(panels.currentHeight,16f/9)
+        assertEquals(700,framing.target(panels,16f/9).height)
+    }
+
+    @Test fun systemMinWidthIsNotAUserOverrideForNarrowPortrait() {
+        val panels = PlayerPanels()
+        val framing = VideoFraming()
+        framing.recordDrag(panels,PlayerSize(400,320),9f/16)
+        assertNull(framing.draggedAspect)
+        framing.scale(panels,816)
+        assertEquals(PlayerSize(816,459),framing.target(panels,9f/16))
+    }
+
+    @Test fun homeScaleRespectsBothMinimumDimensions() {
+        for (home in listOf(PlayerSize.HOME,PlayerSize(640,2000),PlayerSize(1120,1100))) {
+            val range = home.homeHeightRange()
+            assertTrue(home.height in range)
+            val min = PlayerSize.fit(range.first,home.aspect)
+            assertTrue(min.width >= PlayerSize.HOME_MIN_WIDTH && min.height >= PlayerSize.HOME_MIN_HEIGHT)
+            assertTrue(PlayerSize.fit(range.last,home.aspect).width <= PlayerSize.MAX_WIDTH)
+        }
+    }
+
+    @Test fun focusStaysWithinOneWindowAndNextWindowUsesLatestHomeSize() {
+        val current = PlayerPanels()
+        current.toggleFocus(current.pictureHeight,current.homeSize.aspect)
+        current.enterFeed()
+        assertTrue(current.focused)
+        assertEquals(1224,current.focusHeight)
+        val next = PlayerPanels(PlayerSize.fromHome(2000,1000))
+        assertFalse(next.focused)
+        assertEquals(1000,next.pictureHeight)
+        assertEquals(2f,next.homeSize.aspect,0f)
+    }
+
+    @Test fun focusStartsHiddenAndOldTimeoutsCannotInterruptNewInput() {
+        val controls = FocusControls()
+        assertFalse(controls.visible)
+        controls.reveal()
+        val first = controls.interaction
+        controls.reveal()
+        controls.hideIfIdle(first)
+        assertTrue(controls.visible)
+        controls.pressed = true
+        controls.hideIfIdle(controls.interaction)
+        assertTrue(controls.visible)
+        controls.pressed = false
+        controls.hideIfIdle(controls.interaction)
+        assertFalse(controls.visible)
     }
 
     @Test fun portraitControlsUseTheirOwnWidth() {
@@ -139,10 +240,10 @@ class PlayerSizeTest {
     @Test fun fixedHeightForEveryAspect() {
         val cases = listOf(16f/9 to 924, 4f/3 to 693, 9f/16 to 293, 2.39f to 1243, 1f to 520)
         for ((ratio,width) in cases) {
-            val size = PlayerSize.fit(PlayerSize.DEFAULT,ratio)
+            val size = PlayerSize.fit(520,ratio)
             assertEquals(width,size.width)
             assertEquals(520,size.height)
-            assertEquals(586,size.windowHeight)
+            assertEquals(594,size.windowHeight)
         }
     }
 

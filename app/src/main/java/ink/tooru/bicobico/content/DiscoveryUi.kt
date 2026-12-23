@@ -54,7 +54,7 @@ internal fun LiveFollowing(clips: List<Clip>,open: (Clip) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("关注开播",color = secondary,fontSize = 16.sp) }
         items(clips,key = { it.room }) { clip ->
-            Row(Modifier.background(primary.copy(.06f),CircleShape).target(CircleShape) { open(clip) }
+            Row(Modifier.background(primary.copy(.06f),CircleShape).playbackTarget(clip,CircleShape) { open(clip) }
                 .padding(6.dp,5.dp,14.dp,5.dp),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AsyncImage(clip.face,null,Modifier.size(36.dp).clip(CircleShape),contentScale = ContentScale.Crop)
