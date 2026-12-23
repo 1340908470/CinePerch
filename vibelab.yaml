@@ -14,7 +14,13 @@ app:
   category: "application"
   icon: "design/assets/app-icon/icon_preview.png"
   landscape: "design/assets/landscape-brand.jpg"
-  detail_images: [ "design/assets/screenshots/home.jpg", "design/assets/screenshots/popular.jpg", "design/assets/screenshots/anime.jpg", "design/assets/screenshots/cinema.jpg" ]
+  detail_images:
+    - "design/assets/screenshots/home.jpg"
+    - "design/assets/screenshots/popular.jpg"
+    - "design/assets/screenshots/anime.jpg"
+    - "design/assets/screenshots/cinema.jpg"
+    - "design/assets/screenshots/player.jpg"
+    - "design/assets/screenshots/focus.jpg"
   videos: []
 version:
   name: "1.3.1"
