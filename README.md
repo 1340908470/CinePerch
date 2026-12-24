@@ -4,15 +4,17 @@
 
 # <img src="design/assets/app-icon/icon_preview.png" width="44" align="center" alt=""> CinePerch
 
-**为 PICO 打造的沉浸式哔哩哔哩客户端**　·　基于 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 开发
+**随处入座，自成影院。**
 
-Cine 代表电影，Perch 是栖息之处。戴上头显，选个舒服的位置，注视一张卡片并捏合，视频就会在眼前展开。简介和评论分列两侧，播放控件悬在下方。想专心看时，切到聚焦模式，让画面占据视野。
+CinePerch 是为 PICO 打造的沉浸式哔哩哔哩客户端，基于 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 开发。注视卡片任意位置，捏合即可播放。想边看边聊，可以让简介和评论环绕在两侧。想躺下看一部电影，打开「正对我（躺看）」，把银幕拖到视线中央，再切换到聚焦模式。
 
-**[下载最新版 APK](https://github.com/1340908470/CinePerch/releases/latest)　·　[安装与登录](#安装与登录)　·　[观看指南](#观看指南)　·　[构建与运行](#构建与运行)　·　[来源与许可](#来源与许可)**
+**[下载 1.4.4 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.4/CinePerch-1.4.4-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.4/CinePerch-1.4.4-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
+
+[界面预览](#界面预览)　·　[安装与登录](#安装与登录)　·　[观看指南](#观看指南)　·　[常见问题](#常见问题)　·　[构建与运行](#构建与运行)　·　[来源与许可](#来源与许可)
 
 ## 界面预览
 
-从推荐、热门、番剧和影视里挑一部片子，再看看同一段视频在普通和聚焦模式下的区别。点击任意图片可查看大图。
+从推荐、热门、番剧和影视里挑一部片子。后四张用同一帧冰岛瀑布对比普通播放、聚焦模式、自适应曲面屏和三联屏。点击图片可查看大图。
 
 <p align="center">
   <a href="design/assets/screenshots/home.jpg"><img src="design/assets/screenshots/home.jpg" width="49%" alt="推荐页的整张视频卡片都可以捏合播放"></a>
@@ -29,43 +31,53 @@ Cine 代表电影，Perch 是栖息之处。戴上头显，选个舒服的位置
   <a href="design/assets/screenshots/focus.jpg"><img src="design/assets/screenshots/focus.jpg" width="49%" alt="聚焦播放时收起两侧面板和控制栏，放大同一段冰岛瀑布画面"></a>
 </p>
 
+<p align="center">
+  <a href="design/assets/screenshots/cylinder.jpg"><img src="design/assets/screenshots/cylinder.jpg" width="49%" alt="自适应曲面屏，视频沿弧线展开，简介和评论顺着两端环绕"></a>
+  <a href="design/assets/screenshots/wings.jpg"><img src="design/assets/screenshots/wings.jpg" width="49%" alt="三联屏，中央视频保持平直，简介和评论向观看者内转"></a>
+</p>
+
 <details>
-<summary>预览图是怎样制作的？</summary>
+<summary>查看 PICO 真机原图与预览图制作说明</summary>
 
-在 PICO B3110 上以游客身份运行基于 CinePerch 1.3.1 的取图版本，分别采集应用窗口、视频帧、简介、评论和控制栏。最后两张选用 Scenic Relaxation 的[冰岛风光影片](https://www.bilibili.com/video/BV1aK4y1H72U/)，播放时关闭了弹幕。
+**[自适应曲面屏原图](design/assets/screenshots/curved.jpeg)　·　[三联屏原图](design/assets/screenshots/three-panel.jpeg)**
 
-为便于在网页上看清透明窗口，展示图使用示意客厅和浅色底，按应用布局合成各图层，补绘了顶部导航、个人入口、底部应用图标和部分原生控件的材质。系统窗口栏、玻璃反射和空间距离以头显内的实际效果为准。
+两张原图截自 PICO B3110 上的 CinePerch 1.4.2 游客测试版，片源为 CineRove 的[《沉浸式漫步三清山云海》](https://www.bilibili.com/video/BV1Bg316pESh/)。曲面屏的圆心角为 40°，两侧面板各内转约 29°。三联屏的中央画面保持平直，两侧各内转 27°。
+
+上方八张预览图共用一间示意客厅。应用窗口、视频帧、简介、评论和控制栏采自同一台头显上的 CinePerch 1.3.1 游客取图版。播放画面选自 Scenic Relaxation 的[冰岛风光影片](https://www.bilibili.com/video/BV1aK4y1H72U/)，已关闭弹幕。最后一排按 1.4.2 的布局参数投影这些图层，分别展示 56° 曲面和两侧内转 30° 的三联屏。
+
+为便于在网页上看清透明窗口，预览图使用浅色底，补绘了顶部导航、个人入口、底部应用图标和部分原生控件的材质。系统窗口栏、玻璃反射和空间距离以头显内的实际效果为准。
 
 </details>
 
 ## 安装与登录
 
-1. 前往 [GitHub Releases](https://github.com/1340908470/CinePerch/releases/latest)，下载适用于 **PICO Space Pro** 的 ARM64 APK。发布页同时提供 SHA-256 校验值。
+1. 在 [GitHub Releases](https://github.com/1340908470/CinePerch/releases/latest) 下载适用于 **PICO Space Pro** 的 ARM64 APK。已安装 CinePerch 1.3.1 正式版的用户可以直接覆盖升级，保留登录状态和本地记录。
 2. 将 APK 安装到头显，在应用库中打开 **CinePerch**。作为游客就能浏览和播放公开内容。
 3. 想看关注动态、收藏、稍后再看和追番时，打开顶部的个人入口，扫码或用中国大陆手机号验证码登录。
 
 CinePerch 使用独立包名 `app.cineperch.player`，可以和 BiCoBiCo 一起安装。两个应用各自保存账号、偏好和本地记录。如果你已经在 BiCoBiCo 登录，首次使用 CinePerch 时还需重新登录。登录凭据使用 Android Keystore 管理的密钥加密后保存在本机。
 
 <details>
-<summary>使用 PICO CLI 从电脑安装</summary>
+<summary>在电脑上校验安装包并使用 PICO CLI 安装</summary>
 
-安装 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/)，连接已开启调试的头显，在 APK 所在目录打开 PowerShell。以下命令以 1.3.1 为例，下载其他版本时换成对应文件名。
+将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.4 为例。
+
+```powershell
+$apk = 'CinePerch-1.4.4-release-arm64.apk'
+$expected = ((Get-Content "$apk.sha256" -Raw) -split '\s+')[0]
+if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失败，请重新下载" }
+```
+
+校验通过后，连接已开启调试的头显，使用 [PICO CLI](https://developer.picoxr.com/zh/document/pico-cli/pico-cli-overview/) 安装。首次安装与覆盖升级使用同一个包。
 
 ```powershell
 pico-cli device list
 $serial = Read-Host "请输入目标头显的 ADB 序列号"
-pico-cli app install .\CinePerch-1.3.1-release-arm64.apk --device $serial
+pico-cli app install .\CinePerch-1.4.4-release-arm64.apk --device $serial
 pico-cli app launch app.cineperch.player --device $serial
 ```
 
 更新相同签名的版本时，在安装命令末尾加上 `--replace`。调试包和正式包签名不同，无法相互覆盖。卸载会清除应用的本地数据。
-
-</details>
-
-<details>
-<summary>使用私信和管理会话</summary>
-
-「我的 → 消息 → 私信」支持收发文字和图片、复制文字、撤回和举报。会话菜单可以置顶、设置免打扰、标为已读或删除会话。显示最新消息后会同步已读，翻看历史时点击新消息提示可回到底部。同步失败可以重试，在消息页内切换会话会保留文字草稿。
 
 </details>
 
@@ -81,6 +93,13 @@ pico-cli app launch app.cineperch.player --device $serial
 
 进入播放页后，从左侧「简介」访问 UP 主空间，或为视频点赞、投币、收藏和分享。标题旁的更多菜单会根据视频来源提供稍后再看、推荐反馈等选项。右侧可以在评论和弹幕列表之间切换，查看置顶评论、回复或发送弹幕。
 
+<details>
+<summary>使用私信和管理会话</summary>
+
+「我的 → 消息 → 私信」支持收发文字和图片、复制文字、撤回和举报。会话菜单可以置顶、设置免打扰、标为已读或删除会话。显示最新消息后会同步已读，翻看历史时点击新消息提示可回到底部。同步失败可以重试，在消息页内切换会话会保留文字草稿。
+
+</details>
+
 ### 调整窗口与画面
 
 播放器默认沿用主窗口的高度，宽度跟随片源比例。横屏、竖屏和宽银幕视频都能完整显示。左右面板与画面等高，底部控制栏单独悬浮，给视频留出完整的显示区域。
@@ -92,7 +111,49 @@ pico-cli app launch app.cineperch.player --device $serial
 | 视频比例 | 默认使用「跟随视频」和「完整显示」。手动改变窗口比例时，完整显示可能留边。「拉伸」会改变比例，「裁切」会截去边缘。 |
 | 恢复默认画面 | 在「播放窗口」点「还原」，同时恢复初始高度、跟随视频和完整显示。 |
 
-点底栏的「**聚焦模式**」即可收起两侧面板、放大画面。单击视频可唤出控制栏，约 3 秒无操作后自动隐藏。要恢复两侧面板，再点一次聚焦按钮。底部的系统窗口栏也切换为自动隐藏，具体显示时机由 PICO 系统决定。两种模式分别记住窗口高度，在同一窗口切换视频时保留当前模式和大小。
+### 选择大屏布局
+
+在「我的 → 设置」或播放器齿轮的「画面与声音」里选择**大屏布局**。偏好保存在这台头显上，播放时也能切换。
+
+| 布局 | 放大或推远窗口时的效果 |
+| --- | --- |
+| 平面（默认） | 画面保持平直。可在「其他设置」手动调整左右面板角度。 |
+| [自适应曲面](design/assets/screenshots/cylinder.jpg) | 小窗保持平直，放大后视频两端逐渐向内弯曲，最大圆心角为 56°。简介和评论沿同一圆弧调整位置与朝向，面板内的文字保持平直。 |
+| [三屏环抱（三联屏）](design/assets/screenshots/wings.jpg) | 中央视频保持平面，简介和评论分别绕靠近视频的一边向内转动。小窗时平放，放大后每侧最多内转 30°。退出该模式后恢复原先的手动设置。 |
+
+即使播放窗口仍显示 100%，PICO 也会在推远和拉近窗口时[改变它在空间里的实际大小](https://developer.picoxr.com/document/spatial-design/unit/)。自适应曲面和三屏环抱都会跟着调整。播放器的「画面与声音」会显示当前角度。全景、立体片源和实时 3D 使用各自的渲染方式，切回普通视频后恢复曲面偏好。调整曲率时沿用当前解码器。
+
+### 半躺或平躺观看
+
+1. 在「我的 → 设置」或播放器的「画面与声音」中开启 **正对我（躺看）**。这个选项默认关闭，对新开的 CinePerch 窗口生效。
+2. 重新打开视频。想让主页也跟着倾斜，请关闭并重新打开应用。
+3. 把窗口上下拖到视线中央。[PICO 的倾斜模式](https://developer.picoxr.com/document/spatial-sdk/register-window-containers/)会根据窗口高度调整朝向。换姿势后，再上下轻拖一次即可重新对准。
+
+躺看时，主页、顶部导航和头像与底部系统图标使用同一深度。UP 主空间和图片查看器也沿用这套布局。使用曲面屏时，播放控件和应用图标位于银幕中央的下方。
+
+### 聚焦观看
+
+在同一组设置中，**聚焦播放器**默认选择 CinePerch。轻点底栏的「聚焦模式」收起两侧面板并放大视频。单击画面唤出控制栏，约 3 秒无操作后自动隐藏。再点一次聚焦按钮即可恢复两侧面板。底部系统窗口栏的显示时机由 PICO 控制。聚焦和普通模式分别记住窗口高度。
+
+选择「PICO 系统播放器」后，下次聚焦时，CinePerch 会暂停本地播放，向系统播放器临时提供一条可读取的音视频合流。播放地址和账号凭据留在 CinePerch 内。系统播放器自行管理窗口朝向、控制栏和画面设置，可能从头播放，画质也可能不同。返回 CinePerch 后，可从交接前的进度继续。
+
+直播、全景、立体视频和没有可用合流的点播仍在应用内聚焦。系统播放器不可用或未能读取数据时，CinePerch 也会在应用内继续播放。
+
+### 试用豆包语音控制
+
+这是**默认关闭的实验功能**。在支持 AppFunctions 的 PICO 系统上，打开「我的 → 设置 → 豆包语音控制」，保持 CinePerch 已打开。系统助手能否识别口语并调用侧载应用取决于固件，以下指令供试用。
+
+| 想做的事 | 可以这样说 |
+| --- | --- |
+| 播放与跳转 | 「继续播放」「快进 30 秒」「跳到第 2 分钟」「切到下一集」「调成 1.5 倍速」 |
+| 调整画面 | 「关掉弹幕」「把窗口放大 20%」「切换三屏环抱」「进入聚焦模式」 |
+| 搜索与选片 | 「在 CinePerch 搜索黑神话悟空」「播放搜索结果第三个」 |
+| 查找 UP 主 | 「打开影视飓风的个人空间」「播放关注动态里最新的投稿」 |
+| 一次完成多步 | 「在 CinePerch 播放影视飓风最新的投稿，关弹幕，进入聚焦模式」 |
+
+选片按已加载的搜索结果从 1 开始计数。查找 UP 主需要完整昵称或 UID，关注动态需要登录。B 站限制搜索或投稿查询时，尝试使用完整 BV 号。交给系统播放器后，请使用它的播放控制。CinePerch 没有开放语音投币、私信或支付操作。
+
+CinePerch 通过 [Android AppFunctions](https://developer.android.com/ai/appfunctions) 提供 13 个功能，并附带[助手技能说明](app/src/main/assets/skills/skill.md)。B3110 的系统接口已能发现并调用这些功能。语音识别由系统助手负责，CinePerch 不申请录音权限。系统不支持时，眼追和手势操作照常可用。
 
 ### 播放与手势
 
@@ -157,7 +218,7 @@ pico-cli app launch app.cineperch.player --device $serial
 
 ## 构建与运行
 
-项目使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK。准备 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0，将 `JAVA_HOME` 指向 JDK，通过 `ANDROID_HOME` 或 `local.properties` 中的 `sdk.dir` 指定 Android SDK 路径。Windows 建议选用纯英文路径。首次构建需联网下载依赖。
+项目使用 Kotlin、Jetpack Compose 和 PICO Spatial SDK。准备 JDK 21、Android SDK Platform 36 和 Build Tools 35.0.0，将 `JAVA_HOME` 指向 JDK，通过 `ANDROID_HOME` 或 `local.properties` 中的 `sdk.dir` 指定 Android SDK 路径。Windows 建议选用纯英文路径。首次构建需联网下载依赖。
 
 ```powershell
 git clone --branch pico-adaptive https://github.com/1340908470/CinePerch.git
@@ -170,11 +231,11 @@ macOS 和 Linux 将最后一行的 `.\gradlew.bat` 换成 `./gradlew`。默认�
 <details>
 <summary>模拟器、发布构建与测试记录</summary>
 
-- 使用 Gradle Wrapper 8.13 和 PICO Spatial SDK BOM 6.3.4。版本及依赖见[版本目录](gradle/libs.versions.toml)和[构建脚本](app/build.gradle.kts)。
+- 使用 Gradle Wrapper 8.13，默认以 PICO Spatial SDK BOM 6.3.4 编译。应用没有设置 PICO 系统版本上限。升级 SDK 时可用 `"-PpicoSpatialVersion=<版本号>"` 试编译，再在真机复测曲面、窗口缩放、系统播放器与语音控制。版本及依赖见[版本目录](gradle/libs.versions.toml)和[构建脚本](app/build.gradle.kts)。
 - 在模拟器上运行时，先启动模拟器，再执行 `.\gradlew.bat assembleDebug -PpicoEmulator=true`，安装时选择模拟器的序列号。[dev.ps1](dev.ps1) 依赖特定开发机的 `.local` 布局和模拟器配置。
 - `.\gradlew.bat assembleRelease` 会生成启用 R8 和资源裁剪的未签名 APK，需自行签名。Debug 和 Release 都压缩 DEX。真机包仅包含 B3110 所用的 QNN HTP V81 库，其他 HTP 版本可能回退到 CPU。
-- 1.3.1 的 ARM64 正式包已在 PICO B3110 上完成签名核验、安装和游客启动检查。342 项单元测试和 7 项时间轴演示测试通过。图标检查通过，静态样式检查仍有 11 处悬停、配色和字体提示。
-- 更名前的真机测试中，3840 × 2160 视频的初始画面为 1451 × 816 dp，放大一档后为 1596 × 898 dp。改为 4∶3 窗口仍完整显示，还原后回到初始尺寸。短时采样仅取得系统运行时帧率，应用帧率和长时间播放表现仍需验证。
+- 1.4.4 通过 361 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
+- 1.4 系列在 PICO B3110 上分阶段验证了窗口缩放与推拉、曲面和三屏布局、躺看时的主页与系统图标位置、播放键加载状态和系统播放器首帧。已通过系统接口测试选片和播放控制，登录后的关注动态选片及豆包口语唤起仍需实测。
 
 </details>
 
@@ -184,8 +245,10 @@ macOS 和 Linux 将最后一行的 `.\gradlew.bat` 换成 `./gradlew`。默认�
 | 模块 | 入口与职责 |
 | --- | --- |
 | 空间窗口 | [Main.kt](app/src/main/java/ink/tooru/bicobico/Main.kt) 注册窗口，[AppWindows.kt](app/src/main/java/ink/tooru/bicobico/content/AppWindows.kt) 管理导航、窗口状态和播放会话。 |
+| 大屏与躺看 | [ScreenLayout.kt](app/src/main/java/ink/tooru/bicobico/player/ScreenLayout.kt) 按画面宽度和空间缩放计算曲率、侧栏位置及朝向。[FacingWindows.kt](app/src/main/java/ink/tooru/bicobico/content/FacingWindows.kt) 注册可倾斜窗口，统一内容与系统图标的深度。 |
 | 界面与交互 | [content](app/src/main/java/ink/tooru/bicobico/content) 包含选片、用户空间、面板和手势。[Glass.kt](app/src/main/java/ink/tooru/bicobico/content/Glass.kt) 为主窗口、控制栏和文字面板分别使用 Regular、Thin 和 Thick 材质。卡片复用渐变与描边，注视时显示高光。 |
 | 播放与缩放 | [player](app/src/main/java/ink/tooru/bicobico/player) 负责解码和双目渲染。[PlayerSize.kt](app/src/main/java/ink/tooru/bicobico/player/PlayerSize.kt) 计算窗口尺寸，[PictureFit.kt](app/src/main/java/ink/tooru/bicobico/player/PictureFit.kt) 处理画面比例与裁切。缩放时复用解码器并更新视频网格。 |
+| 系统集成 | [SystemCinema.kt](app/src/main/java/ink/tooru/bicobico/platform/SystemCinema.kt) 处理向 PICO 系统播放器的临时授权。[assistant](app/src/main/java/ink/tooru/bicobico/assistant) 提供 AppFunctions、选片和命令处理。 |
 | 数据与测试 | [data](app/src/main/java/ink/tooru/bicobico/data) 直接请求哔哩哔哩服务，处理账号、分页、分段弹幕与进度同步。[单元测试](app/src/test/java/ink/tooru/bicobico) 覆盖数据解析、播放状态和交互逻辑。 |
 
 PICO Cypress 负责原生播放。[AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3/exoplayer) 处理 DASH 分轨、兼容播放和实时 3D。ONNX Runtime 优先通过 Qualcomm QNN 使用 NPU 估深，有性能和均衡两种模式，按帧率、倍速和耗时调整分辨率。NPU 不可用时回退到 CPU 256 × 256。网络与直播弹幕连接使用 OkHttp，图片加载使用 Coil，登录二维码使用 ZXing。
@@ -194,9 +257,9 @@ PICO Cypress 负责原生播放。[AndroidX Media3 / ExoPlayer](https://develope
 
 ## 来源与许可
 
-CinePerch 由 [@1340908470](https://github.com/1340908470) 独立维护。源码来自 [@toorux](https://github.com/toorux) 的 [BiCoBiCo 1.3.1](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f)（构建号 22，提交 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)）。项目保留了上游的 Git 历史，沿用[原客户端](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f/app/src/main/java/ink/tooru/bicobico)的账号、内容接口、播放器、弹幕、评论、空间窗口和实时 3D 实现。感谢原作者和所有贡献者。
+Cine 代表电影，Perch 意为栖息之处。CinePerch 由 [@1340908470](https://github.com/1340908470) 独立维护，源码来自 [@toorux](https://github.com/toorux) 的 [BiCoBiCo 1.3.1](https://github.com/toorux/BiCoBiCo/tree/8ed5639d287159a2257fb45dda3951dba361fe8f)（构建号 22，提交 [`8ed5639`](https://github.com/toorux/BiCoBiCo/commit/8ed5639d287159a2257fb45dda3951dba361fe8f)）。项目保留了上游的 Git 历史，沿用原客户端的账号、内容接口、播放器、弹幕、评论、空间窗口和实时 3D 实现。感谢原作者和所有贡献者。
 
-2026 年 12 月 23 日至 24 日，CinePerch 统一了眼追选片操作，将动态默认页设为「投稿」，并改进了画面适配、窗口缩放、聚焦控制和玻璃动效。这一版也补充了回归测试，启用了独立的名称、图标、包名和签名。[查看与上游基线的完整差异](https://github.com/1340908470/CinePerch/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)
+CinePerch 使用独立的名称、图标、包名和签名，并围绕眼追选片、画面适配、空间布局和聚焦观影持续改进。各版本的改动及日期见[更新记录](CHANGELOG.md)，也可以[查看与上游基线的完整差异](https://github.com/1340908470/CinePerch/compare/8ed5639d287159a2257fb45dda3951dba361fe8f...pico-adaptive)。
 
 ### 参考与致谢
 
