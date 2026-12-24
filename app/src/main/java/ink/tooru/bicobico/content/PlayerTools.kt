@@ -59,6 +59,7 @@ import ink.tooru.bicobico.R
 import ink.tooru.bicobico.data.timeLabel
 import ink.tooru.bicobico.player.Playback
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.ScreenGeometry
 import kotlin.math.roundToInt
 
 internal class PlayerNavigation(val previous: (() -> Unit)?, val next: (() -> Unit)?)
@@ -191,13 +192,14 @@ internal fun PlayPauseTool(player: Playback?, active: Boolean, loading: Boolean)
 
 @Composable
 internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: PlayerSize,
+                         geometry: ScreenGeometry, barWidth: Int,
                          stacked: Boolean, focusControls: FocusControls?, keepOpen: Boolean, onBarSize: (IntSize) -> Unit,
                          bottomTiltDegrees: Int,
                          settings: Boolean, focused: Boolean, locked: Boolean, unlock: () -> Unit, toggleFocus: () -> Unit,
                          reconnect: () -> Unit, toggleSettings: () -> Unit, settingsContent: @Composable () -> Unit,
                          subtitles: SubtitleState, navigation: PlayerNavigation?, quality: @Composable () -> Unit, stereoTool: @Composable () -> Unit, formatTool: @Composable () -> Unit, danTool: @Composable () -> Unit, speedTool: @Composable () -> Unit,
                          loading: Boolean = false) {
-    PlayerBarWindow(layout, bottomTiltDegrees, focusControls, keepOpen || settings) {
+    PlayerBarWindow(layout, geometry, barWidth, bottomTiltDegrees, focusControls, keepOpen || settings) {
         CompositionLocalProvider(LocalPlayerBar provides true) {
             val surface = Modifier.trackActivity(focusControls).onSizeChanged(onBarSize)
                 .glassWindow(RoundedCornerShape(24.dp),Material.Thin).padding(4.dp)
@@ -307,7 +309,8 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
 }
 
 @Composable
-private fun PlayerBarWindow(layout: PlayerSize, bottomTiltDegrees: Int, controls: FocusControls?, keepOpen: Boolean,
+private fun PlayerBarWindow(layout: PlayerSize, geometry: ScreenGeometry, barWidth: Int,
+                            bottomTiltDegrees: Int, controls: FocusControls?, keepOpen: Boolean,
                             content: @Composable () -> Unit) {
     val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
     val opacity = remember(controls) { Animatable(if (controls == null) 1f else 0f) }
@@ -326,7 +329,7 @@ private fun PlayerBarWindow(layout: PlayerSize, bottomTiltDegrees: Int, controls
     Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopCenter,
         // Keep the bar in front of the video window where the tilted top
         // row overlaps its lower edge. +Z points toward the viewer.
-        offset = DpOffset3D(0.dp,layout.barOffset.dp,24.dp),
+        offset = DpOffset3D(0.dp,layout.barOffset.dp,geometry.barDepth(barWidth).dp),
         // Keep the upper control row anchored beside the picture, then tilt
         // the rest of the bar upward around that edge.
         rotation3D = Rotation3D(bottomTiltDegrees.toFloat(),RotationAxis3D.X,NormalizedPoint3D.TopFront),
@@ -339,19 +342,14 @@ private fun PlayerBarWindow(layout: PlayerSize, bottomTiltDegrees: Int, controls
     }
     // Move the anchor and its material together. Offsetting just the popup
     // content in Z separates its corners from the system's rounded surface.
-    val parallax = (layout.height * .033f).dp
-    val tilt = Math.toRadians(bottomTiltDegrees.toDouble())
     popups.forEach { popup ->
         val x = popup.center ?: return@forEach
         key(popup) {
-            // Project the trigger's top edge onto the flat popup plane.
-            // Controls in row two have their own anchor below row one.
-            val buttonTop = popup.top * kotlin.math.cos(tilt).toFloat()
             Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.BottomCenter,
-                offset = DpOffset3D(x,layout.barOffset.dp + buttonTop - parallax,48.dp),
+                offset = DpOffset3D(x,geometry.menuOffsetY(layout,barWidth).dp,geometry.menuDepth.dp),
                 enableMaterialBackground = false) {
                 Box(Modifier.width(popup.width).height(1.dp)) {
-                    val position = barPopupPosition(x, layout.windowWidth)
+                    val position = barPopupPosition(x, if (geometry.arc > 0) (2*geometry.halfChord).roundToInt() else layout.windowWidth)
                     CompositionLocalProvider(LocalPlayerBar provides true,
                         LocalPlayerMenuPosition provides position) { popup.content.value() }
                 }
@@ -367,7 +365,7 @@ private fun barPopupPosition(buttonX: Dp, pictureWidth: Int): PopupPositionProvi
     val density = LocalDensity.current
     return remember(buttonX,pictureWidth,density) {
         val x = with(density) { buttonX.roundToPx() }
-        val limit = with(density) { (pictureWidth * .46f).dp.roundToPx() }
+        val limit = with(density) { (pictureWidth * .44f).dp.roundToPx() }
         val gap = with(density) { 5.dp.roundToPx() }
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,

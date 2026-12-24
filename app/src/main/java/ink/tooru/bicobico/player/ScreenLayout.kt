@@ -46,7 +46,49 @@ internal const val PANEL_GAP_DP = 24f
 // applied by the owning Augment. Depth and tilt are shared by the two inner hinges.
 internal data class SidePose(val angle: Float, val x: Float = PANEL_GAP_DP, val z: Float = 0f)
 internal data class ScreenGeometry(val mode: ScreenLayout, val arc: Int, val side: SidePose,
-                                   val edgeInset: Float = 0f, val planarOnly: Boolean = false)
+                                   val edgeInset: Float = 0f, val planarOnly: Boolean = false,
+                                   val arcWidth: Float = 0f, val arcHeight: Float = 0f,
+                                   private val pillar: Float = 0f, private val letterbox: Float = 0f) {
+    // The middle of the picture is at the host plane. The two rims are closer
+    // to the viewer by this much, irrespective of how many flat layers we draw.
+    val rise = screenDepth(arcWidth,arc)
+    val halfChord = (arcWidth * .5f - edgeInset).coerceAtLeast(0f)
+
+    fun depthAt(x: Float): Float {
+        if (arc <= 0 || halfChord == 0f) return 0f
+        if (abs(x) >= halfChord) return rise
+        val radius = arcWidth / Math.toRadians(arc.toDouble())
+        return (x*x / (radius + sqrt(radius*radius - x*x))).toFloat()
+    }
+
+    // Keep the bar near the middle of the window. Its native tooltips can
+    // extend past the outer buttons. Menus can span the full picture width.
+    fun barDepth(barWidth: Int): Float = 24f + depthAt(barWidth * .5f + 160f)
+    val menuDepth = rise + 76f
+    // A menu from the lower row must still clear the top of the entire bar.
+    // Project the bar's upper edge onto the closer plane before applying the gap.
+    fun menuOffsetY(layout: PlayerSize, barWidth: Int): Float {
+        val barZ = barDepth(barWidth)
+        val top = layout.windowHeight * .5f + layout.barOffset
+        val lift = top * (menuDepth - barZ) / (VIEW_DISTANCE_DP - barZ)
+        return layout.barOffset - lift.coerceAtLeast(0f) - 12f
+    }
+    fun inFront(clearance: Float) = rise + clearance
+
+    // A layer at the rim is magnified relative to the middle of the picture.
+    // Project inward at a conservative viewing distance in window coordinates.
+    // X is limited by the two forward rims, Y by the more distant centre.
+    // Leave a small margin for off-axis viewing and the host's lower footer.
+    fun insetX(clearance: Float) =
+        pillar + edgeInset + halfChord * clearance / (VIEW_DISTANCE_DP - rise) + min(6f,halfChord*.05f)
+    fun insetY(clearance: Float) =
+        letterbox + arcHeight * .6f * inFront(clearance) / VIEW_DISTANCE_DP + min(8f,arcHeight*.05f)
+
+    fun effective(unavailable: Boolean) = if (unavailable && arc > 0)
+        copy(arc = 0,side = SidePose(0f),edgeInset = 0f,planarOnly = true) else this
+}
+
+private const val VIEW_DISTANCE_DP = 1200f
 
 internal fun spatialScale(physical: Float, reference: Float): Float {
     if (physical <= 0 || reference <= 0) return 1f
@@ -60,11 +102,15 @@ internal fun screenGeometry(mode: ScreenLayout, size: PlayerSize, source: Float,
     val gain = sqrt(scale.takeIf { it.isFinite() && it > 0f } ?: 1f)
     if (mode != ScreenLayout.CYLINDER) {
         val angle = wingAngle(mode,size.width * gain,manualTilt)
-        return ScreenGeometry(mode,0,SidePose(angle.toFloat()),planarOnly = planarOnly)
+        return ScreenGeometry(mode,0,SidePose(angle.toFloat()),planarOnly = planarOnly,
+            arcWidth = size.width.toFloat(),arcHeight = size.height.toFloat())
     }
-    val width = size.width * videoRect(source,size.aspect,fit).width
+    val rect = videoRect(source,size.aspect,fit)
+    val width = size.width * rect.width
+    val height = size.height * rect.height
     val arc = screenArc(mode,width * gain,planarOnly)
-    if (arc == 0 || width <= 0f) return ScreenGeometry(mode,0,SidePose(0f),planarOnly = planarOnly)
+    if (arc == 0 || width <= 0f) return ScreenGeometry(mode,0,SidePose(0f),planarOnly = planarOnly,
+        arcWidth = width,arcHeight = height,pillar = (size.width-width)/2,letterbox = (size.height-height)/2)
 
     // Continue the same circle beyond the visible video. Each native text panel is a
     // chord, so both its inner and outer edge land on the cylinder. Keep any intentional
@@ -79,7 +125,8 @@ internal fun screenGeometry(mode: ScreenLayout, size: PlayerSize, source: Float,
         x = (radius * sin(hinge) - width/2).toFloat(),
         z = (radius * (1 - cos(hinge))).toFloat()
     )
-    return ScreenGeometry(mode,arc,pose,(width/2 - radius * sin(edge)).toFloat())
+    return ScreenGeometry(mode,arc,pose,(width/2 - radius * sin(edge)).toFloat(),arcWidth = width,
+        arcHeight = height,pillar = (size.width-width)/2,letterbox = (size.height-height)/2)
 }
 
 internal data class ScreenVertex(val x: Float, val y: Float, val z: Float, val u: Float, val v: Float)

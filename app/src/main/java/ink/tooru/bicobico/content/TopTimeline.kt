@@ -67,9 +67,10 @@ private fun StemBackdrop(placements: List<PlacedCaption>, inset: Dp, rail: Dp, m
 }
 
 @Composable
-internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: PlayerMarks, width: Dp, locked: Boolean, showLabels: Boolean) {
+internal fun TopTimeline(player: Playback, timeline: VideoTimeline, state: PlayerMarks, width: Dp, locked: Boolean,
+                         showLabels: Boolean, geometry: ScreenGeometry) {
     Augment(anchor = NormalizedPoint3D.TopFront,alignment = AugmentContentAlignment.BottomCenter,
-        offset = DpOffset3D(0.dp,(-6).dp,0.dp),enableMaterialBackground = false) {
+        offset = DpOffset3D(0.dp,(-6).dp,geometry.rise.dp),enableMaterialBackground = false) {
         val time = player.previewMs ?: player.position
         val length = player.duration.coerceAtLeast(1L)
         val rail = (width*.89f).coerceAtLeast(292.dp)

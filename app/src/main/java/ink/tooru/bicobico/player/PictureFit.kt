@@ -10,6 +10,23 @@ internal enum class PictureFit(val label: String) { FIT("完整显示"), STRETCH
 internal data class VideoRect(val width: Float = 1f,val height: Float = 1f,
                               val u: Float = 1f,val v: Float = 1f)
 
+internal data class PanelGeometry(val width: Float, val height: Float, val source: Float, val fit: PictureFit, val arc: Int)
+
+// A mesh created before the decoder is ready isn't proof that the live component
+// retained it. Rebind once per surface generation, never on ordinary playback ticks.
+internal class PanelBinding {
+    private var installed: PanelGeometry? = null
+    private var generation = -1
+
+    fun needsUpdate(panel: PanelGeometry, surface: Int) =
+        panel != installed || (panel.arc > 0 && surface != generation)
+
+    fun applied(panel: PanelGeometry, surface: Int) {
+        installed = panel
+        generation = surface
+    }
+}
+
 internal fun videoRect(source: Float,frame: Float,fit: PictureFit): VideoRect {
     if (source <= 0 || frame <= 0 || !source.isFinite() || !frame.isFinite()) return VideoRect()
     val x = (source/frame).coerceAtMost(1f)

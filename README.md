@@ -8,7 +8,7 @@
 
 CinePerch 是为 PICO 打造的沉浸式哔哩哔哩客户端，基于 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 开发。注视卡片任意位置，捏合即可播放。想边看边聊，可以让简介和评论环绕在两侧。想躺下看一部电影，打开「正对我（躺看）」，把银幕拖到视线中央，再切换到聚焦模式。
 
-**[下载 1.4.4 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.4/CinePerch-1.4.4-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.4/CinePerch-1.4.4-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
+**[下载 1.4.6 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.6/CinePerch-1.4.6-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.6/CinePerch-1.4.6-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
 
 [界面预览](#界面预览)　·　[安装与登录](#安装与登录)　·　[观看指南](#观看指南)　·　[常见问题](#常见问题)　·　[构建与运行](#构建与运行)　·　[来源与许可](#来源与许可)
 
@@ -51,7 +51,7 @@ CinePerch 是为 PICO 打造的沉浸式哔哩哔哩客户端，基于 [BiCoBiCo
 
 ## 安装与登录
 
-1. 在 [GitHub Releases](https://github.com/1340908470/CinePerch/releases/latest) 下载适用于 **PICO Space Pro** 的 ARM64 APK。已安装 CinePerch 1.3.1 正式版的用户可以直接覆盖升级，保留登录状态和本地记录。
+1. 在 [GitHub Releases](https://github.com/1340908470/CinePerch/releases/latest) 下载适用于 **PICO Space Pro** 的 ARM64 APK。已安装 CinePerch 正式版的用户可以直接覆盖升级，保留登录状态和本地记录。
 2. 将 APK 安装到头显，在应用库中打开 **CinePerch**。作为游客就能浏览和播放公开内容。
 3. 想看关注动态、收藏、稍后再看和追番时，打开顶部的个人入口，扫码或用中国大陆手机号验证码登录。
 
@@ -60,10 +60,10 @@ CinePerch 使用独立包名 `app.cineperch.player`，可以和 BiCoBiCo 一起�
 <details>
 <summary>在电脑上校验安装包并使用 PICO CLI 安装</summary>
 
-将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.4 为例。
+将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.6 为例。
 
 ```powershell
-$apk = 'CinePerch-1.4.4-release-arm64.apk'
+$apk = 'CinePerch-1.4.6-release-arm64.apk'
 $expected = ((Get-Content "$apk.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失败，请重新下载" }
 ```
@@ -73,7 +73,7 @@ if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失
 ```powershell
 pico-cli device list
 $serial = Read-Host "请输入目标头显的 ADB 序列号"
-pico-cli app install .\CinePerch-1.4.4-release-arm64.apk --device $serial
+pico-cli app install .\CinePerch-1.4.6-release-arm64.apk --device $serial
 pico-cli app launch app.cineperch.player --device $serial
 ```
 
@@ -107,9 +107,9 @@ pico-cli app launch app.cineperch.player --device $serial
 | 想调整什么 | 在哪里操作 |
 | --- | --- |
 | 整个应用的大小 | 在「我的 → 设置 → 主窗口」拖动滑杆，或选择「缩小」「还原」「放大」。100% 对应默认高度 816 dp。 |
-| 当前播放窗口 | 打开底栏齿轮，进入「画面与声音 → 播放窗口」。100% 对应打开播放器时的主窗口高度。松开滑杆后应用新尺寸，也可以拖动系统窗口边缘调整宽高。 |
+| 当前播放窗口 | 打开底栏齿轮，进入「画面与声音 → 播放窗口」。聚焦时这个选项叫「聚焦窗口」。100% 对应打开播放器时的主窗口高度。松开滑杆后应用新尺寸，也可以拖动系统窗口边缘调整宽高。 |
 | 视频比例 | 默认使用「跟随视频」和「完整显示」。手动改变窗口比例时，完整显示可能留边。「拉伸」会改变比例，「裁切」会截去边缘。 |
-| 恢复默认画面 | 在「播放窗口」点「还原」，同时恢复初始高度、跟随视频和完整显示。 |
+| 恢复默认画面 | 窗口旁的「还原」将当前模式恢复到 100%，并恢复跟随视频和完整显示。「画面与声音」底部的「重置」会同时清除两种模式的缩放偏好和本页其他设置。 |
 
 ### 选择大屏布局
 
@@ -123,6 +123,8 @@ pico-cli app launch app.cineperch.player --device $serial
 
 即使播放窗口仍显示 100%，PICO 也会在推远和拉近窗口时[改变它在空间里的实际大小](https://developer.picoxr.com/document/spatial-design/unit/)。自适应曲面和三屏环抱都会跟着调整。播放器的「画面与声音」会显示当前角度。全景、立体片源和实时 3D 使用各自的渲染方式，切回普通视频后恢复曲面偏好。调整曲率时沿用当前解码器。
 
+**画面亮度**可以在「画面与声音」里调节，也可以在视频左半边上下滑动。亮度按账号保存，设为 100% 即可移除调光层。普通视频调暗时，调光范围跟随画面边缘和曲率，弹幕、字幕和控件保持原来的亮度。
+
 ### 半躺或平躺观看
 
 1. 在「我的 → 设置」或播放器的「画面与声音」中开启 **正对我（躺看）**。这个选项默认关闭，对新开的 CinePerch 窗口生效。
@@ -133,7 +135,9 @@ pico-cli app launch app.cineperch.player --device $serial
 
 ### 聚焦观看
 
-在同一组设置中，**聚焦播放器**默认选择 CinePerch。轻点底栏的「聚焦模式」收起两侧面板并放大视频。单击画面唤出控制栏，约 3 秒无操作后自动隐藏。再点一次聚焦按钮即可恢复两侧面板。底部系统窗口栏的显示时机由 PICO 控制。聚焦和普通模式分别记住窗口高度。
+**聚焦播放器**默认选择 CinePerch。轻点底栏的「聚焦模式」收起两侧面板，首次进入时保持当前画面大小。单击画面唤出控制栏，约 3 秒无操作后自动隐藏。再点一次聚焦按钮即可恢复两侧面板。底部系统窗口栏的显示时机由 PICO 控制。
+
+手动调整聚焦窗口后，普通模式和聚焦模式会分别记住缩放比例。比如平时用 100%，聚焦时调到 120%，退出聚焦会回到 100%，下次聚焦仍为 120%。换片和重启后保留偏好。超宽片源可能触及系统宽度上限，临时缩小的画面不会覆盖已保存的比例。
 
 选择「PICO 系统播放器」后，下次聚焦时，CinePerch 会暂停本地播放，向系统播放器临时提供一条可读取的音视频合流。播放地址和账号凭据留在 CinePerch 内。系统播放器自行管理窗口朝向、控制栏和画面设置，可能从头播放，画质也可能不同。返回 CinePerch 后，可从交接前的进度继续。
 
@@ -234,7 +238,7 @@ macOS 和 Linux 将最后一行的 `.\gradlew.bat` 换成 `./gradlew`。默认�
 - 使用 Gradle Wrapper 8.13，默认以 PICO Spatial SDK BOM 6.3.4 编译。应用没有设置 PICO 系统版本上限。升级 SDK 时可用 `"-PpicoSpatialVersion=<版本号>"` 试编译，再在真机复测曲面、窗口缩放、系统播放器与语音控制。版本及依赖见[版本目录](gradle/libs.versions.toml)和[构建脚本](app/build.gradle.kts)。
 - 在模拟器上运行时，先启动模拟器，再执行 `.\gradlew.bat assembleDebug -PpicoEmulator=true`，安装时选择模拟器的序列号。[dev.ps1](dev.ps1) 依赖特定开发机的 `.local` 布局和模拟器配置。
 - `.\gradlew.bat assembleRelease` 会生成启用 R8 和资源裁剪的未签名 APK，需自行签名。Debug 和 Release 都压缩 DEX。真机包仅包含 B3110 所用的 QNN HTP V81 库，其他 HTP 版本可能回退到 CPU。
-- 1.4.4 通过 361 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
+- 1.4.6 通过 379 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
 - 1.4 系列在 PICO B3110 上分阶段验证了窗口缩放与推拉、曲面和三屏布局、躺看时的主页与系统图标位置、播放键加载状态和系统播放器首帧。已通过系统接口测试选片和播放控制，登录后的关注动态选片及豆包口语唤起仍需实测。
 
 </details>

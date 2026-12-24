@@ -20,12 +20,12 @@ internal fun canTransfer(live: Boolean, stereo: Boolean, specialFormat: Boolean)
 @Composable
 internal fun rememberFocusAction(
     panels: PlayerPanels, session: Playback?, stream: Stream?, clip: Clip,
-    account: Account, layout: PlayerSize, aspect: Float, title: String, notice: (String) -> Unit
+    account: Account, framing: VideoFraming, layout: PlayerSize, aspect: Float, title: String, notice: (String) -> Unit
 ): () -> Boolean {
     val context = LocalContext.current
     var opening by remember(session) { mutableStateOf(false) }
     val local by rememberUpdatedState {
-        if (!panels.focused) panels.toggleFocus(layout.height,aspect)
+        if (!panels.focused) framing.toggleFocus(panels,layout,aspect)
     }
     LaunchedEffect(session,opening) {
         if (!opening || session == null || stream == null) return@LaunchedEffect
@@ -63,7 +63,7 @@ internal fun rememberFocusAction(
         when {
             opening || panels.locked -> false
             panels.focused || CinemaSettings.player == FocusPlayer.INTERNAL -> {
-                panels.toggleFocus(layout.height,aspect)
+                framing.toggleFocus(panels,layout,aspect)
                 true
             }
             session == null || !session.ready || stream == null ||

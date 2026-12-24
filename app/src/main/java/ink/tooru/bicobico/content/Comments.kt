@@ -532,7 +532,7 @@ private data class PlacedBullet(
 @Composable
 internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Comment>,
                          opacity: Float, font: Float, lines: Int,travel: Int,windowFocused: Boolean,spatial: Boolean,
-                         links: BulletLinks?, style: DanmakuStyle) {
+                         links: BulletLinks?, style: DanmakuStyle, geometry: ScreenGeometry) {
     val liveBatch = remember(chat) {
         chat.map { item -> Bullet(item.arrival,item.message.take(70),item.chatSequence,item.emotes) }
     }
@@ -577,7 +577,11 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
         }
     }
     if (first < 0) return
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // All lanes use the projected bounds of the nearest layer. Keep lane
+    // admission, animation and link targets in the same coordinate system.
+    val front = (if (spatial) bulletDepthsDp.last() else bulletDepthsDp.first()).toFloat()
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = geometry.insetX(front).dp,
+        vertical = geometry.insetY(front).dp)) {
         val width = constraints.maxWidth.toFloat()
         val lineHeight = px * 1.25f + with(density) { (style.spacing + 2f * style.strokeDp).dp.toPx() }
         val topInset = with(density) { (2f + style.strokeDp).dp.toPx() }
@@ -618,7 +622,7 @@ internal fun BulletLayer(player: Playback, bullets: List<Bullet>, chat: List<Com
         for ((index,entries) in planes.withIndex()) {
             if (entries.isNotEmpty()) key(index) {
                 Box(Modifier.fillMaxWidth().height(bandHeight)
-                    .zOffset { bulletDepthsDp[index].dp.toPx() }.clipToBounds()) {
+                    .zOffset { geometry.inFront(bulletDepthsDp[index].toFloat()).dp.toPx() }.clipToBounds()) {
                     for ((b,lane,overlay,items,linked) in entries) key(b,revision) {
                         val base = Modifier.wrapContentWidth(Alignment.Start,unbounded = true)
                         // Place links at their actual layout coordinates so the spatial hit box follows the text.

@@ -46,7 +46,9 @@ internal fun SettingsTabs(panels: PlayerPanels, motion: PanelMotion, modifier: M
             settingsTabs.forEachIndexed { i,label ->
                 val selected = panels.settingsTab == i
                 val long = label.length > 2
-                val minWidth = maxOf(if (long) 94.dp else 56.dp,width * (if (long) .275f else .15f))
+                // All five tabs fit the 356 dp focus popup at standard font scale.
+                // Keep scrolling available when larger accessibility text needs it.
+                val minWidth = maxOf(if (long) 82.dp else 48.dp,width * (if (long) .265f else .155f))
                 PlayerTab(label,selected,motion,i,Modifier.widthIn(min = minWidth)) {
                     if (!panels.locked) panels.settingsTab = i
                 }

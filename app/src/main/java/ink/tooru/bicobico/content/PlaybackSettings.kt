@@ -26,6 +26,7 @@ import com.pico.spatial.ui.design.Slider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import ink.tooru.bicobico.player.StereoTuning
+import ink.tooru.bicobico.player.MIN_BRIGHTNESS
 import ink.tooru.bicobico.data.Stream
 import ink.tooru.bicobico.player.CDN_AUTO
 import ink.tooru.bicobico.player.CDN_ORIGINAL
@@ -556,9 +557,10 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     when (category) {
         0 -> {
             Group("画面与声音") {
-                WindowScale("播放窗口",layout.height,panels.homeSize.height,
+                WindowScale(if (panels.focused) "聚焦窗口" else "播放窗口",layout.height,panels.homeSize.height,
                     PlayerSize.MIN..PlayerSize.maxHeight(framing.draggedAspect ?: preferredAspect),
                     "还原",{ framing.reset(panels) }) { framing.scale(panels,it) }
+                SettingHint("首次聚焦沿用当前大小。调整后，普通和聚焦模式分别记住缩放比例。")
                 Separator()
                 CinemaOptions(geometry,panels.focused)
                 Separator()
@@ -576,7 +578,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                     }
                 }
                 Separator()
-                SliderSetting("亮度",opts.brightness,.12f..1f) { opts.brightness = it }
+                SliderSetting("亮度",opts.brightness,MIN_BRIGHTNESS..1f) { opts.brightness = it }
                 if (p != null) {
                     Separator()
                     SliderSetting("音量",if (p.muted) 0f else p.volume,0f..1f) { p.adjustVolume(it) }
@@ -662,7 +664,7 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
     SettingsReset {
         when (category) {
             0 -> {
-                framing.reset(panels)
+                framing.reset(panels,bothModes = true)
                 CinemaSettings.selectScreen(ScreenLayout.FLAT)
                 CinemaSettings.selectFacing(false)
                 CinemaSettings.selectPlayer(FocusPlayer.INTERNAL)

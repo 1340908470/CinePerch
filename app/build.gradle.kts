@@ -32,8 +32,8 @@ android {
         applicationId = "app.cineperch.player"
         minSdk = 35
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.4.4"
+        versionCode = 29
+        versionName = "1.4.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {

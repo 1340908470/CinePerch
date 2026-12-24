@@ -58,7 +58,7 @@ internal fun BindAssistantPlayer(p: Playback?, panels: PlayerPanels, opts: Playb
                 ok(if (command.visible) "已开启弹幕" else "已关闭弹幕")
             }
             is Command.Resize -> {
-                val h = requestedHeight(command.operation,panels.currentHeight,panels.homeSize.height,layout.aspect)
+                val h = requestedHeight(command.operation,layout.height,panels.homeSize.height,layout.aspect)
                     ?: return@action rejected("请选择放大、缩小、还原、最大或最小")
                 framing.scale(panels,h)
                 ok("已请求调整播放窗口大小")
@@ -77,7 +77,7 @@ internal fun BindAssistantPlayer(p: Playback?, panels: PlayerPanels, opts: Playb
             }
             is Command.Layout -> {
                 val choice = requestedLayout(command.layout) ?: return@action rejected("请指定平面、曲面或三屏环抱")
-                if (choice == ScreenLayout.CYLINDER && (p.stereo || p.format.render || p.curveUnavailable))
+                if (choice == ScreenLayout.CYLINDER && (p.stereo || p.format.render))
                     return@action rejected("请切换到普通平面视频后再使用曲面")
                 CinemaSettings.selectScreen(choice)
                 ok("已选择${choice.label}")

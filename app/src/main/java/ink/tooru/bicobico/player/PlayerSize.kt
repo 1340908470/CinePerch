@@ -9,6 +9,35 @@ internal enum class PictureRatio(val label: String, private val ratio: Float? = 
     fun resolve(source: Float) = ratio ?: source.takeIf { it.isFinite() && it > 0 } ?: (16f/9)
 }
 
+/** Distinguish the initial OS size (including a delayed resize reply) from a user's drag. */
+internal class WindowMeasurements(private val requested: PlayerSize) {
+    private var previous: PlayerSize? = null
+    private var pending = true
+
+    fun matches(size: PlayerSize?) = size != null &&
+        requested.matchesWindow(size.width.toFloat(),size.windowHeight.toFloat())
+
+    fun settled(size: PlayerSize?) {
+        previous = size
+        pending = !matches(size)
+    }
+
+    fun isDrag(size: PlayerSize): Boolean {
+        val old = previous
+        if (old == null || pending && matches(size)) {
+            settled(size)
+            return false
+        }
+        // The headset may quantize an already acknowledged 2539 dp host to 2535 dp
+        // after tracking settles. Accumulate relative to the last accepted size.
+        if (kotlin.math.abs(old.width-size.width) <= maxOf(3,old.width/300) &&
+            kotlin.math.abs(old.height-size.height) <= maxOf(2,old.height/300)) return false
+        previous = size
+        pending = false
+        return true
+    }
+}
+
 /** Video canvas in dp. The side panels and controls never take space from this rectangle. */
 internal data class PlayerSize(val height: Int, val width: Int) {
     val aspect get() = width.toFloat() / height
@@ -46,15 +75,19 @@ internal data class PlayerSize(val height: Int, val width: Int) {
         // Fallback until Home has been measured. Matches LaunchActivity's default size.
         val HOME = PlayerSize(height = 816, width = 1536)
         const val BAR_GAP = 12
-        const val TOOLBAR_FRACTION = 116f / (816f + 116f)
+        // The two-row controls stay 104 dp high even on small windows. Leave
+        // room for their forward projection above the system's caption icon.
+        private const val MIN_FOOTER = BAR_GAP + 104 + 32
+        private const val TOOLBAR_FRACTION = 116f / (816f + 116f)
         const val MIN = 360
         const val MAX = 1512
         const val MIN_WIDTH = 320
         const val MAX_WIDTH = 2700
         const val HOME_MIN_WIDTH = 1100
         const val HOME_MIN_HEIGHT = 640
-        fun hostHeight(height: Int) = (height / (1f - TOOLBAR_FRACTION)).roundToInt()
-        fun pictureHeight(windowHeight: Int) = (windowHeight * (1f - TOOLBAR_FRACTION)).roundToInt()
+        fun hostHeight(height: Int) = maxOf(height + MIN_FOOTER,(height / (1f - TOOLBAR_FRACTION)).roundToInt())
+        fun footer(windowHeight: Float) = maxOf(MIN_FOOTER.toFloat(),windowHeight * TOOLBAR_FRACTION)
+        fun pictureHeight(windowHeight: Int) = (windowHeight - footer(windowHeight.toFloat())).roundToInt()
 
         // The host can be dragged on either axis. Its actual bounds, including any
         // system clamping, determine the canvas and the positions of the side panels.

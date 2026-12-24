@@ -112,11 +112,12 @@ internal fun CaptionSurface(width: Dp, height: Dp, radius: Dp, content: @Composa
 @Composable
 internal fun PlayerCanvas(bounds: Modifier, facing: Boolean, content: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(bounds) {
+        val footer = PlayerSize.footer(maxHeight.value).dp
         if (!facing) {
-            content(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION))
+            content(Modifier.fillMaxSize().padding(bottom = footer))
         } else {
             // The Augment has independent depth bounds so curved edges aren't clipped.
-            val height = maxHeight * (1f - PlayerSize.TOOLBAR_FRACTION)
+            val height = maxHeight - footer
             CaptionSurface(maxWidth,height,22.dp,content)
         }
     }
@@ -201,33 +202,40 @@ internal class VideoFraming {
     var fit by mutableStateOf(PictureFit.FIT)
     var draggedAspect by mutableStateOf<Float?>(null)
         private set
+    private var regularAspect: Float? = null
     var resizeRequest by mutableIntStateOf(0)
         private set
 
     fun selectRatio(value: PictureRatio) {
         ratio = value
         draggedAspect = null
+        regularAspect = null
         if (value == PictureRatio.AUTO) fit = PictureFit.FIT
         resizeRequest++
     }
 
     fun target(panels: PlayerPanels, sourceAspect: Float) =
-        PlayerSize.fit(panels.currentHeight,draggedAspect ?: ratio.resolve(sourceAspect))
+        PlayerSize.fit(panels.requestedHeight,draggedAspect ?: ratio.resolve(sourceAspect))
+
+    fun toggleFocus(panels: PlayerPanels, layout: PlayerSize, preferredAspect: Float) {
+        if (panels.focused) draggedAspect = regularAspect else regularAspect = draggedAspect
+        panels.toggleFocus(layout.height,draggedAspect ?: preferredAspect)
+    }
 
     fun scale(panels: PlayerPanels, height: Int) {
         panels.currentHeight = height
         resizeRequest++
     }
 
-    fun reset(panels: PlayerPanels) {
-        panels.currentHeight = panels.homeSize.height
+    fun reset(panels: PlayerPanels, bothModes: Boolean = false) {
+        if (bothModes) panels.resetScales() else panels.currentHeight = panels.homeSize.height
         selectRatio(PictureRatio.AUTO)
     }
 
     // System drags update the user's preferred height without scheduling a resize
     // back to the OS. A clip change drops the custom shape but keeps the height.
     fun recordDrag(panels: PlayerPanels, canvas: PlayerSize, sourceAspect: Float) {
-        panels.currentHeight = canvas.height
+        if (canvas.height != target(panels,sourceAspect).height) panels.currentHeight = canvas.height
         val natural = PlayerSize.fit(canvas.height,ratio.resolve(sourceAspect))
         draggedAspect = canvas.aspect.takeUnless {
             natural.matchesWindow(canvas.width.toFloat(),canvas.windowHeight.toFloat())
@@ -235,12 +243,26 @@ internal class VideoFraming {
     }
 }
 
-/** These choices belong to the open player window, not to an individual clip. */
-internal class PlayerPanels(val homeSize: PlayerSize = PlayerSize.HOME) {
-    var pictureHeight by mutableIntStateOf(homeSize.height)
+/** Only deliberate size changes are preferences. Never save OS acknowledgements or aspect clamps. */
+internal class PlayerPanels(
+    val homeSize: PlayerSize = PlayerSize.HOME,
+    normalScale: Float = 1f,
+    focusScale: Float = 0f,
+    private val saveScale: (focused: Boolean, scale: Float) -> Unit = { _, _ -> }
+) {
+    private fun restoredHeight(scale: Float): Int? =
+        scale.takeIf { it.isFinite() && it > 0f }?.let {
+            (homeSize.height * it).roundToInt().coerceIn(PlayerSize.MIN,PlayerSize.MAX)
+        }
+    private var preferredFocusHeight = restoredHeight(focusScale)
+    var pictureHeight by mutableIntStateOf(restoredHeight(normalScale) ?: homeSize.height)
+        private set
     var locked by mutableStateOf(false)
     var focusHeight by mutableStateOf<Int?>(null)
+        private set
     val focused get() = focusHeight != null
+    // A temporary width cap on an ultrawide clip must not carry into the next clip.
+    val requestedHeight get() = if (focused) preferredFocusHeight ?: currentHeight else pictureHeight
     // PICO applies the resize and caption mode through the same window host.
     // Wait for layout acknowledgement (or its bounded timeout) before changing the bar.
     var sizedForFocus by mutableStateOf(false)
@@ -251,12 +273,25 @@ internal class PlayerPanels(val homeSize: PlayerSize = PlayerSize.HOME) {
     var currentHeight: Int
         get() = focusHeight ?: pictureHeight
         set(value) {
-            if (focused) focusHeight = value else pictureHeight = value
+            val height = value.coerceIn(PlayerSize.MIN,PlayerSize.MAX)
+            if (focused) {
+                preferredFocusHeight = height
+                focusHeight = height
+            } else pictureHeight = height
+            saveScale(focused,height.toFloat() / homeSize.height)
         }
     var focusSettings by mutableStateOf(false)
+    fun resetScales() {
+        pictureHeight = homeSize.height
+        preferredFocusHeight = null
+        if (focused) focusHeight = pictureHeight
+        saveScale(false,1f)
+        saveScale(true,0f)
+    }
     fun toggleFocus(height: Int, aspect: Float) {
         focusSettings = false
-        focusHeight = if (focused) null else PlayerSize.fit(height * 3 / 2,aspect).height
+        // Only an explicit focus adjustment overrides the current size on entry.
+        focusHeight = if (focused) null else PlayerSize.fit(preferredFocusHeight ?: height,aspect).height
     }
 
     var settingsOpen by mutableStateOf(false)
@@ -390,11 +425,12 @@ private fun WindowCaption(autoHide: Boolean) {
     val updater = LocalWindowContainerParamsUpdater.current
     val onStage = LocalSpatialContainerStateManager.current.isOnstage.value
     // Newly created windows start in Default. A no-op has no event to acknowledge.
-    var requested by remember { mutableStateOf(false) }
+    var applied by remember(updater) { mutableStateOf<Boolean?>(false) }
     LaunchedEffect(updater,autoHide,onStage) {
-        if (!onStage || requested == autoHide) return@LaunchedEffect
+        if (!onStage || applied == autoHide) return@LaunchedEffect
         val mode = if (autoHide) CaptionBarType.AutomaticHide else CaptionBarType.Default
-        requested = autoHide
+        // A cancelled or timed out request must not suppress a later retry.
+        applied = null
         repeat(2) { attempt ->
             when (val result = updater.setCaptionBarType(mode)) {
                 is WindowContainerParamsUpdater.UpdateResult.Failure -> {
@@ -402,6 +438,7 @@ private fun WindowCaption(autoHide: Boolean) {
                     else Log.w("CinePerch","Caption bar $mode failed: ${result.reason}")
                 }
                 else -> {
+                    applied = autoHide
                     Log.i("CinePerch","Window caption bar $mode")
                     return@LaunchedEffect
                 }
@@ -619,10 +656,12 @@ internal class AppWindows {
             val storage = viewingPreferences(viewer)
             val prefs = remember(storage) { context.getSharedPreferences(storage,0) }
             val options = remember(prefs) { PlaybackOptions(prefs) }
-            // A new window starts at Home's current height. Changing clips in the same
-            // window keeps the user's focus mode, scale and panel selection.
+            // Ratios are relative to this window's Home, scoped to the current account.
             val panels = remember(prefs) {
-                PlayerPanels(navigation.homeSize).apply {
+                PlayerPanels(navigation.homeSize,prefs.getFloat("playerScale",1f),
+                    prefs.getFloat("focusScale",0f)) { focused, scale ->
+                    prefs.edit().putFloat(if (focused) "focusScale" else "playerScale",scale).apply()
+                }.apply {
                     descending = prefs.getBoolean("descending",false)
                     newest = prefs.getBoolean("newest",false)
                 }

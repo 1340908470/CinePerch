@@ -28,6 +28,7 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.Playback
+import ink.tooru.bicobico.player.ScreenGeometry
 
 @Composable
 internal fun ChapterList(player: Playback?, chapters: List<VideoMark>, locked: Boolean) {
@@ -68,14 +69,14 @@ private fun NoticeAction(label: String, click: () -> Unit) {
 }
 
 @Composable
-internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp, top: Dp) {
+internal fun SkipNotice(player: Playback, state: PlayerMarks, width: Dp, top: Dp, geometry: ScreenGeometry) {
     if (player.previewMs != null) return
     val prompt = state.prompt
     val last = state.receipt
     val change = player.seekFeedback.change
     if (prompt == null && last == null && change == null) return
     Augment(anchor = NormalizedPoint3D.BottomFront, alignment = AugmentContentAlignment.TopRight,
-        offset = DpOffset3D(width * .475f,top,24.dp),enableMaterialBackground = false) {
+        offset = DpOffset3D(width * .475f - geometry.edgeInset.dp,top,geometry.inFront(24f).dp),enableMaterialBackground = false) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val slide by animateFloatAsState(if (shown) 1f else 0f,tween(170),label = "提示")

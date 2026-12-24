@@ -294,11 +294,25 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private var audioDecoder: String? = null
     private var entity: Entity? = null
     private var mesh: MeshResource? = null
-    private data class PanelGeometry(val width: Float, val height: Float, val source: Float, val fit: PictureFit, val arc: Int)
+    private val binding = PanelBinding()
+    private val dimmer = PanelBrightness()
+    private var brightness = 1f
+    var dimmerFallback by mutableStateOf(false)
+        private set
+
+    fun setPanelBrightness(value: Float) {
+        brightness = value
+        if (closed || format.vr) return
+        val parent = entity ?: return
+        val surface = mesh ?: return
+        dimmerFallback = !dimmer.update(parent,surface,panelOpacity(value,stereo))
+    }
+
     var curveUnavailable by mutableStateOf(false)
         private set
-    private var geometry: PanelGeometry? = null
     private var foreground = true
+    var surfaceGeneration by mutableIntStateOf(0)
+        private set
     private var resumeOnStart = false
     private val inputPause = InputPause()
     var locked = false
@@ -369,6 +383,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
             output = next
             pending = null
             stereo = enabled
+            if (previous != null) setPanelBrightness(brightness)
             depthReady = false
             try {
                 if (player == null) openCompatibility(stream,start,input)
@@ -425,7 +440,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         } else bind(surface)
     }
 
-    fun attach(stream: Stream, start: Long, w: Float, h: Float, fit: PictureFit, arc: Int): Entity {
+    fun attach(stream: Stream, start: Long, requested: PanelGeometry): Entity {
         metrics.begin(stream)
         Diagnostics.media(MediaDetail(metrics.start,"selected",stream.codecId,stream.codecString,
             stream.bitrate,stream.fps,host = Uri.parse(stream.url).host))
@@ -433,9 +448,12 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val obj = Entity()
         entity = obj
         // SpatialView initialization and the first resize effect can arrive in either order.
-        val panel = createPanel(w,h,fit,arc)
+        val (panel,actual) = createPanel(requested)
+        binding.applied(actual,-1)
+        curveUnavailable = actual.arc != requested.arc
         mesh = panel
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
+        setPanelBrightness(brightness)
         Log.i("CinePerch", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
         Diagnostics.record(when {
             !fallback -> AppEvent.PLAYER_NATIVE
@@ -625,12 +643,14 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         if (w > 0 && h > 0) aspect = w.toFloat() / h
     }
 
-    private fun createPanel(w: Float, h: Float, fit: PictureFit, arc: Int): MeshResource {
+    private fun createPanel(requested: PanelGeometry): Pair<MeshResource,PanelGeometry> {
+        val (w,h,videoAspect,fit,arc) = requested
         screenAspect = w/h
-        val source = if (format.vr) screenAspect else displayAspect
+        val source = if (format.vr) screenAspect else videoAspect
+        var actual = requested
         fun flatFallback(e: Throwable): MeshResource {
             if (arc == 0) throw e
-            curveUnavailable = true
+            actual = requested.copy(arc = 0)
             Log.w("CinePerch","Curved mesh unavailable, using flat video: ${e.javaClass.simpleName}")
             return videoMesh(w,h,source,fit)
         }
@@ -641,28 +661,41 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         } catch (e: Exception) {
             flatFallback(e)
         }
-        geometry = PanelGeometry(w,h,displayAspect,fit,if (curveUnavailable) 0 else arc)
         if (format.render) (renderer ?: pending?.renderer)?.view(angle,screenAspect,stageFormat.takeIf { immersive })
         if (stereo) {
             val rect = videoRect(displayAspect,screenAspect,fit)
             stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
             (renderer ?: pending?.renderer)?.configure(stereoPrefs)
         }
-        Log.i("CinePerch","Video fit=$fit source=$displayAspect screen=$screenAspect arc=${geometry?.arc}")
-        return next
+        Log.i("CinePerch","Video fit=$fit source=$videoAspect screen=$screenAspect arc=${actual.arc}")
+        return next to actual
     }
 
-    fun resize(w: Float, h: Float, fit: PictureFit, arc: Int) {
-        val obj = entity ?: return
-        if (w <= 0f || h <= 0f || geometry == PanelGeometry(w,h,displayAspect,fit,arc)) return
-        val next = try { createPanel(w,h,fit,arc) } catch (e: Exception) {
+    fun applyPanel(requested: PanelGeometry, surface: Int): Boolean {
+        if (closed || requested.width <= 0f || requested.height <= 0f) return true
+        if (!binding.needsUpdate(requested,surface)) return true
+        val obj = entity ?: return false
+        val (next,actual) = try { createPanel(requested) } catch (e: Exception) {
             Log.w("CinePerch","Video mesh unavailable: ${e.javaClass.simpleName}")
-            return
+            return false
         }
-        obj.components[VideoPlayerComponent::class.java]?.setMesh(next)
-        obj.components[VideoComponent::class.java]?.setMesh(next)
-        mesh?.close()
+        val previous = mesh
+        try {
+            val nativePanel = obj.components[VideoPlayerComponent::class.java]
+            if (nativePanel != null) nativePanel.setMesh(next)
+            else requireNotNull(obj.components[VideoComponent::class.java]).setMesh(next)
+        } catch (e: Exception) {
+            next.close()
+            Log.w("CinePerch","Video mesh not applied: ${e.javaClass.simpleName}")
+            return false
+        }
         mesh = next
+        binding.applied(actual,surface)
+        curveUnavailable = actual.arc != requested.arc
+        setPanelBrightness(brightness)
+        previous?.close()
+        Log.i("CinePerch","Video mesh applied arc=${actual.arc} surface=$surface")
+        return !curveUnavailable
     }
 
     private fun seekNative(player: CypressMediaPlayer, ms: Long) {
@@ -826,6 +859,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     fun visibility(active: Boolean) {
         if (closed || active == foreground || (!active && immersive)) return
         foreground = active
+        if (active) surfaceGeneration++
         if (!active) {
             resumeOnStart = !inputPause.active && autoplay && (playing || !ready || exo?.playWhenReady == true)
             if (playing) pause()
@@ -845,6 +879,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         source?.close()
         panelAudio?.close()
         exo?.clearVideoSurface(); exo?.release()
+        dimmer.close()
         entity?.destroy()
         native?.close()
         pending?.close()
@@ -889,12 +924,22 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         val w = converter.dpToLength(maxWidth, LengthUnit.Meters) * scale
         val h = converter.dpToLength(maxHeight, LengthUnit.Meters) * scale
         val visibleWidth = maxWidth.value * videoRect(session.displayAspect,w/h,fit).width
-        val depth = (8f + screenDepth(visibleWidth,arc)).dp
+        val depth = (8f + if (session.curveUnavailable) 0f else screenDepth(visibleWidth,arc)).dp
+        val requested = PanelGeometry(w,h,session.displayAspect,fit,arc)
+        val latest by rememberUpdatedState(requested)
         SpatialView(modifier = Modifier.fillMaxSize().depth(depth), initial = { content, _ ->
             try {
-                content.addEntity(session.attach(stream, start, w, h, fit, arc))
+                content.addEntity(session.attach(stream,start,latest))
             } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}",cause = e) }
         })
-        LaunchedEffect(w,h,session.displayAspect,fit,arc) { session.resize(w,h,fit,arc) }
+        val surface = if (session.ready) session.surfaceGeneration else -1
+        LaunchedEffect(session,requested,surface) {
+            // A restored component may become writable a little after ON_START.
+            // One cancellable retry is enough; never rebuild meshes on a timer.
+            if (!session.applyPanel(requested,surface) && surface >= 0) {
+                delay(300)
+                session.applyPanel(requested,surface)
+            }
+        }
     }
 }

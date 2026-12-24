@@ -39,9 +39,9 @@ class PlayerSizeTest {
 
     @Test fun openingWaitsForTheRequestedCanvasAndExtraClearance() {
         val portrait = PlayerSize.fit(768,9f/16)
-        assertFalse(portrait.matchesWindow(1536f,932f))
-        assertTrue(portrait.matchesWindow(432f,877f))
-        assertTrue(PlayerSize.HOME.matchesWindow(1536f,932f))
+        assertFalse(portrait.matchesWindow(1536f,964f))
+        assertTrue(portrait.matchesWindow(432f,916f))
+        assertTrue(PlayerSize.HOME.matchesWindow(1536f,964f))
         assertFalse(PlayerSize.HOME.matchesWindow(1536f,816f))
     }
 
@@ -150,11 +150,13 @@ class PlayerSizeTest {
         val framing = VideoFraming()
         framing.scale(panels,700)
         panels.toggleFocus(panels.currentHeight,16f/9)
-        assertEquals(1050,panels.currentHeight)
+        assertEquals(700,panels.currentHeight)
         framing.scale(panels,1240)
         assertEquals(1240,framing.target(panels,16f/9).height)
         panels.toggleFocus(panels.currentHeight,16f/9)
         assertEquals(700,framing.target(panels,16f/9).height)
+        panels.toggleFocus(panels.currentHeight,16f/9)
+        assertEquals(1240,framing.target(panels,16f/9).height)
     }
 
     @Test fun systemMinWidthIsNotAUserOverrideForNarrowPortrait() {
@@ -181,7 +183,7 @@ class PlayerSizeTest {
         current.toggleFocus(current.pictureHeight,current.homeSize.aspect)
         current.enterFeed()
         assertTrue(current.focused)
-        assertEquals(1224,current.focusHeight)
+        assertEquals(816,current.focusHeight)
         val next = PlayerPanels(PlayerSize.fromHome(2000,1000))
         assertFalse(next.focused)
         assertEquals(1000,next.pictureHeight)
@@ -243,7 +245,7 @@ class PlayerSizeTest {
             val size = PlayerSize.fit(520,ratio)
             assertEquals(width,size.width)
             assertEquals(520,size.height)
-            assertEquals(594,size.windowHeight)
+            assertEquals(668,size.windowHeight)
         }
     }
 
@@ -335,7 +337,7 @@ class PlayerSizeTest {
         val aspect = framing.ratio.resolve(16f/9)
         assertEquals(PlayerSize(408,544),PlayerSize.fit(408,aspect))
         state.toggleFocus(408,aspect)
-        assertEquals(612,state.focusHeight)
+        assertEquals(408,state.focusHeight)
         assertTrue(state.focused)
         state.focusSettings = true
         state.toggleFocus(408,aspect)

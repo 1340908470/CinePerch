@@ -42,6 +42,7 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.videoRect
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.WindowMeasurements
 import ink.tooru.bicobico.player.ScreenLayout
 import ink.tooru.bicobico.player.screenGeometry
 import com.pico.spatial.ui.foundation.layout.zOffset
@@ -255,6 +256,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     LaunchedEffect(session,stereo,opts.tuning,opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance) {
         if (session != null && (stereo || format.split)) session.stereoOptions(opts.tuning,stereo && opts.flip,opts.edgeBlur,opts.edgeFeather,opts.brightness,opts.depthPerformance)
     }
+    LaunchedEffect(session,opts.brightness) {
+        session?.setPanelBrightness(opts.brightness)
+    }
     LaunchedEffect(session?.volume,session?.muted) {
         if (session != null) {
             volume = session.volume
@@ -464,10 +468,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val sideHeight = layout.height
     val screen = CinemaSettings.screen
     val spaceScale = windowDistanceScale(screen != ScreenLayout.FLAT && !immersive)
-    val planarOnly = stereo || format.render || session?.curveUnavailable == true
-    val geometry = remember(screen,layout,sourceAspect,framing.fit,spaceScale,planarOnly,opts.panelTilt) {
+    val planarOnly = stereo || format.render
+    // A transient mesh failure must not turn the saved request into a new flat request.
+    val requestedGeometry = remember(screen,layout,sourceAspect,framing.fit,spaceScale,planarOnly,opts.panelTilt) {
         screenGeometry(screen,layout,sourceAspect,framing.fit,spaceScale,planarOnly,opts.panelTilt)
     }
+    val geometry = requestedGeometry.effective(session?.curveUnavailable == true)
     val bounds = Modifier.windowConstraints(
         minWidth = PlayerSize.MIN_WIDTH.dp, minHeight = PlayerSize.hostHeight(PlayerSize.MIN).dp,
         maxWidth = PlayerSize.MAX_WIDTH.dp, maxHeight = PlayerSize.hostHeight(PlayerSize.MAX).dp)
@@ -480,8 +486,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     // transparent until the first requested size is measured or the system times out.
     var opening by remember { mutableStateOf(true) }
     var sizing by remember(preferredAspect,focused,request) { mutableStateOf(true) }
+    val measurements = remember(preferredAspect,focused,request) { WindowMeasurements(target) }
     LaunchedEffect(preferredAspect,focused,request) {
-        val sent = with(density) {
+        val sent = !measurements.matches(measured) && with(density) {
             SpatialContainerUtils.resizeCurrentWindowContainer(context,
                 target.windowWidth.dp.roundToPx(),target.windowHeight.dp.roundToPx())
         }
@@ -491,14 +498,15 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 size != null && target.matchesWindow(size.width.toFloat(),size.windowHeight.toFloat())
             }
         }
+        measurements.settled(measured)
         panels.windowSized(focused)
         sizing = false
     }
-    LaunchedEffect(measured,sizing) {
+    LaunchedEffect(measured,sizing,immersive,measurements) {
         val canvas = measured ?: return@LaunchedEffect
         if (sizing || immersive) return@LaunchedEffect
-        framing.recordDrag(panels,canvas,sourceAspect)
         delay(160)
+        if (measurements.isDrag(canvas)) framing.recordDrag(panels,canvas,sourceAspect)
         android.util.Log.i("CinePerch","Player measured ${canvas.width}x${canvas.height} dp, window ${canvas.windowWidth}x${canvas.windowHeight}")
     }
     if (opening && sizing && failure == null) {
@@ -543,8 +551,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         QualityMenu(input,active,source.live,inset) { retry(it) }
     }
     val stageNavigator = LocalSpatialNavigator.current
-    val focusAction = rememberFocusAction(panels,session,input,clip,account,layout,
-        framing.draggedAspect ?: preferredAspect,playingTitle) { qualityNotice = it }
+    val focusAction = rememberFocusAction(panels,session,input,clip,account,framing,layout,
+        preferredAspect,playingTitle) { qualityNotice = it }
     val assistantNavigation = episodeNavigation ?: if (!clip.live && queueIndex >= 0) PlayerNavigation(
         previous = queue.getOrNull(queueIndex - 1)?.let { item -> { open(item) } },
         next = queue.getOrNull(queueIndex + 1)?.let { item -> { open(item) } }
@@ -634,10 +642,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     }
     // The settings panel and the bar can both contain these shortcuts.
     // Only the portrait bar needs to hoist its popup to the picture.
-    var portraitStereoOpen by remember(portrait,panels.locked,active,immersive) { mutableStateOf(false) }
+    var portraitStereoOpen by remember(portrait,panels.locked,active,immersive,geometry.arc > 0) { mutableStateOf(false) }
     val stereoTool: @Composable () -> Unit = {
         val bar = LocalPlayerBar.current
-        val onPicture = portrait && bar
+        val onPicture = portrait && bar && geometry.arc == 0
         var localOpen by remember(panels.locked,active,portrait) { mutableStateOf(false) }
         val stereoOpen = if (onPicture) portraitStereoOpen else localOpen
         fun setOpen(value: Boolean) {
@@ -661,7 +669,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val subtitles = rememberSubtitles(detail?.clip,cachedSubtitles,settingsVisible && panels.settingsTab == 0,prefs)
     val settingsContent: @Composable () -> Unit = {
         var communityOpen by remember(panels.settingsTab,clip.live,panels.locked,settingsVisible) { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = if (communityOpen) 16.dp else 4.dp)) {
             if (communityOpen) {
                 Row(Modifier.fillMaxWidth().height(54.dp),verticalAlignment = Alignment.CenterVertically) {
                     BackButton { communityOpen = false }
@@ -685,10 +693,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             PanelPager(categories,motion,
                 enabled = !panels.locked) { category ->
                 if (category == INFO_TAB) {
-                    PlaybackInfoPanel(clip,playingTitle,quality,input,session,Modifier.weight(1f))
+                    PlaybackInfoPanel(clip,playingTitle,quality,input,session,Modifier.weight(1f).padding(horizontal = 12.dp))
                     return@PanelPager
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (category == 0 && !clip.live && !multiLine && !controls.showTimeline) Timeline(session, width = 296)
                     if (category == 0 && !clip.live && !controls.showSkips) {
@@ -718,10 +726,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         if (active && marks != null && !panels.locked) {
             val noticeTop = if (immersive || barHeight <= 0 || !showTools) 36.dp
                 else (layout.barOffset + barHeight + 16).dp
-            SkipNotice(session,marks,maxWidth,noticeTop)
+            SkipNotice(session,marks,maxWidth,noticeTop,geometry)
         }
         if (!immersive && active && marks != null && session.duration > 0 && timeline.showTopBar) {
-            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels)
+            TopTimeline(session,timeline,marks,maxWidth,panels.locked,opts.showTopLabels,geometry)
         }
     }
 
@@ -844,9 +852,9 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     val showOverlay = windowFocused || (spatial.isOnstage.value && spatial.isSighted.value)
                     Box(Modifier.fillMaxSize().trackActivity(focusControls)
                         .panoramaInput(session,panels.locked,focusControls)) {
-                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,focusControls,bullets = { links ->
+                        PlaybackGestures(session,clip,opts,panels.locked,timeline.chapters,focusControls,geometry,bullets = { links ->
                             if (!immersive && dan && showOverlay)
-                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links,opts.danStyle)
+                                BulletLayer(session,bullets,chat,alpha,size,rows,opts.danDuration,windowFocused,opts.spatialDan,links,opts.danStyle,geometry)
                         }) {
                             if (!session.stereo && !format.vr && framing.fit == PictureFit.FIT) {
                                 val displayAspect = session.displayAspect
@@ -864,22 +872,26 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                                     }
                                 }
                             }
-                            VideoPanel(session,input,start,framing.fit,windowFocused,geometry.arc)
+                            VideoPanel(session,input,start,framing.fit,windowFocused,requestedGeometry.arc)
                         }
                         if (showOverlay) subtitles.timeline?.let {
-                            SubtitleLayer(session,it,Modifier.align(Alignment.BottomCenter).zOffset { 14.dp.toPx() })
+                            SubtitleLayer(session,it,Modifier.align(Alignment.BottomCenter)
+                                .padding(horizontal = geometry.insetX(14f).dp,vertical = geometry.insetY(14f).dp)
+                                .zOffset { geometry.inFront(14f).dp.toPx() })
                         }
                     }
                 }
             }
             if (focusControls != null && failure == null && (panels.locked || session == null)) {
                 // A locked player still needs a way to summon its unlock button.
-                Box(Modifier.matchParentSize().zOffset { 16.dp.toPx() }.target { focusControls.reveal() })
+                Box(Modifier.matchParentSize().zOffset { geometry.inFront(16f).dp.toPx() }.target { focusControls.reveal() })
             }
-            if (qualityNotice.isNotEmpty() && active) Text(qualityNotice, color = Color.White,
-                modifier = Modifier.align(Alignment.BottomCenter).zOffset { 16.dp.toPx() }.background(Color.Black.copy(.7f)).padding(12.dp))
-            if (conversionFailed && active) Text("实时转换不可用，已恢复 2D", color = Color.White,
-                modifier = Modifier.align(Alignment.BottomCenter).zOffset { 16.dp.toPx() }.background(Color.Black.copy(.7f)).padding(12.dp))
+            if (active && (conversionFailed || qualityNotice.isNotEmpty())) {
+                Text(if (conversionFailed) "实时转换不可用，已恢复 2D" else qualityNotice, color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = geometry.insetX(16f).dp,vertical = geometry.insetY(16f).dp)
+                        .zOffset { geometry.inFront(16f).dp.toPx() }.background(Color.Black.copy(.7f)).padding(12.dp))
+            }
             if (failure != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text(failure, color = Color.White, fontSize = 20.sp)
@@ -929,7 +941,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     }
                     Tool(R.drawable.ic_player_focus_exit,"退出全景",selected = true) { toggleStage() }
                 }
-            } else if (showTools) PlayerTools(session,active,source.live,controls,settings = settingsVisible,focused = focused,locked = panels.locked,
+            } else if (showTools) PlayerTools(session,active,source.live,controls,geometry,barWidth,settings = settingsVisible,focused = focused,locked = panels.locked,
                 stacked = stacked, focusControls = focusControls, keepOpen = portraitStereoOpen || failure != null,
                 onBarSize = { barSize = it },
                 bottomTiltDegrees = opts.playerBarTiltDegrees,
@@ -941,8 +953,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 loading = loading)
         }
         // The portrait toolbar extends under both side windows. Anchor to the picture instead.
-        if (portrait && portraitStereoOpen) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)) {
+        if (portrait && portraitStereoOpen && geometry.arc == 0) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = PlayerSize.footer(maxHeight.value).dp)) {
                 Box(Modifier.size(2.dp)) {
                     StereoPopup(active,stereo,opts,true,{ portraitStereoOpen = false }) { switchStereo(it) }
                 }

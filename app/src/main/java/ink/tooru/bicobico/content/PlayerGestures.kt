@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.semantics.*
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.layout.zOffset
+import ink.tooru.bicobico.player.ScreenGeometry
+import ink.tooru.bicobico.player.panelOpacity
+import ink.tooru.bicobico.player.videoBrightness
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.StereoTuning
@@ -37,6 +40,8 @@ import kotlinx.coroutines.flow.first
 import okhttp3.Request
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 
 internal object DanmakuDefaults {
     const val SPATIAL = true
@@ -95,7 +100,10 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
     val lines = mutableIntStateOf(prefs.getInt("rows",DanmakuDefaults.LINES))
     val volume = mutableFloatStateOf(prefs.getFloat("volume",1f))
     val muted = mutableStateOf(prefs.getBoolean("muted",false))
-    var brightness by mutableFloatStateOf(prefs.getFloat("brightness",1f))
+    private var level by mutableFloatStateOf(videoBrightness(prefs.getFloat("brightness",1f)))
+    var brightness: Float
+        get() = level
+        set(value) { level = videoBrightness(value) }
     var holdSpeed by mutableFloatStateOf(prefs.getFloat("holdSpeed",2f))
     val tuningState = mutableStateOf(StereoTuning(
         prefs.getFloat("stereoDisparity",stereoDisparity(prefs.getFloat("depthAmount",.25f),false)),
@@ -203,6 +211,15 @@ internal enum class VideoGesture {
 internal fun seekTarget(start: Long, fraction: Float, duration: Long): Long =
     (start + fraction.coerceIn(-1f,1f).times(minOf(duration,180000L)).toLong()).coerceIn(0,duration.coerceAtLeast(0))
 
+// Ignore small vertical pinch drift before changing a persistent brightness setting.
+internal fun dragBrightness(start: Float, dy: Float, height: Int, slop: Float): Float? {
+    if (height <= 0 || !dy.isFinite()) return null
+    val deadZone = maxOf(2f * slop, height * .03f)
+    val travel = abs(dy) - deadZone
+    if (travel <= 0f) return null
+    return videoBrightness(start - sign(dy) * travel / height * 1.5f)
+}
+
 // A hover pointer from an Augment can accompany the new press on the video.
 internal fun canvasDown(changes: List<PointerInputChange>): PointerInputChange? =
     changes.singleOrNull { it.pressed }?.takeUnless { it.previousPressed || it.isConsumed }
@@ -292,7 +309,7 @@ internal fun bulletHitDistance(rect: androidx.compose.ui.geometry.Rect, point: a
 
 @Composable
 internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,locked: Boolean,
-                              chapters: List<VideoMark>,focusControls: FocusControls?,
+                              chapters: List<VideoMark>,focusControls: FocusControls?,geometry: ScreenGeometry,
                               bullets: @Composable (BulletLinks?) -> Unit,content: @Composable () -> Unit) {
     if (p.format.vr) {
         Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
@@ -336,8 +353,8 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
     }
     fun adjust(left: Boolean, value: Float) {
         if (left) {
-            options.brightness = value.coerceIn(.12f,1f)
-            feedback = "亮度  ${(options.brightness*100).toInt()}%"
+            options.brightness = value
+            feedback = "亮度  ${(options.brightness*100).roundToInt()}%"
         } else {
             p.adjustVolume(value)
             feedback = "音量  ${(p.volume*100).toInt()}%"
@@ -359,6 +376,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                 while (true) {
                     val event = awaitPointerEvent()
                     if (event.type == PointerEventType.Scroll) event.changes.forEach { change ->
+                        if (change.isConsumed || abs(change.scrollDelta.y) <= abs(change.scrollDelta.x)) return@forEach
                         val left = change.position.x < size.width/2
                         adjust(left,(if (left) options.brightness else p.volume)-change.scrollDelta.y.coerceIn(-1f,1f)*.05f)
                         change.consume()
@@ -445,7 +463,12 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             target = seekTarget(initial,delta.x/size.width,p.duration)
                             p.previewMs = target
                             feedback = timeLabel((target ?: 0)/1000)+" / "+timeLabel(p.duration/1000)
-                        } else if (gesture == VideoGesture.LEVEL) adjust(left,base-delta.y/size.height*1.5f)
+                        } else if (gesture == VideoGesture.LEVEL) {
+                            if (left) {
+                                val next = dragBrightness(base,delta.y,size.height,slop)
+                                if (next != null || base != options.brightness) adjust(true,next ?: base)
+                            } else adjust(false,base-delta.y/size.height*1.5f)
+                        }
                         step.consume()
                     }
                 } finally {
@@ -462,16 +485,20 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             }
         },contentAlignment = Alignment.Center) {
         content()
+        // Only older runtimes without a working mesh material need the planar fallback.
+        if (p.dimmerFallback) {
+            val dim = panelOpacity(options.brightness,p.stereo)
+            if (dim > 0f) Box(Modifier.matchParentSize().zOffset { geometry.inFront(8f).dp.toPx() }
+                .background(Color.Black.copy(dim)))
+        }
         // Keep the canvas gaze target behind all bullet planes.
-        if (!locked) Spacer(Modifier.matchParentSize().zOffset { 10.dp.toPx() }
+        if (!locked) Spacer(Modifier.matchParentSize().zOffset { geometry.inFront(10f).dp.toPx() }
             .spatialHoverEffect { _ -> alpha(1f) })
         bullets(links)
-        Box(Modifier.matchParentSize().zOffset { 18.dp.toPx() }
-            .background(if (p.stereo) Color.Transparent else Color.Black.copy((1f-options.brightness).coerceAtLeast(0f))),
-            contentAlignment = Alignment.Center) {
-            val previewTime = p.previewMs
-            val previewChapter = previewTime?.let { chapters.chapterAt(it) }
-            if (feedback.isNotEmpty() || previewChapter != null) Column(Modifier.background(Color.Black.copy(.75f),RoundedCornerShape(17.dp))
+        val previewTime = p.previewMs
+        val previewChapter = previewTime?.let { chapters.chapterAt(it) }
+        if (feedback.isNotEmpty() || previewChapter != null) {
+            Column(Modifier.zOffset { geometry.inFront(18f).dp.toPx() }.background(Color.Black.copy(.75f),RoundedCornerShape(17.dp))
                 .padding(14.dp,9.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                 if (target != null) preview?.let { Image(it.asImageBitmap(),"进度预览",Modifier.size(170.dp,96.dp)) }
                 previewChapter?.let {

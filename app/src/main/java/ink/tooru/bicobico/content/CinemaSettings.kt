@@ -6,7 +6,11 @@ import android.os.Build
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.pico.spatial.ui.platform.LengthUnit
+import com.pico.spatial.ui.platform.LocalSpatialContainerStateManager
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.ProvidePhysicalLengthConverter
 import com.pico.spatial.ui.platform.ScaledType
@@ -16,6 +20,7 @@ import ink.tooru.bicobico.player.ScreenGeometry
 import ink.tooru.bicobico.player.spatialScale
 import kotlin.math.roundToInt
 import ink.tooru.bicobico.platform.SystemCinema
+import kotlinx.coroutines.delay
 
 // Headset-level options are shared by Home and the currently open player.
 internal object CinemaSettings {
@@ -58,18 +63,35 @@ internal object CinemaSettings {
     }
 }
 
-// PICO updates its converters on distance changes even when the measured window stays
-// the same size. Read them in isolation so the video's own coordinate system is unchanged.
+// The view can acquire its final physical scale after composition without a new
+// dp measurement. Read both converters together so the ratio is from one instant.
 @Composable
 internal fun windowDistanceScale(enabled: Boolean): Float {
     if (!enabled) return 1f
     var scale by remember { mutableFloatStateOf(1f) }
+    val onstage = LocalSpatialContainerStateManager.current.isOnstage.value
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     ProvidePhysicalLengthConverter(ScaledType.Scaled) {
-        val reference = LocalPhysicalLengthConverter.current.dpToLength(1000.dp,LengthUnit.Meters)
+        val scaled = LocalPhysicalLengthConverter.current
         ProvidePhysicalLengthConverter(ScaledType.Unscaled) {
-            val physical = LocalPhysicalLengthConverter.current.dpToLength(1000.dp,LengthUnit.Meters)
-            val value = spatialScale(physical,reference)
-            SideEffect { scale = value }
+            val unscaled = LocalPhysicalLengthConverter.current
+            fun sample() {
+                val reference = scaled.dpToLength(1000.dp,LengthUnit.Meters)
+                val physical = unscaled.dpToLength(1000.dp,LengthUnit.Meters)
+                if (physical > 0 && reference > 0) {
+                    val value = spatialScale(physical,reference)
+                    if (kotlin.math.abs(value-scale) >= .001f) scale = value
+                }
+            }
+            SideEffect { sample() }
+            if (onstage) LaunchedEffect(lifecycle,scaled,unscaled) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    // Catch delayed placement and surface restoration. The slow
+                    // check covers a missed push event, with no frame callbacks.
+                    repeat(8) { sample(); delay(180) }
+                    while (true) { sample(); delay(900) }
+                }
+            }
         }
     }
     return scale
