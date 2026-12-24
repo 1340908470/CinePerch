@@ -5,13 +5,16 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
+    id("com.google.devtools.ksp") version "2.1.20-2.0.1"
 }
 
 val picoEmulator = providers.gradleProperty("picoEmulator").orNull == "true"
 
+ksp { arg("appfunctions:aggregateAppFunctions","true") }
+
 android {
     namespace = "ink.tooru.bicobico"
-    compileSdk = 35
+    compileSdk = 36
     packaging {
         dex { useLegacyPackaging = true }
         jniLibs {
@@ -29,8 +32,8 @@ android {
         applicationId = "app.cineperch.player"
         minSdk = 35
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.3.1"
+        versionCode = 27
+        versionName = "1.4.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -61,6 +64,11 @@ android {
 }
 
 dependencies {
+    // Last AndroidX AppFunctions line targeting API 36 / AGP 8. Runtime support is optional.
+    val appFunctions = "1.0.0-alpha08"
+    implementation("androidx.appfunctions:appfunctions:$appFunctions")
+    implementation("androidx.appfunctions:appfunctions-service:$appFunctions")
+    ksp("androidx.appfunctions:appfunctions-compiler:$appFunctions")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     if (picoEmulator) {
         implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
@@ -79,7 +87,9 @@ dependencies {
     implementation("io.coil-kt:coil-gif:2.7.0")
     testImplementation("org.json:json:20240303")
     implementation(libs.androidx.core.ktx)
-    implementation(platform(libs.spatial.bom))
+    // CI can compile against a candidate PICO BOM without changing the reproducible default.
+    val picoVersion = providers.gradleProperty("picoSpatialVersion").orElse(libs.versions.spatialBom).get()
+    implementation(platform("${libs.spatial.bom.get().module}:$picoVersion"))
     implementation(libs.spatial.core)
     implementation(libs.spatial.ui.platform)
     implementation(libs.spatial.ui.foundation)

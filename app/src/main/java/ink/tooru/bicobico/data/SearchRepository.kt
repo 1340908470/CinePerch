@@ -47,14 +47,18 @@ internal interface SearchRepository {
 
 internal class RemoteSearchRepository(private val account: Account) : SearchRepository {
     override suspend fun lookup(term: String,kind: SearchKind,page: Int,order: String): Results = with(account) {
-    val params = mutableMapOf("keyword" to term.trim(),"search_type" to kind.api,"page" to page.toString(),
-        "page_size" to "20","platform" to "pc","web_location" to "1430654")
-    if (kind == SearchKind.VIDEO && order.isNotEmpty()) params["order"] = order
-    val query = params.entries.joinToString("&") { it.key+"="+URLEncoder.encode(it.value,"UTF-8") }
-    val signed = webQuery(params)
-    val data = if (signed != null) read("/x/web-interface/wbi/search/type?$signed")
-        else read("/x/web-interface/search/type?$query")
-    searchResults(data,kind,page)
+        // A complete BV number already identifies one video. Use the same detail lookup as playback.
+        if (kind == SearchKind.VIDEO && Regex("BV[0-9A-Za-z]{10}").matches(term.trim())) {
+            if (page != 1) return@with Results(emptyList(),false)
+            val clip = Bili.details(Clip("","","",term.trim())).clip
+            return@with Results(listOf(SearchHit(clip)),false)
+        }
+        val params = mutableMapOf("keyword" to term.trim(),"search_type" to kind.api,"page" to page.toString(),
+            "page_size" to "20","platform" to "pc","web_location" to "1430654")
+        if (kind == SearchKind.VIDEO && order.isNotEmpty()) params["order"] = order
+        // Guest sessions have no saved navigation context when a voice search is the first action.
+        val query = profileQuery(params)
+        searchResults(read("/x/web-interface/wbi/search/type?$query"),kind,page)
     }
 }
 

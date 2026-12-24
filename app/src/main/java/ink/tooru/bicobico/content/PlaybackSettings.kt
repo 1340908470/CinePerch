@@ -37,6 +37,9 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.ScreenLayout
+import ink.tooru.bicobico.player.FocusPlayer
+import ink.tooru.bicobico.player.ScreenGeometry
 import ink.tooru.bicobico.player.SkipPolicy
 import ink.tooru.bicobico.player.SkipMode
 import ink.tooru.bicobico.player.TimelineOptions
@@ -541,7 +544,7 @@ private fun CdnSettings(stream: Stream, selected: Int, select: (Int) -> Unit) {
 }
 
 @Composable
-internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,layout: PlayerSize,
+internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoFraming,layout: PlayerSize,geometry: ScreenGeometry,
     preferredAspect: Float,p: Playback?,live: Boolean,opts: PlaybackOptions,stereo: Boolean,
     active: Boolean, changeStereo: (Boolean) -> Unit, changeAudio: (AudioMode) -> Unit,
     stream: Stream?, cdnPreference: Int, selectLine: (Int) -> Unit,
@@ -556,6 +559,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 WindowScale("播放窗口",layout.height,panels.homeSize.height,
                     PlayerSize.MIN..PlayerSize.maxHeight(framing.draggedAspect ?: preferredAspect),
                     "还原",{ framing.reset(panels) }) { framing.scale(panels,it) }
+                Separator()
+                CinemaOptions(geometry,panels.focused)
                 Separator()
                 DropdownSetting<PictureRatio?>("窗口比例",framing.ratio.takeIf { framing.draggedAspect == null },
                     PictureRatio.entries,{ it?.label ?: "手动" }) { if (it != null) framing.selectRatio(it) }
@@ -609,8 +614,10 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
             if (panels.locked) return
             if (!live) TimelineSettings(opts,openCommunitySettings)
             Group("") {
-                Setting("侧面板倾斜",opts.tiltEnabled) { opts.tiltEnabled = it }
-                if (opts.tiltEnabled) {
+                val automatic = CinemaSettings.screen != ScreenLayout.FLAT
+                Setting("侧面板倾斜",automatic || opts.tiltEnabled,available = !automatic,
+                    hint = if (automatic) "当前大屏布局自动调整倾斜角度" else null) { opts.tiltEnabled = it }
+                if (opts.tiltEnabled && !automatic) {
                     Separator()
                     StepSetting("倾斜角度",opts.tiltDegrees,panelTiltRange,1,"${opts.tiltDegrees}°") {
                         opts.tiltDegrees = it
@@ -656,6 +663,9 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
         when (category) {
             0 -> {
                 framing.reset(panels)
+                CinemaSettings.selectScreen(ScreenLayout.FLAT)
+                CinemaSettings.selectFacing(false)
+                CinemaSettings.selectPlayer(FocusPlayer.INTERNAL)
                 opts.brightness = 1f
                 opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f)
                 if (!live) { p?.changeSpeed(1f); selectLine(CDN_AUTO) }

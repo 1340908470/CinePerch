@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.*
 
 internal fun SpatialNavigator.openGallery(images: List<Picture>, index: Int) {
-    openWindowContainer("Gallery",tag = java.util.UUID.randomUUID().toString(),bundle = Bundle().apply {
+    openWindowContainer(if (CinemaSettings.faceViewer) FACING_GALLERY else "Gallery",tag = java.util.UUID.randomUUID().toString(),bundle = Bundle().apply {
         putStringArrayList("urls",ArrayList(images.map { it.url }))
         putInt("index",index)
     })

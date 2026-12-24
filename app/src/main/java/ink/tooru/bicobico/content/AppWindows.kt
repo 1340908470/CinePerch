@@ -3,6 +3,7 @@ package ink.tooru.bicobico.content
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.window.Augment
@@ -21,9 +22,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.content.Context
 import android.os.Bundle
+import android.view.View
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.platform.LaunchActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import com.pico.spatial.ui.design.menu.Menu
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,10 +41,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.activity.ComponentActivity
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.*
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
@@ -54,6 +62,9 @@ import ink.tooru.bicobico.data.*
 import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.PANEL_WIDTH_DP
+import ink.tooru.bicobico.player.ScreenGeometry
+import ink.tooru.bicobico.player.ScreenLayout
 
 internal const val DEFAULT_PANEL_TILT = 10
 internal val panelTiltRange = 1..30
@@ -82,18 +93,51 @@ internal fun panelPopupLeft(center: Int, panelWidth: Int, menuWidth: Int, inset:
     return (center - menuWidth / 2).coerceIn(margin,room - margin)
 }
 
+// Window chrome follows the volume's front face, while a regular Compose root
+// is drawn on its back. Attach the material, content and input to one surface.
 @Composable
-internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: Int, content: @Composable () -> Unit) {
-    val angle by animateFloatAsState(tilt.toFloat(),tween(180),label = "侧面板倾斜")
+internal fun CaptionSurface(width: Dp, height: Dp, radius: Dp, content: @Composable (Modifier) -> Unit) {
+    val host = LocalView.current
+    DisposableEffect(host) {
+        // The transparent host must not intercept gaze or pinch events.
+        host.rootSurfaceControl?.setTouchableRegion(android.graphics.Region())
+        onDispose { host.rootSurfaceControl?.setTouchableRegion(null) }
+    }
+    Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
+        offset = DpOffset3D(0.dp,0.dp,0.dp), enableMaterialBackground = false,cornerRadius = radius) {
+        content(Modifier.size(width,height))
+    }
+}
+
+@Composable
+internal fun PlayerCanvas(bounds: Modifier, facing: Boolean, content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(bounds) {
+        if (!facing) {
+            content(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION))
+        } else {
+            // The Augment has independent depth bounds so curved edges aren't clipped.
+            val height = maxHeight * (1f - PlayerSize.TOOLBAR_FRACTION)
+            CaptionSurface(maxWidth,height,22.dp,content)
+        }
+    }
+}
+
+@Composable
+internal fun PlayerSideWindow(side: SubwindowPlacement, geometry: ScreenGeometry, sideHeight: Int, content: @Composable () -> Unit) {
+    val pose = geometry.side
+    // Both hinges move in the very same frame as the mesh. Never ease just their yaw.
+    val angle = if (geometry.mode == ScreenLayout.CYLINDER) pose.angle
+        else animateFloatAsState(pose.angle,tween(180),label = "侧面板倾斜").value
     val leftSide = side == SubwindowPlacement.Left
     val popups = remember { mutableStateListOf<PlayerPopupAnchor>() }
     val anchor = if (leftSide) NormalizedPoint3D.TopLeftFront else NormalizedPoint3D.TopRightFront
     val alignment = if (leftSide) AugmentContentAlignment.TopRight else AugmentContentAlignment.TopLeft
-    val gap = if (leftSide) (-24).dp else 24.dp
+    val gap = if (leftSide) (-pose.x).dp else pose.x.dp
+    val depth = pose.z.dp
     val rotation = panelRotation(side,angle)
-    val panelWidth = 360.dp
+    val panelWidth = PANEL_WIDTH_DP.dp
     Augment(
-        anchor = anchor, alignment = alignment, offset = DpOffset3D(gap,0.dp,0.dp),
+        anchor = anchor, alignment = alignment, offset = DpOffset3D(gap,0.dp,depth),
         rotation3D = rotation, cornerRadius = 24.dp, enableMaterialBackground = false
     ) {
         var bounds by remember { mutableStateOf<IntRange?>(null) }
@@ -113,7 +157,7 @@ internal fun PlayerSideWindow(side: SubwindowPlacement, tilt: Int, sideHeight: I
             // The same hinge, width and rotation keep the menu parallel to the
             // panel. Lift its entire surface, including the rounded background.
             Augment(anchor = anchor, alignment = alignment, rotation3D = rotation,
-                offset = DpOffset3D(gap,popup.top,12.dp),enableMaterialBackground = false) {
+                offset = DpOffset3D(gap,popup.top,depth + 12.dp),enableMaterialBackground = false) {
                 val density = LocalDensity.current
                 val above = popup.top + popup.height / 2 > sideHeight.dp / 2
                 val provider = remember(x,popup.height,above,density) {
@@ -197,6 +241,13 @@ internal class PlayerPanels(val homeSize: PlayerSize = PlayerSize.HOME) {
     var locked by mutableStateOf(false)
     var focusHeight by mutableStateOf<Int?>(null)
     val focused get() = focusHeight != null
+    // PICO applies the resize and caption mode through the same window host.
+    // Wait for layout acknowledgement (or its bounded timeout) before changing the bar.
+    var sizedForFocus by mutableStateOf(false)
+        private set
+    fun windowSized(forFocus: Boolean) {
+        if (forFocus == focused) sizedForFocus = forFocus
+    }
     var currentHeight: Int
         get() = focusHeight ?: pictureHeight
         set(value) {
@@ -238,11 +289,22 @@ internal class PlayerPanels(val homeSize: PlayerSize = PlayerSize.HOME) {
 internal class SearchRequest(val term: String = "")
 
 internal class HomeNavigation {
+    var activePlayer: String? = null
+    val playerId get() = activePlayer ?: if (CinemaSettings.faceViewer) FACING_PLAYER else PLAYER_WINDOW
     // Snapshot on player open. A hidden/minimized Home must not resize a running player.
     var homeSize by mutableStateOf(PlayerSize.HOME)
     var homeWindow: HomeWindow? = null
     var search by mutableStateOf<SearchRequest?>(null)
     var playingClip by mutableStateOf<Clip?>(null)
+    var requestedPlayback by mutableStateOf<RequestedPlayback?>(null)
+    var selectionRevision = 0L
+        private set
+
+    fun userSelectedVideo() {
+        selectionRevision++
+        requestedPlayback?.result?.complete(ink.tooru.bicobico.assistant.rejected("已切换视频"))
+        requestedPlayback = null
+    }
     var homeMaskDismissed by mutableStateOf(false)
     var homeHidden by mutableStateOf(false)
     var restoreHomeContainer: (() -> Boolean)? = null
@@ -306,6 +368,10 @@ internal class HomeWindow(private val minimize: () -> Boolean, private val show:
 
 internal const val PLAYER_WINDOW = "Player"
 internal const val CREATOR_WINDOW = "Creator"
+internal const val FACING_HOME = "FacingHome"
+internal const val FACING_PLAYER = "FacingPlayer"
+internal const val FACING_CREATOR = "FacingCreator"
+internal const val FACING_GALLERY = "FacingGallery"
 private const val CREATOR_MID = "profileMid"
 
 internal fun creatorWindowTag(mid: Long): String {
@@ -315,8 +381,33 @@ internal fun creatorWindowTag(mid: Long): String {
 
 private fun SpatialNavigator.openCreator(mid: Long) {
     if (mid <= 0) return
-    openWindowContainer(CREATOR_WINDOW,tag = creatorWindowTag(mid),
+    openWindowContainer(if (CinemaSettings.faceViewer) FACING_CREATOR else CREATOR_WINDOW,tag = creatorWindowTag(mid),
         bundle = Bundle().apply { putLong(CREATOR_MID,mid) })
+}
+
+@Composable
+private fun WindowCaption(autoHide: Boolean) {
+    val updater = LocalWindowContainerParamsUpdater.current
+    val onStage = LocalSpatialContainerStateManager.current.isOnstage.value
+    // Newly created windows start in Default. A no-op has no event to acknowledge.
+    var requested by remember { mutableStateOf(false) }
+    LaunchedEffect(updater,autoHide,onStage) {
+        if (!onStage || requested == autoHide) return@LaunchedEffect
+        val mode = if (autoHide) CaptionBarType.AutomaticHide else CaptionBarType.Default
+        requested = autoHide
+        repeat(2) { attempt ->
+            when (val result = updater.setCaptionBarType(mode)) {
+                is WindowContainerParamsUpdater.UpdateResult.Failure -> {
+                    if (attempt == 0) kotlinx.coroutines.delay(280L)
+                    else Log.w("CinePerch","Caption bar $mode failed: ${result.reason}")
+                }
+                else -> {
+                    Log.i("CinePerch","Window caption bar $mode")
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
 }
 
 internal class AppWindows {
@@ -327,10 +418,14 @@ internal class AppWindows {
     private val opener = SingleOpener()
     private var singlePreview by mutableStateOf<VideoPreview?>(null)
 
-    private fun openSingle(scope: kotlinx.coroutines.CoroutineScope, account: Account, clip: Clip, show: () -> Unit = {}) {
+    private fun openSingle(scope: kotlinx.coroutines.CoroutineScope, account: Account, clip: Clip,
+                           request: RequestedPlayback? = null, show: () -> Unit = {}) {
+        if (request == null) navigation.userSelectedVideo()
         val revision = account.revision
         opener.open(scope,clip) { preview ->
             if (account.revision != revision) return@open
+            if (request != null && (!request.result.isActive || !CinemaSettings.assistant)) return@open
+            navigation.requestedPlayback = request
             viewer = account.user?.id ?: 0
             browsing = null
             singlePreview = preview
@@ -342,27 +437,73 @@ internal class AppWindows {
     private var historyVersion by mutableIntStateOf(0)
     private var shared by mutableStateOf<Account?>(null)
 
+    private var facingHomeReady by mutableStateOf(false)
+
     @Composable
-    fun WindowContainerScope.Home() {
+    fun WindowContainerScope.Landing() {
+        // The manifest launcher stays planar. Only dismiss it once the native tilted
+        // Home actually came up. A failed launch must leave a usable settings page.
+        var redirect by remember { mutableStateOf(CinemaSettings.faceViewer || facingHomeReady) }
+        if (!redirect) {
+            Home()
+            return
+        }
+        val navigator = LocalSpatialNavigator.current
+        LaunchedEffect(navigator) {
+            val shown = try {
+                if (facingHomeReady) navigation.homeWindow?.restore()
+                navigator.openWindowContainer(FACING_HOME,"primary")
+                withTimeoutOrNull(3500) { snapshotFlow { facingHomeReady }.first { it } } == true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("CinePerch","Tilted Home unavailable: ${e.javaClass.simpleName}")
+                false
+            }
+            if (shown) navigator.closeWindowContainer() else redirect = false
+        }
+    }
+
+    @Composable
+    fun WindowContainerScope.Home(facing: Boolean = false) {
         PicoTheme {
             WindowName(LocalContext.current.getString(R.string.app_name))
             val navigator = LocalSpatialNavigator.current
             val openScope = rememberCoroutineScope()
-            val activity = LocalView.current.context.hostActivity() as? LaunchActivity
-                ?: LocalContext.current.hostActivity() as? LaunchActivity
+            val activity = LocalView.current.context.hostActivity() as? ComponentActivity
+                ?: LocalContext.current.hostActivity() as? ComponentActivity
             DisposableEffect(activity) {
                 // Finishing Player can make the app ineligible for background activity starts.
                 // Keep Home in its task and toggle its existing window instead.
                 navigation.markHomeStarted()
+                if (facing) facingHomeReady = true
+                var hiddenDecor = false
+                // Some PICO builds decline minimization. Android may re-show the
+                // decor after resume, including when the headset wakes during playback.
+                val resume = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME && hiddenDecor && activity != null) {
+                        activity.window.decorView.post {
+                            if (hiddenDecor && !activity.isFinishing && !activity.isDestroyed) {
+                                activity.window.decorView.visibility = View.INVISIBLE
+                            }
+                        }
+                    }
+                }
+                activity?.lifecycle?.addObserver(resume)
                 val home = HomeWindow(
                     minimizeContainer = { navigator.minimizeWindowContainer() },
                     restoreContainer = { navigator.restoreWindowContainer() },
                     minimize = {
-                        if (activity == null || activity.isFinishing ||
-                            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false
+                        if (activity == null || activity.isFinishing || activity.isDestroyed) false
                         else {
-                            val minimized = navigator.minimizeWindowContainer()
-                            if (!minimized) activity.decorHiddenByPlayer = true
+                            // A headset may have gone to sleep between the two window opens.
+                            // Still hide the decor in that case, before the next onResume.
+                            val minimized = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                                navigator.minimizeWindowContainer()
+                            if (!minimized) {
+                                hiddenDecor = true
+                                activity.window.decorView.visibility = View.INVISIBLE
+                            }
                             navigation.homeHidden = true
                             Log.i("CinePerch","Home hidden task=${activity.taskId} minimized=$minimized")
                             true
@@ -371,8 +512,9 @@ internal class AppWindows {
                     show = {
                         if (activity == null || activity.isFinishing || activity.isDestroyed) false
                         else {
-                            val restored = if (activity.decorHiddenByPlayer) {
-                                activity.decorHiddenByPlayer = false
+                            val restored = if (hiddenDecor) {
+                                hiddenDecor = false
+                                activity.window.decorView.visibility = View.VISIBLE
                                 true
                             } else navigator.restoreWindowContainer()
                             if (restored) {
@@ -386,12 +528,17 @@ internal class AppWindows {
                 navigation.restoreHomeContainer = { navigator.restoreWindowContainer() }
                 navigation.homeWindow = home
                 onDispose {
+                    activity?.lifecycle?.removeObserver(resume)
+                    if (facing) facingHomeReady = false
                     if (navigation.homeWindow === home) {
                         navigation.homeWindow = null
                         navigation.homeHidden = false
                     }
                 }
             }
+            // A hidden Android decor can leave the Home caption floating behind the
+            // player on firmware that declines container minimization.
+            WindowCaption(navigation.homeHidden)
             val density = LocalDensity.current
             Box(Modifier.windowConstraints(minWidth = PlayerSize.HOME_MIN_WIDTH.dp, minHeight = PlayerSize.HOME_MIN_HEIGHT.dp).fillMaxSize()
                 .onSizeChanged { size ->
@@ -399,23 +546,29 @@ internal class AppWindows {
                         navigation.homeSize = PlayerSize.fromHome(
                             size.width.toDp().value.roundToInt(), size.height.toDp().value.roundToInt())
                     }
-                }
-                .glassWindow(RoundedCornerShape(24.dp),Material.Regular)) {
+                }) {
                 val context = LocalContext.current
                 val account = remember { shared ?: Account(context).also { shared = it } }
+                BindAssistantHome(navigation)
+                BindAssistantSelection(navigation,account,navigator::openCreator) { clip, request ->
+                    openSingle(openScope,account,clip,request) {
+                        navigator.openWindowContainer(navigation.playerId,"active")
+                    }
+                }
                 CommunityScope(account, opener.loading, navigator::openCreator) {
-                    HomePage(account, historyVersion, navigation,
-                        showPlayer = { navigator.openWindowContainer(PLAYER_WINDOW, "active") },
+                    HomePage(account, historyVersion, navigation, facing,
+                        showPlayer = { navigator.openWindowContainer(navigation.playerId, "active") },
                         browse = { feed ->
+                            navigation.userSelectedVideo()
                             opener.cancel()
                             singlePreview = null
                             viewer = account.user?.id ?: 0
                             watching = null
                             browsing = feed
-                            navigator.openWindowContainer(PLAYER_WINDOW, "active")
+                            navigator.openWindowContainer(navigation.playerId, "active")
                         }) {
                         openSingle(openScope,account,it) {
-                            navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                            navigator.openWindowContainer(navigation.playerId,"active")
                         }
                     }
                 }
@@ -440,7 +593,7 @@ internal class AppWindows {
                 key(mid,account.revision) {
                     CreatorPage(account,mid,back = { navigator.closeWindowContainer() }) { clip ->
                         openSingle(openScope,account,clip) {
-                            navigator.openWindowContainer(PLAYER_WINDOW,"active")
+                            navigator.openWindowContainer(navigation.playerId,"active")
                         }
                     }
                 }
@@ -449,7 +602,11 @@ internal class AppWindows {
     }
 
     @Composable
-    fun WindowContainerScope.Player() {
+    fun WindowContainerScope.Player(id: String = PLAYER_WINDOW) {
+        DisposableEffect(id) {
+            navigation.activePlayer = id
+            onDispose { if (navigation.activePlayer == id) navigation.activePlayer = null }
+        }
         PicoTheme {
             val context = LocalContext.current
             val navigator = LocalSpatialNavigator.current
@@ -470,20 +627,7 @@ internal class AppWindows {
                     newest = prefs.getBoolean("newest",false)
                 }
             }
-            val updater = LocalWindowContainerParamsUpdater.current
-            var autoHideRequested by remember { mutableStateOf(false) }
-            LaunchedEffect(updater,panels.focused) {
-                // The host already starts in Default. A no-op has no change event to acknowledge.
-                val focused = panels.focused
-                if (autoHideRequested == focused) return@LaunchedEffect
-                autoHideRequested = focused
-                val mode = if (focused) CaptionBarType.AutomaticHide else CaptionBarType.Default
-                when (val result = updater.setCaptionBarType(mode)) {
-                    is WindowContainerParamsUpdater.UpdateResult.Failure ->
-                        Log.w("CinePerch","Caption bar $mode failed: ${result.reason}")
-                    else -> Log.i("CinePerch","Player caption bar $mode")
-                }
-            }
+            WindowCaption(panels.sizedForFocus)
             LaunchedEffect(panels.descending,panels.newest) {
                 prefs.edit().remove("pictureRatio")
                     .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()

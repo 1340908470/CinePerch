@@ -24,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -168,15 +167,25 @@ private fun ToolButton(label: String, enabled: Boolean, selected: Boolean, click
 }
 
 @Composable
-internal fun LoadingTool(label: String = "正在加载视频") {
-    val transition = rememberInfiniteTransition(label = "播放加载旋转")
-    val angle by transition.animateFloat(0f,360f,
-        infiniteRepeatable(tween(760,easing = LinearEasing)),label = "播放加载旋转")
-    IconButton(onClick = {}, shape = CircleShape,
-        modifier = Modifier.clip(CircleShape).tooltip(text = label,direction = LocalToolTipDirection.current),
-        size = IconButtonDefaults.iconButtonSize(if (LocalPlayerBar.current) 48.dp else 38.dp),
-        colors = IconButtonDefaults.iconButtonColors(contentColor = primary)) {
-        Icon(painterResource(R.drawable.ic_refresh),label,Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp).rotate(angle))
+internal fun PlayPauseTool(player: Playback?, active: Boolean, loading: Boolean) {
+    val playing = player?.playing == true
+    val label = when {
+        loading -> "正在加载视频"
+        playing -> "暂停"
+        player?.ended == true -> "重播"
+        else -> "播放"
+    }
+    // Keep the same transparent PICO button and gaze target across decoder state changes.
+    ToolButton(label, enabled = active && !loading, selected = false, click = { player?.toggle() }) {
+        val size = Modifier.size(if (LocalPlayerBar.current) 23.dp else 20.dp)
+        if (loading) {
+            val transition = rememberInfiniteTransition(label = "播放加载旋转")
+            val angle by transition.animateFloat(0f, 360f,
+                infiniteRepeatable(tween(760, easing = LinearEasing)), label = "播放加载旋转")
+            Icon(painterResource(R.drawable.ic_refresh), null, size.graphicsLayer { rotationZ = angle })
+        } else {
+            Icon(painterResource(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play), null, size)
+        }
     }
 }
 
@@ -197,10 +206,7 @@ internal fun PlayerTools(p: Playback?, active: Boolean, live: Boolean, layout: P
                 if (live) RefreshButton("重新连接直播", onClick = reconnect)
                 else if (navigation != null) Tool(R.drawable.ic_player_previous,"上一个",navigation.previous != null) { navigation.previous?.invoke() }
                 if (!live && showSkips) Tool(R.drawable.ic_skip_back_10, "后退 10 秒", active) { p?.seek(p.position - 10000) }
-                val playing = p?.playing == true
-                if (loading) LoadingTool()
-                else Tool(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                    when { playing -> "暂停"; p?.ended == true -> "重播"; else -> "播放" }, active) { p?.toggle() }
+                PlayPauseTool(p, active, loading)
                 if (!live && showSkips) Tool(R.drawable.ic_skip_forward_10, "前进 10 秒", active) { p?.seek(p.position + 10000) }
                 if (navigation != null) Tool(R.drawable.ic_player_next,"下一个",navigation.next != null) { navigation.next?.invoke() }
             }

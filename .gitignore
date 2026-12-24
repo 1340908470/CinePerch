@@ -27,6 +27,8 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
+*.apk.sha256
+*.idsig
 output.json
 
 # IntelliJ
@@ -39,6 +41,9 @@ render.experimental.xml
 # Keystore files
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.dpapi
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json

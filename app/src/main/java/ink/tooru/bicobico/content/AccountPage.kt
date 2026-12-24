@@ -85,6 +85,7 @@ private fun HomePlaybackSettings(account: Account, navigation: HomeNavigation) {
     }
     WindowScale("主窗口",home.height,PlayerSize.HOME.height,home.homeHeightRange(),
         "还原",{ resize(PlayerSize.HOME) }) { resize(PlayerSize.fit(it,home.aspect)) }
+    CinemaOptions()
     Setting("打开播放器时隐藏主窗口",account.autoHideHome,
         hint = "关闭播放器后自动恢复主窗口",change = account::updateAutoHideHome)
     if (!account.autoHideHome) {

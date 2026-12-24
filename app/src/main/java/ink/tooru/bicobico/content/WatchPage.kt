@@ -42,6 +42,8 @@ import ink.tooru.bicobico.player.AudioMode
 import ink.tooru.bicobico.player.PictureFit
 import ink.tooru.bicobico.player.videoRect
 import ink.tooru.bicobico.player.PlayerSize
+import ink.tooru.bicobico.player.ScreenLayout
+import ink.tooru.bicobico.player.screenGeometry
 import com.pico.spatial.ui.foundation.layout.zOffset
 import ink.tooru.bicobico.player.VideoPanel
 import kotlinx.coroutines.delay
@@ -460,6 +462,12 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val barWidth = with(density) { barSize.width.toDp().value.roundToInt() }
     val barHeight = with(density) { barSize.height.toDp().value.roundToInt() }
     val sideHeight = layout.height
+    val screen = CinemaSettings.screen
+    val spaceScale = windowDistanceScale(screen != ScreenLayout.FLAT && !immersive)
+    val planarOnly = stereo || format.render || session?.curveUnavailable == true
+    val geometry = remember(screen,layout,sourceAspect,framing.fit,spaceScale,planarOnly,opts.panelTilt) {
+        screenGeometry(screen,layout,sourceAspect,framing.fit,spaceScale,planarOnly,opts.panelTilt)
+    }
     val bounds = Modifier.windowConstraints(
         minWidth = PlayerSize.MIN_WIDTH.dp, minHeight = PlayerSize.hostHeight(PlayerSize.MIN).dp,
         maxWidth = PlayerSize.MAX_WIDTH.dp, maxHeight = PlayerSize.hostHeight(PlayerSize.MAX).dp)
@@ -483,6 +491,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 size != null && target.matchesWindow(size.width.toFloat(),size.windowHeight.toFloat())
             }
         }
+        panels.windowSized(focused)
         sizing = false
     }
     LaunchedEffect(measured,sizing) {
@@ -503,8 +512,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
 
     val previousPart = parts.getOrNull(currentIndex - 1)
     val showParts = parts.size > 1 && currentIndex >= 0
-    val navigationButtons = when {
-        clip.live || !multiLine -> null
+    val episodeNavigation = when {
+        clip.live -> null
         feed != null -> PlayerNavigation(
             previous = if (feed.queue.history.size > 1) feed::back else null,
             next = if (feed.queue.upcoming.isNotEmpty()) ({ feed.advance() }) else null
@@ -516,6 +525,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         else -> null
     }
     val playlist = detail?.playlist
+    val navigationButtons = episodeNavigation.takeIf { multiLine }
     val queue = playlist?.videos.orEmpty()
     val queueIndex = remember(queue,clip.bvid) { queue.indexOfFirst { it.bvid == clip.bvid } }
     val nextClip = if (feed != null) feed.queue.upcoming.firstOrNull() else nextPart ?: queue.getOrNull(queueIndex+1)
@@ -533,6 +543,14 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         QualityMenu(input,active,source.live,inset) { retry(it) }
     }
     val stageNavigator = LocalSpatialNavigator.current
+    val focusAction = rememberFocusAction(panels,session,input,clip,account,layout,
+        framing.draggedAspect ?: preferredAspect,playingTitle) { qualityNotice = it }
+    val assistantNavigation = episodeNavigation ?: if (!clip.live && queueIndex >= 0) PlayerNavigation(
+        previous = queue.getOrNull(queueIndex - 1)?.let { item -> { open(item) } },
+        next = queue.getOrNull(queueIndex + 1)?.let { item -> { open(item) } }
+    ) else null
+    BindAssistantPlayer(session,panels,opts,framing,layout,focusAction,assistantNavigation)
+    CompleteAssistantPlayback(navigation,source.key,account.revision,session,active,failure,panels,opts,focusAction)
     val stageScope = rememberCoroutineScope()
     val focusControls = remember(focused,immersive) {
         if (focused && !immersive) FocusControls() else null
@@ -557,7 +575,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 stageNavigator.closeStage()
                 PanoramaStage.clear(current)
                 if (bringPlayerForward && currentSession === current) {
-                    stageNavigator.openWindowContainer(PLAYER_WINDOW,"active")
+                    stageNavigator.openWindowContainer(navigation.playerId,"active")
                 }
             } else if (current.ready && current.format.vr && PanoramaStage.owner == null) {
                 PanoramaStage.owner = current
@@ -687,7 +705,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                     }
                     if (conversionFailed) Text("实时转换不可用，已恢复 2D", color = pink)
                     if (category == 0 && !clip.live) SubtitleSettings(subtitles)
-                    PlaybackSettings(panels,category,framing,layout,preferredAspect,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,
+                    PlaybackSettings(panels,category,framing,layout,geometry,preferredAspect,session,clip.live,opts,stereo,active,{ switchStereo(it) },::switchAudio,
                         input,selectedLine,::selectLine,
                         feed,openCommunitySettings = { communityOpen = true })
                     if (category == 1 && (bulletError || (active && dan && !clip.live && archive.ready && bullets.isEmpty())))
@@ -718,7 +736,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val sections = listOfNotNull("简介","章节".takeIf { timeline.showChapterTab },
         "选集".takeIf { parts.size > 1 },"相关视频")
     val leftTab = panels.leftTab(parts.size > 1).takeIf { it in sections } ?: "简介"
-    if (!focused && !immersive) PlayerSideWindow(SubwindowPlacement.Left,opts.panelTilt,sideHeight) {
+    if (!focused && !immersive) PlayerSideWindow(SubwindowPlacement.Left,geometry,sideHeight) {
         if (panels.settingsOpen) {
             settingsContent()
         } else if (videoActions.previewCard) {
@@ -795,21 +813,27 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         }
     }
-    BoxWithConstraints(bounds) {
+    PlayerCanvas(bounds,navigation.playerId == FACING_PLAYER) { canvas ->
         // The transparent space below the picture still receives gaze pinches
         // ahead of a tilted Augment. Measure after padding to exclude it from input.
         val pictureInput = if (!immersive) {
             val view = LocalView.current
+            var touchSize by remember(view) { mutableStateOf(IntSize.Zero) }
+            val inset = with(density) { geometry.edgeInset.dp.roundToPx() }
             DisposableEffect(view) {
                 onDispose { view.rootSurfaceControl?.setTouchableRegion(null) }
             }
-            remember(view) {
-                Modifier.onSizeChanged { size ->
-                    view.rootSurfaceControl?.setTouchableRegion(Region(0,0,size.width,size.height))
+            // The curved edges and side windows can project inside the flat host rectangle.
+            LaunchedEffect(view,touchSize,inset) {
+                if (touchSize.width > 2*inset && touchSize.height > 0) {
+                    view.rootSurfaceControl?.setTouchableRegion(Region(inset,0,touchSize.width-inset,touchSize.height))
                 }
             }
+            remember(view) {
+                Modifier.onSizeChanged { touchSize = it }
+            }
         } else Modifier
-        Box(Modifier.fillMaxSize().padding(bottom = maxHeight * PlayerSize.TOOLBAR_FRACTION)
+        Box(canvas
             .then(pictureInput).clip(RoundedCornerShape(22.dp))
             .background(if (active) Color.Transparent else Color.Black), contentAlignment = Alignment.Center) {
             if (input != null && session != null && failure == null) {
@@ -840,7 +864,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                                     }
                                 }
                             }
-                            VideoPanel(session,input,start,framing.fit,windowFocused)
+                            VideoPanel(session,input,start,framing.fit,windowFocused,geometry.arc)
                         }
                         if (showOverlay) subtitles.timeline?.let {
                             SubtitleLayer(session,it,Modifier.align(Alignment.BottomCenter).zOffset { 14.dp.toPx() })
@@ -889,11 +913,10 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(10f)) {
         // Resizing must not destroy the focused settings popup mid-adjustment.
         key(immersive) {
+            val loading = (!active || session.recovering) && failure == null
             if (immersive) {
                 com.pico.spatial.ui.design.windows.Toolbar {
-                    if ((!active || session.recovering) && failure == null) LoadingTool()
-                    else Tool(if (session.playing) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        if (session.playing) "暂停" else "播放") { session.toggle() }
+                    PlayPauseTool(session, active, loading)
                     if (!source.live) Timeline(session,300)
                     Box {
                         var formatOpen by remember(clip.key) { mutableStateOf(false) }
@@ -911,11 +934,11 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
                 onBarSize = { barSize = it },
                 bottomTiltDegrees = opts.playerBarTiltDegrees,
                 unlock = { panels.locked = false },
-                toggleFocus = { panels.toggleFocus(layout.height,framing.draggedAspect ?: preferredAspect) },
+                toggleFocus = { focusAction() },
                 reconnect = { retry() },toggleSettings = { setSettings(!settingsVisible) },
                 settingsContent = settingsContent,subtitles = subtitles,navigation = navigationButtons,quality = qualityMenu,stereoTool = stereoTool,formatTool = formatTool,danTool = danTool,
                 speedTool = { PlaybackSpeedTool(session,opts,active) },
-                loading = (!active || session.recovering) && failure == null)
+                loading = loading)
         }
         // The portrait toolbar extends under both side windows. Anchor to the picture instead.
         if (portrait && portraitStereoOpen) {
@@ -926,7 +949,7 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
             }
         }
     }
-    if (!focused && !immersive) CommentPanel(clip, detail?.info?.replies, commentState, panels,tilt = opts.panelTilt,sideHeight = sideHeight,
+    if (!focused && !immersive) CommentPanel(clip, detail?.info?.replies, commentState, panels,geometry = geometry,sideHeight = sideHeight,
         live = source.live, hasPlaylist = playlist != null || feed != null, player = session, queue = {
             if (feed != null) {
                 FeedPlaylist(feed,panels.locked)

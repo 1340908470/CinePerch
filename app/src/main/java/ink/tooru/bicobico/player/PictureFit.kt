@@ -22,8 +22,20 @@ internal fun videoRect(source: Float,frame: Float,fit: PictureFit): VideoRect {
 }
 
 // Change geometry and texture coordinates only. The decoder and its playback clock stay attached.
-internal fun videoMesh(w: Float,h: Float,source: Float,fit: PictureFit): MeshResource {
+internal fun videoMesh(w: Float,h: Float,source: Float,fit: PictureFit,arc: Int = 0): MeshResource {
     val rect = videoRect(source,w/h,fit)
+    if (arc > 0) {
+        val strip = cylinderStrip(w*rect.width,h*rect.height,arc,rect)
+        val triangles = buildList {
+            for (i in 0 until strip.size-2 step 2) {
+                add(i); add(i+1); add(i+2)
+                add(i+2); add(i+1); add(i+3)
+            }
+        }
+        val mesh = MeshModel(strip.map { Vector3(it.x,it.y,it.z) },triangles,
+            uv0 = strip.map { Vector2(it.u,it.v) })
+        return MeshResource.createWithMeshModel(mesh,name = "CinePerchCylinder")
+    }
     val panel = MeshResource.createVideoPanel(w*rect.width,h*rect.height,0.012f)
     if (rect.u > .999f && rect.v > .999f) return panel
     try {

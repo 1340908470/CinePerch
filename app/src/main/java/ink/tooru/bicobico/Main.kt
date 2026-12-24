@@ -9,6 +9,7 @@ import ink.tooru.bicobico.platform.PlayerActivity
 import ink.tooru.bicobico.content.AppWindows
 import ink.tooru.bicobico.content.CREATOR_WINDOW
 import ink.tooru.bicobico.content.PLAYER_WINDOW
+import ink.tooru.bicobico.content.registerFacingWindows
 import ink.tooru.bicobico.player.PlayerSize
 
 fun mainApp(scope: SpatialAppScope) = with(scope) {
@@ -23,7 +24,7 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         ink.tooru.bicobico.content.GalleryWindow(bundle)
     }
     DefaultWindowContainer {
-        with(windows) { Home() }
+        with(windows) { Landing() }
     }
     WindowContainer(id = CREATOR_WINDOW, form = Form.Planar,
         targetActivity = CreatorActivity::class.java,
@@ -40,4 +41,5 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         enableMaterialBackground = false) {
         with(windows) { Player() }
     }
+    registerFacingWindows(windows)
 }

@@ -111,7 +111,7 @@ internal fun GlassCard(label: String, onClick: () -> Unit, modifier: Modifier = 
     }
 }
 
-// The native TabBar owns the floating shell and hit testing. Each equal-width item
+// The navigation shell owns the floating surface and hit testing. Each equal-width item
 // paints its slice of one moving capsule. Only drawing observes the animation clock.
 internal fun Modifier.navigationLens(index: Int, active: Boolean, position: State<Float>, tint: Color) =
     semantics { selected = active }.drawWithCache {

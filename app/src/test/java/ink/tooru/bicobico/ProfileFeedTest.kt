@@ -39,6 +39,8 @@ class ProfileFeedTest {
                 "https://api.bilibili.com:8080","https://i0.hdslb.com"))
             assertFalse(isProfileEndpoint("$origin$path".toHttpUrl()))
         assertFalse(isProfileEndpoint("https://api.bilibili.com/x/player/playurl".toHttpUrl()))
+        assertTrue(isProfileEndpoint("https://api.bilibili.com/x/web-interface/wbi/search/type".toHttpUrl()))
+        assertFalse(isProfileEndpoint("https://api.bilibili.com.invalid/x/web-interface/wbi/search/type".toHttpUrl()))
         val data = JSONObject().put("b_3","a-3").put("b_4","b-4").put("extra","bad")
         assertEquals("buvid3=a-3; buvid4=b-4",webClientCookies(data))
         data.put("b_3","bad; other=value").put("b_4","bad\r\n")

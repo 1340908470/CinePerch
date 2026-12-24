@@ -294,7 +294,9 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
     private var audioDecoder: String? = null
     private var entity: Entity? = null
     private var mesh: MeshResource? = null
-    private data class PanelGeometry(val width: Float, val height: Float, val source: Float, val fit: PictureFit)
+    private data class PanelGeometry(val width: Float, val height: Float, val source: Float, val fit: PictureFit, val arc: Int)
+    var curveUnavailable by mutableStateOf(false)
+        private set
     private var geometry: PanelGeometry? = null
     private var foreground = true
     private var resumeOnStart = false
@@ -423,7 +425,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         } else bind(surface)
     }
 
-    fun attach(stream: Stream, start: Long, w: Float, h: Float, fit: PictureFit): Entity {
+    fun attach(stream: Stream, start: Long, w: Float, h: Float, fit: PictureFit, arc: Int): Entity {
         metrics.begin(stream)
         Diagnostics.media(MediaDetail(metrics.start,"selected",stream.codecId,stream.codecString,
             stream.bitrate,stream.fps,host = Uri.parse(stream.url).host))
@@ -431,7 +433,7 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         val obj = Entity()
         entity = obj
         // SpatialView initialization and the first resize effect can arrive in either order.
-        val panel = createPanel(w,h,fit)
+        val panel = createPanel(w,h,fit,arc)
         mesh = panel
         obj.components.set(SortAsUIElementComponent(distanceBias = -0.002f))
         Log.i("CinePerch", "Preparing $engine, live=$live quality=${stream.quality} codec=${stream.codecId} options=${stream.options} dash=${stream.audio != null}")
@@ -623,24 +625,37 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         if (w > 0 && h > 0) aspect = w.toFloat() / h
     }
 
-    private fun createPanel(w: Float, h: Float, fit: PictureFit): MeshResource {
+    private fun createPanel(w: Float, h: Float, fit: PictureFit, arc: Int): MeshResource {
         screenAspect = w/h
-        val next = videoMesh(w,h,if (format.vr) screenAspect else displayAspect,fit)
-        geometry = PanelGeometry(w,h,displayAspect,fit)
+        val source = if (format.vr) screenAspect else displayAspect
+        fun flatFallback(e: Throwable): MeshResource {
+            if (arc == 0) throw e
+            curveUnavailable = true
+            Log.w("CinePerch","Curved mesh unavailable, using flat video: ${e.javaClass.simpleName}")
+            return videoMesh(w,h,source,fit)
+        }
+        val next = try {
+            videoMesh(w,h,source,fit,arc)
+        } catch (e: LinkageError) {
+            flatFallback(e)
+        } catch (e: Exception) {
+            flatFallback(e)
+        }
+        geometry = PanelGeometry(w,h,displayAspect,fit,if (curveUnavailable) 0 else arc)
         if (format.render) (renderer ?: pending?.renderer)?.view(angle,screenAspect,stageFormat.takeIf { immersive })
         if (stereo) {
             val rect = videoRect(displayAspect,screenAspect,fit)
             stereoPrefs = stereoPrefs.copy(scale = projectionScale(w,rect),visible = rect)
             (renderer ?: pending?.renderer)?.configure(stereoPrefs)
         }
-        Log.i("CinePerch","Video fit=$fit source=$displayAspect screen=$screenAspect")
+        Log.i("CinePerch","Video fit=$fit source=$displayAspect screen=$screenAspect arc=${geometry?.arc}")
         return next
     }
 
-    fun resize(w: Float, h: Float, fit: PictureFit) {
+    fun resize(w: Float, h: Float, fit: PictureFit, arc: Int) {
         val obj = entity ?: return
-        if (w <= 0f || h <= 0f || geometry == PanelGeometry(w,h,displayAspect,fit)) return
-        val next = try { createPanel(w,h,fit) } catch (e: Exception) {
+        if (w <= 0f || h <= 0f || geometry == PanelGeometry(w,h,displayAspect,fit,arc)) return
+        val next = try { createPanel(w,h,fit,arc) } catch (e: Exception) {
             Log.w("CinePerch","Video mesh unavailable: ${e.javaClass.simpleName}")
             return
         }
@@ -780,14 +795,20 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
         exo?.play()
     }
     fun toggle() {
-        if (locked) return
+        requestPlaying(!playing)
+    }
+    fun requestPlaying(playNow: Boolean) {
+        if (locked || closed) return
         inputPause.cancel()
         resumeOnStart = false
-        if (playing) {
+        if (!playNow) {
             autoplay = false
             recovering = false
             pause()
-        } else play()
+        } else if (!foreground) {
+            autoplay = true
+            resumeOnStart = true
+        } else if (!playing || !autoplay || ended) play()
     }
     fun changeSpeed(next: Float) { if (!locked) restoreHoldSpeed(next) }
     fun restoreHoldSpeed(next: Float) {
@@ -833,7 +854,8 @@ internal class Playback(private val context: Context, val live: Boolean, val fal
 }
 
 @Composable
-internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: PictureFit, windowFocused: Boolean) {
+internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: PictureFit, windowFocused: Boolean,
+                        arc: Int) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(session, owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -866,11 +888,13 @@ internal fun VideoPanel(session: Playback, stream: Stream, start: Long, fit: Pic
         val scale = if (session.stereo) .94f else 1f
         val w = converter.dpToLength(maxWidth, LengthUnit.Meters) * scale
         val h = converter.dpToLength(maxHeight, LengthUnit.Meters) * scale
-        SpatialView(modifier = Modifier.fillMaxSize().depth(8.dp), initial = { content, _ ->
+        val visibleWidth = maxWidth.value * videoRect(session.displayAspect,w/h,fit).width
+        val depth = (8f + screenDepth(visibleWidth,arc)).dp
+        SpatialView(modifier = Modifier.fillMaxSize().depth(depth), initial = { content, _ ->
             try {
-                content.addEntity(session.attach(stream, start, w, h, fit))
+                content.addEntity(session.attach(stream, start, w, h, fit, arc))
             } catch (e: Exception) { session.fail("视频初始化失败 · ${e.javaClass.simpleName}",cause = e) }
         })
-        LaunchedEffect(w,h,session.aspect,fit) { session.resize(w,h,fit) }
+        LaunchedEffect(w,h,session.displayAspect,fit,arc) { session.resize(w,h,fit,arc) }
     }
 }

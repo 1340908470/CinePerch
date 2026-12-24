@@ -1,6 +1,7 @@
 package ink.tooru.bicobico.content
 
 import android.graphics.Paint
+import ink.tooru.bicobico.player.ScreenGeometry
 import coil.compose.SubcomposeAsyncImage
 import com.pico.spatial.ui.design.TextField
 import kotlinx.coroutines.launch
@@ -145,10 +146,10 @@ internal fun levelColor(level: Int) = if (level >= 5) Color(0xFFD95151) else Col
 internal val accent @Composable get() = if (primary.red > .5f) Color(0xFFAFC8FF) else Color(0xFF405984) // design-style: fixed-figma-color BiCoBiCo screenshot tryGesture13.png · comment author and level
 
 @Composable
-internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: PlayerPanels, tilt: Int, sideHeight: Int, live: Boolean,
+internal fun CommentPanel(clip: Clip, count: Long?, state: Replies, panels: PlayerPanels, geometry: ScreenGeometry, sideHeight: Int, live: Boolean,
                           hasPlaylist: Boolean, player: Playback?, queue: @Composable () -> Unit,
                           feedSettings: (@Composable () -> Unit)?, danmaku: @Composable () -> Unit) = with(state) {
-    PlayerSideWindow(SubwindowPlacement.Right,tilt,sideHeight) {
+    PlayerSideWindow(SubwindowPlacement.Right,geometry,sideHeight) {
         val parent = thread
         val tab = panels.rightTab(live,hasPlaylist,feedSettings != null)
         val tabs = rightPanelTabs(live,hasPlaylist,feedSettings != null)

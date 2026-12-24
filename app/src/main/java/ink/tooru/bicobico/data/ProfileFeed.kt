@@ -27,7 +27,7 @@ internal fun spaceFields(host: Long, cursor: String) = mapOf(
 internal fun isProfileEndpoint(url: HttpUrl): Boolean =
     url.isHttps && url.host == "api.bilibili.com" && url.port == 443 && when (url.encodedPath) {
         "/x/polymer/web-dynamic/v1/feed/space", "/x/polymer/web-dynamic/v1/feed/all",
-        "/x/space/wbi/arc/search" -> true
+        "/x/space/wbi/arc/search", "/x/web-interface/wbi/search/type" -> true
         else -> false
     }
 

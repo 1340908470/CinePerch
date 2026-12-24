@@ -19,6 +19,7 @@ class SpatialApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        ink.tooru.bicobico.content.CinemaSettings.load(this)
         Diagnostics.start(noBackupFilesDir) { sampleDeviceState() }
         launch(::mainApp)
     }

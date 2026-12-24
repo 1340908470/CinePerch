@@ -185,7 +185,7 @@ private class Feed {
 }
 
 @Composable
-internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNavigation,
+internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNavigation, facing: Boolean,
                       showPlayer: () -> Unit, browse: (WatchFeed) -> Unit, open: (Clip) -> Unit) {
     val context = LocalContext.current
     val storage = viewingPreferences(account.user?.id ?: 0)
@@ -225,27 +225,43 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
     var tabWidth by remember(density) { mutableStateOf(76.dp) }
     val maskClip = navigation.playingClip?.takeIf { !account.autoHideHome && account.autoBlurHome && !navigation.homeMaskDismissed }
     val showNavigation = maskClip == null && !navigation.homeHidden
-    if (showNavigation) TabBar {
-        item(selected = false,onClick = { navigation.search = if (searching) null else SearchRequest() },
-            modifier = Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
-                .width(76.dp).navigationLens(0,searching,position,tint),
-            mainContent = {
-                Box(Modifier.size(46.dp),
-                    contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_search),"搜索",Modifier.size(25.dp),tint = primary)
+    // The tab strip, profile and page are siblings on the caption plane.
+    val navAnchor = NormalizedPoint3D.TopFront
+    if (showNavigation) {
+        fun choose(index: Int) {
+            when (index) {
+                0 -> navigation.search = if (searching) null else SearchRequest()
+                destination -> control.reselect()
+                else -> { navigation.search = null; channel = tabs[index - 1] }
+            }
+        }
+        val label: @Composable (Int) -> Unit = { index ->
+            if (index == 0) Box(Modifier.size(46.dp),contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_search),"搜索",Modifier.size(25.dp),tint = primary)
+            } else Text(tabs[index - 1].label,fontSize = 20.sp,color = primary,
+                fontWeight = if (index == destination) FontWeight.SemiBold else FontWeight.Medium)
+        }
+        if (facing) Augment(anchor = navAnchor,alignment = AugmentContentAlignment.TopCenter,
+            offset = DpOffset3D(0.dp,(-88).dp,0.dp),enableMaterialBackground = false,cornerRadius = 32.dp) {
+            Row(Modifier.glassWindow(CircleShape,Material.Regular).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (index in 0..tabs.size) {
+                    Box(Modifier.size(tabWidth,48.dp).navigationLens(index,index == destination,position,tint)
+                        .target(CircleShape) { choose(index) },contentAlignment = Alignment.Center) { label(index) }
                 }
-            })
-        tabs.forEachIndexed { index,tab ->
-            val selected = !searching && channel == tab
-            item(selected = false, modifier = Modifier.navigationLens(index + 1,selected,position,tint), onClick = {
-                if (selected) control.reselect() else { navigation.search = null; channel = tab }
-            }, mainContent = { Text(tab.label,fontSize = 20.sp,color = primary,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) })
+            }
+        } else TabBar {
+            for (index in 0..tabs.size) {
+                val measure = if (index == 0) Modifier.onSizeChanged { tabWidth = with(density) { it.width.toDp() } }
+                    .width(76.dp) else Modifier
+                item(selected = false,modifier = measure.navigationLens(index,index == destination,position,tint),
+                    onClick = { choose(index) },mainContent = { label(index) })
+            }
         }
     }
-    // SDK 6.3.4 gives all tabs equal widths, with 4dp gaps and two 4dp padding layers.
+    // Both bars use equal widths, 4dp gaps and 8dp padding at each end.
     val barWidth = tabWidth * (tabs.size + 1) + 4.dp * tabs.size + 16.dp
-    if (showNavigation) Augment(anchor = NormalizedPoint3D.TopFront, alignment = AugmentContentAlignment.TopCenter,
+    if (showNavigation) Augment(anchor = navAnchor, alignment = AugmentContentAlignment.TopCenter,
         offset = DpOffset3D(barWidth / 2 + 12.dp + 32.dp, (-88).dp, 0.dp),
         enableMaterialBackground = false, cornerRadius = 32.dp) {
         Box(Modifier.size(64.dp),contentAlignment = Alignment.Center) {
@@ -266,25 +282,28 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
                         .padding(6.dp,2.dp))
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        // PICO resolves spatial hover separately from Compose pointer hit testing.
-        val backdrop = if (maskClip == null) Modifier else Modifier
-            .disableSpatialHoverEffect(true)
-            .focusProperties { canFocus = false }
-            .blur(16.dp)
-            .clearAndSetSemantics {}
-        Box(Modifier.fillMaxSize().then(backdrop)) {
-            if (search != null) key(account.revision,search) {
-                SearchPage(account,prefs,open,search.term) { navigation.search = null }
-            } else HomeSection(section,feed,control,account,recent,open,navigation,showPlayer,
-                browse = { cards ->
-                    val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
-                    val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
-                    browse(WatchFeed(section,account.revision,cursor,cards.drop(first),prefs))
-                }) { recommendationTab = it }
+    val page: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize().glassWindow(RoundedCornerShape(24.dp),Material.Regular)) {
+            // PICO resolves spatial hover separately from Compose pointer hit testing.
+            val backdrop = if (maskClip == null) Modifier else Modifier
+                .disableSpatialHoverEffect(true)
+                .focusProperties { canFocus = false }
+                .blur(16.dp)
+                .clearAndSetSemantics {}
+            Box(Modifier.fillMaxSize().then(backdrop)) {
+                if (search != null) key(account.revision,search) {
+                    SearchPage(account,prefs,open,search.term) { navigation.search = null }
+                } else HomeSection(section,feed,control,account,recent,open,navigation,showPlayer,
+                    browse = { cards ->
+                        val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
+                        val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
+                        browse(WatchFeed(section,account.revision,cursor,cards.drop(first),prefs))
+                    }) { recommendationTab = it }
+            }
+            if (maskClip != null) PlaybackMask(maskClip,showPlayer) { navigation.homeMaskDismissed = true }
         }
-        if (maskClip != null) PlaybackMask(maskClip,showPlayer) { navigation.homeMaskDismissed = true }
     }
+    if (facing) FacingPanel(24.dp,navigation.homeHidden,page) else page()
 }
 
 @Composable
@@ -615,8 +634,11 @@ private fun videoCounts(c: Clip) = buildString {
 private val coverShadow = Brush.verticalGradient(0.48f to Color.Transparent, 1f to Color.Black.copy(0.72f))
 
 @Composable
-internal fun CoverCard(c: Clip, click: () -> Unit) {
-    GlassCard(c.playbackLabel(),click) {
+internal fun CoverCard(c: Clip, click: () -> Unit) = CoverCard(c,c.playbackLabel(),click)
+
+@Composable
+internal fun CoverCard(c: Clip, label: String, click: () -> Unit) {
+    GlassCard(label,click) {
         Column(Modifier.fillMaxWidth()) {
             CoverArtwork(c)
             val text = Modifier.fillMaxWidth().padding(horizontal = 12.dp)

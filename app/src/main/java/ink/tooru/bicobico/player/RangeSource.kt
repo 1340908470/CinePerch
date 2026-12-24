@@ -16,7 +16,8 @@ import java.io.IOException
 
 /** Give Cypress a seekable descriptor for a single progressive MP4. The PICO URL
  * overload has no HTTP header parameter. Read only the requested blocks in memory. */
-internal class RangeSource(private val url: String, private val length: Long) :
+internal class RangeSource(private val url: String, private val length: Long,
+                           private val onRange: ((Boolean) -> Unit)? = null) :
     ProxyFileDescriptorCallback(), Closeable {
     private val thread = HandlerThread("CinePerch-Media")
     private var file: ParcelFileDescriptor? = null
@@ -28,12 +29,16 @@ internal class RangeSource(private val url: String, private val length: Long) :
 
     fun open(context: Context): Int = descriptor(context).also { file = it }.fd
 
-    private fun descriptor(context: Context): ParcelFileDescriptor {
+    fun descriptor(context: Context): ParcelFileDescriptor {
         thread.start()
-        val storage = context.getSystemService(StorageManager::class.java)
-        val descriptor = storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY,
-            this, Handler(thread.looper))
-        return descriptor
+        try {
+            val storage = context.getSystemService(StorageManager::class.java)
+            return storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY,
+                this, Handler(thread.looper))
+        } catch (e: Exception) {
+            thread.quitSafely()
+            throw e
+        }
     }
 
     override fun onGetSize(): Long = length
@@ -63,6 +68,7 @@ internal class RangeSource(private val url: String, private val length: Long) :
                     if (response.code != 206 || !range.startsWith("bytes $start-")) throw IOException()
                     block = response.body!!.source().readByteArray(end-start+1)
                     offset = start
+                    onRange?.invoke(true)
                 }
             }
             val from = (position-offset).toInt()
@@ -70,6 +76,7 @@ internal class RangeSource(private val url: String, private val length: Long) :
             block.copyInto(data, dest, from, from+n)
             return n
         } catch (e: IOException) {
+            onRange?.invoke(false)
             throw ErrnoException("read", OsConstants.EIO, e)
         } finally { pending = null }
     }
