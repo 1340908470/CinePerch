@@ -1,5 +1,6 @@
 package ink.tooru.bicobico.content
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -40,20 +41,14 @@ import com.pico.spatial.ui.platform.MaterialHighlight
 @Composable
 internal fun Modifier.glassWindow(shape: Shape, material: Material): Modifier {
     val dark = primary.red > .5f
-    return this.clip(shape).backgroundMaterial(enable = true,style = material,highlight = MaterialHighlight.Visible)
-        .drawWithCache {
-            val depth = when (material) {
-                Material.Thick -> if (dark) Color.Black.copy(.09f) else Color.White.copy(.08f)
-                Material.Thin -> if (dark) Color.Black.copy(.14f) else Color.White.copy(.18f)
-                else -> Color.Transparent
-            }
-            val band = Size(size.width,minOf(size.height,104.dp.toPx()))
-            val sheen = Brush.verticalGradient(listOf(Color.White.copy(.075f),Color.Transparent))
-            onDrawBehind {
-                if (depth.alpha > 0f) drawRect(depth)
-                drawRect(sheen,size = band)
-            }
-        }
+    // One continuous native highlight. A separate, cropped gradient ended in a
+    // horizontal seam across the page and became more visible as the window grew.
+    val glass = this.clip(shape).backgroundMaterial(enable = true,style = material,highlight = MaterialHighlight.Visible)
+    return when (material) {
+        Material.Thick -> glass.background(if (dark) Color.Black.copy(.09f) else Color.White.copy(.08f))
+        Material.Thin -> glass.background(if (dark) Color.Black.copy(.14f) else Color.White.copy(.18f))
+        else -> glass
+    }
 }
 
 internal fun Modifier.cardTarget(label: String, shape: Shape, click: () -> Unit) =

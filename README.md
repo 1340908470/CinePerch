@@ -8,7 +8,7 @@
 
 CinePerch 是为 PICO 打造的沉浸式哔哩哔哩客户端，基于 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 开发。注视卡片任意位置，捏合即可播放。想边看边聊，可以让简介和评论环绕在两侧。想躺下看一部电影，打开「正对我（躺看）」，把银幕拖到视线中央，再切换到聚焦模式。
 
-**[下载 1.4.6 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.6/CinePerch-1.4.6-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.6/CinePerch-1.4.6-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
+**[下载 1.4.9 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.9/CinePerch-1.4.9-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.9/CinePerch-1.4.9-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
 
 [界面预览](#界面预览)　·　[安装与登录](#安装与登录)　·　[观看指南](#观看指南)　·　[常见问题](#常见问题)　·　[构建与运行](#构建与运行)　·　[来源与许可](#来源与许可)
 
@@ -60,10 +60,10 @@ CinePerch 使用独立包名 `app.cineperch.player`，可以和 BiCoBiCo 一起�
 <details>
 <summary>在电脑上校验安装包并使用 PICO CLI 安装</summary>
 
-将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.6 为例。
+将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.9 为例。
 
 ```powershell
-$apk = 'CinePerch-1.4.6-release-arm64.apk'
+$apk = 'CinePerch-1.4.9-release-arm64.apk'
 $expected = ((Get-Content "$apk.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失败，请重新下载" }
 ```
@@ -73,7 +73,7 @@ if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失
 ```powershell
 pico-cli device list
 $serial = Read-Host "请输入目标头显的 ADB 序列号"
-pico-cli app install .\CinePerch-1.4.6-release-arm64.apk --device $serial
+pico-cli app install .\CinePerch-1.4.9-release-arm64.apk --device $serial
 pico-cli app launch app.cineperch.player --device $serial
 ```
 
@@ -103,6 +103,8 @@ pico-cli app launch app.cineperch.player --device $serial
 ### 调整窗口与画面
 
 播放器默认沿用主窗口的高度，宽度跟随片源比例。横屏、竖屏和宽银幕视频都能完整显示。左右面板与画面等高，底部控制栏单独悬浮，给视频留出完整的显示区域。
+
+在「我的 → 设置」开启「打开播放器时隐藏主窗口」后，选片时主页会收起，约 3 秒无操作后主页下方的系统图标也会隐藏。普通播放时，控制栏下方保留播放器自己的图标。关闭播放器后，主页和顶部导航恢复，拖动主页下方的 PICO 原生图标即可移动窗口，也可以用两侧的按钮关闭或最小化窗口。
 
 | 想调整什么 | 在哪里操作 |
 | --- | --- |
@@ -238,7 +240,7 @@ macOS 和 Linux 将最后一行的 `.\gradlew.bat` 换成 `./gradlew`。默认�
 - 使用 Gradle Wrapper 8.13，默认以 PICO Spatial SDK BOM 6.3.4 编译。应用没有设置 PICO 系统版本上限。升级 SDK 时可用 `"-PpicoSpatialVersion=<版本号>"` 试编译，再在真机复测曲面、窗口缩放、系统播放器与语音控制。版本及依赖见[版本目录](gradle/libs.versions.toml)和[构建脚本](app/build.gradle.kts)。
 - 在模拟器上运行时，先启动模拟器，再执行 `.\gradlew.bat assembleDebug -PpicoEmulator=true`，安装时选择模拟器的序列号。[dev.ps1](dev.ps1) 依赖特定开发机的 `.local` 布局和模拟器配置。
 - `.\gradlew.bat assembleRelease` 会生成启用 R8 和资源裁剪的未签名 APK，需自行签名。Debug 和 Release 都压缩 DEX。真机包仅包含 B3110 所用的 QNN HTP V81 库，其他 HTP 版本可能回退到 CPU。
-- 1.4.6 通过 379 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
+- 1.4.9 通过 389 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
 - 1.4 系列在 PICO B3110 上分阶段验证了窗口缩放与推拉、曲面和三屏布局、躺看时的主页与系统图标位置、播放键加载状态和系统播放器首帧。已通过系统接口测试选片和播放控制，登录后的关注动态选片及豆包口语唤起仍需实测。
 
 </details>

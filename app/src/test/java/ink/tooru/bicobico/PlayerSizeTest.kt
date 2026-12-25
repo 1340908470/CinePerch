@@ -8,6 +8,7 @@ import ink.tooru.bicobico.player.PictureRatio
 import ink.tooru.bicobico.content.PlayerPanels
 import ink.tooru.bicobico.content.VideoFraming
 import ink.tooru.bicobico.content.HomeWindow
+import ink.tooru.bicobico.content.HomeNavigation
 import ink.tooru.bicobico.content.panelRotation
 import ink.tooru.bicobico.content.panelPopupLeft
 import ink.tooru.bicobico.content.panelTiltRange
@@ -74,6 +75,91 @@ class PlayerSizeTest {
         val home = HomeWindow({ false },{ error("Unexpected restore") })
         home.hide()
         assertFalse(home.restore())
+    }
+
+    @Test fun restoreThroughTheContainerAlsoRevealsHomeContentAndControls() {
+        val navigation = HomeNavigation()
+        var calls = 0
+        val home = HomeWindow({ true },{ false },restoreContainer = { calls++; true })
+        navigation.attachHome(home)
+        repeat(3) {
+            home.hide()
+            assertTrue(navigation.homeHidden)
+            assertTrue(navigation.restorePlayerHome { error("Container already restored") })
+            assertFalse(navigation.homeHidden)
+            assertFalse(navigation.restorePlayerHome { error("Duplicate close") })
+        }
+        assertEquals(3,calls)
+    }
+
+    @Test fun returningThroughTheTaskClearsHiddenStateOnlyOnSuccess() {
+        val navigation = HomeNavigation()
+        val home = HomeWindow({ true },{ false })
+        navigation.attachHome(home)
+        repeat(2) {
+            home.hide()
+            assertFalse(navigation.restorePlayerHome { false })
+            assertTrue(navigation.homeHidden)
+            assertTrue(navigation.restorePlayerHome { true })
+            assertFalse(navigation.homeHidden)
+        }
+    }
+
+    @Test fun aDetachedContainerRestoresOnceWithoutReusingItsActivity() {
+        val navigation = HomeNavigation()
+        var restored = 0
+        val home = HomeWindow({ true },{ error("Activity detached") },restoreContainer = { restored++; true })
+        navigation.attachHome(home)
+        home.hide()
+        navigation.detachHome(home)
+        repeat(2) { assertTrue(navigation.restorePlayerHome { error("Unexpected restart") }) }
+        assertEquals(1,restored)
+        val replacement = HomeWindow({ true },{ true })
+        navigation.attachHome(replacement)
+        navigation.detachHome(home)
+        assertSame(replacement,navigation.homeWindow)
+        assertFalse(navigation.homeHidden)
+    }
+
+    @Test fun manualReturnAndFailedMinimizeNeverReopenAVisibleHome() {
+        val navigation = HomeNavigation()
+        for (minimize in listOf(true,false)) {
+            val home = HomeWindow({ minimize },{ true },restoreContainer = { error("Already visible") })
+            navigation.attachHome(home)
+            home.hide()
+            if (minimize) assertTrue(home.restore())
+            assertFalse(navigation.homeHidden)
+            assertFalse(navigation.restorePlayerHome { error("Do not steal focus") })
+        }
+    }
+
+    @Test fun repeatedPlayerReturnsKeepTheOriginalHomeWindowAndSize() {
+        val navigation = HomeNavigation()
+        val size = PlayerSize(640,1205)
+        val home = HomeWindow({ true },{ true })
+        navigation.homeSize = size
+        navigation.attachHome(home)
+        repeat(3) {
+            home.hide()
+            assertTrue(navigation.homeHidden)
+            assertTrue(navigation.restorePlayerHome { error("Do not create another task") })
+            assertSame(home,navigation.homeWindow)
+            assertFalse(navigation.homeHidden)
+            assertEquals(size,navigation.homeSize)
+        }
+    }
+
+    @Test fun replacementWindowIgnoresLatePlayerDisposal() {
+        val navigation = HomeNavigation()
+        val old = HomeWindow({ true },{ true },restoreContainer = { error("Stale container") })
+        navigation.attachHome(old)
+        old.hide()
+        navigation.detachHome(old)
+        val active = HomeWindow({ true },{ error("Active Home was already visible") })
+        navigation.attachHome(active)
+        assertFalse(navigation.restorePlayerHome { error("Do not reopen a visible Home") })
+        assertSame(active,navigation.homeWindow)
+        assertFalse(navigation.homeHidden)
     }
 
     @Test fun controlsAlwaysStartOutsideThePicture() {

@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.view.View
 import ink.tooru.bicobico.R
 import ink.tooru.bicobico.platform.LaunchActivity
+import ink.tooru.bicobico.platform.FacingHomeActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
@@ -328,7 +329,9 @@ internal class HomeNavigation {
     val playerId get() = activePlayer ?: if (CinemaSettings.faceViewer) FACING_PLAYER else PLAYER_WINDOW
     // Snapshot on player open. A hidden/minimized Home must not resize a running player.
     var homeSize by mutableStateOf(PlayerSize.HOME)
-    var homeWindow: HomeWindow? = null
+    var homeWindow by mutableStateOf<HomeWindow?>(null)
+        private set
+    val homeHidden get() = homeWindow?.hiddenByPlayerNow == true
     var search by mutableStateOf<SearchRequest?>(null)
     var playingClip by mutableStateOf<Clip?>(null)
     var requestedPlayback by mutableStateOf<RequestedPlayback?>(null)
@@ -341,23 +344,45 @@ internal class HomeNavigation {
         requestedPlayback = null
     }
     var homeMaskDismissed by mutableStateOf(false)
-    var homeHidden by mutableStateOf(false)
-    var restoreHomeContainer: (() -> Boolean)? = null
+    private var detachedRestore: (() -> Boolean)? = null
     private var homeRestarted = false
 
-    fun markHomeStarted() {
+    fun attachHome(home: HomeWindow) {
+        homeWindow = home
+        detachedRestore = null
         homeRestarted = false
     }
 
-    fun restoreOrLaunch(context: Context): Boolean {
+    fun detachHome(home: HomeWindow) {
+        if (homeWindow !== home) return
+        // Some devices detach the Home composition on minimize. Retain only
+        // the container restore callback until Home returns.
+        detachedRestore = home.restoreContainer.takeIf { home.hiddenByPlayerNow }
+        homeWindow = null
+    }
+
+    fun restorePlayerHome(bringToFront: () -> Boolean): Boolean {
         val home = homeWindow
-        if (home?.restore() == true) return true
-        if (restoreHomeContainer?.invoke() == true) return true
         if (home != null && !home.hiddenByPlayerNow) return false
-        if (homeRestarted) return true
-        homeRestarted = true
+        if (home == null && homeRestarted) return true
+        if (home?.restore() == true) return true
+        val restore = home?.restoreContainer ?: detachedRestore
+        if (restore?.invoke() != true && !bringToFront()) return false
+        // A successful fallback must also unhide the page and its navigation.
+        home?.markRestored()
+        if (homeWindow == null) {
+            detachedRestore = null
+            homeRestarted = true
+        }
+        return true
+    }
+
+    fun restoreOrLaunch(context: Context) = restorePlayerHome { bringHomeToFront(context) }
+
+    private fun bringHomeToFront(context: Context): Boolean {
         val task = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
-            it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
+            val type = it.taskInfo.baseActivity?.className
+            type == LaunchActivity::class.java.name || type == FacingHomeActivity::class.java.name
         }
         if (task != null) {
             Log.i("CinePerch","Bringing Home task to front task=${task.taskInfo.taskId}")
@@ -377,27 +402,25 @@ internal class HomeNavigation {
         val term = tagKeyword(tag)
         if (term.isEmpty()) return
         search = SearchRequest(term)
-        if (homeWindow?.restore() == true) return
-        val home = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
-            it.taskInfo.baseActivity?.className == LaunchActivity::class.java.name
-        }
-        if (home != null) home.moveToFront()
-        else context.packageManager.getLaunchIntentForPackage(context.packageName)?.let(context::startActivity)
+        if (homeHidden || homeWindow == null) restoreOrLaunch(context)
+        else bringHomeToFront(context)
     }
 }
 // Only restore a window that this player actually minimized.
 internal class HomeWindow(private val minimize: () -> Boolean, private val show: () -> Boolean,
                           val minimizeContainer: () -> Boolean = { false }, val restoreContainer: () -> Boolean = { false }) {
-    private var hiddenByPlayer = false
-    val hiddenByPlayerNow get() = hiddenByPlayer
+    var hiddenByPlayerNow by mutableStateOf(false)
+        private set
     fun hide() {
-        if (!hiddenByPlayer) hiddenByPlayer = minimize()
+        if (!hiddenByPlayerNow) hiddenByPlayerNow = minimize()
     }
     fun restore(): Boolean {
-        if (!hiddenByPlayer) return false
-        if (!show()) return false
-        hiddenByPlayer = false
+        if (!hiddenByPlayerNow || !show()) return false
+        markRestored()
         return true
+    }
+    fun markRestored() {
+        hiddenByPlayerNow = false
     }
 }
 
@@ -421,7 +444,7 @@ private fun SpatialNavigator.openCreator(mid: Long) {
 }
 
 @Composable
-private fun WindowCaption(autoHide: Boolean) {
+private fun PlayerCaption(autoHide: Boolean) {
     val updater = LocalWindowContainerParamsUpdater.current
     val onStage = LocalSpatialContainerStateManager.current.isOnstage.value
     // Newly created windows start in Default. A no-op has no event to acknowledge.
@@ -509,19 +532,40 @@ internal class AppWindows {
             val openScope = rememberCoroutineScope()
             val activity = LocalView.current.context.hostActivity() as? ComponentActivity
                 ?: LocalContext.current.hostActivity() as? ComponentActivity
+            val updater = LocalWindowContainerParamsUpdater.current
             DisposableEffect(activity) {
                 // Finishing Player can make the app ineligible for background activity starts.
                 // Keep Home in its task and toggle its existing window instead.
-                navigation.markHomeStarted()
                 if (facing) facingHomeReady = true
+                val caption = HomeCaption(openScope) { mode ->
+                    val state = activity?.lifecycle?.currentStateFlow?.first {
+                        it.isAtLeast(Lifecycle.State.STARTED) || it == Lifecycle.State.DESTROYED
+                    }
+                    if (activity == null || state == Lifecycle.State.DESTROYED || activity.isFinishing) {
+                        return@HomeCaption false
+                    }
+                    try {
+                        val result = updater.setCaptionBarType(mode)
+                        if (result is WindowContainerParamsUpdater.UpdateResult.Failure) {
+                            Log.w("CinePerch","Home caption bar $mode failed: ${result.reason}")
+                            false
+                        } else {
+                            Log.i("CinePerch","Home caption bar $mode")
+                            true
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("CinePerch","Home caption unavailable: ${e.javaClass.simpleName}")
+                        false
+                    }
+                }
                 var hiddenDecor = false
-                // Some PICO builds decline minimization. Android may re-show the
-                // decor after resume, including when the headset wakes during playback.
                 val resume = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME && hiddenDecor && activity != null) {
                         activity.window.decorView.post {
                             if (hiddenDecor && !activity.isFinishing && !activity.isDestroyed) {
-                                activity.window.decorView.visibility = View.INVISIBLE
+                                activity.window.decorView.visibility = View.GONE
                             }
                         }
                     }
@@ -539,9 +583,9 @@ internal class AppWindows {
                                 navigator.minimizeWindowContainer()
                             if (!minimized) {
                                 hiddenDecor = true
-                                activity.window.decorView.visibility = View.INVISIBLE
+                                activity.window.decorView.visibility = View.GONE
+                                caption.setHidden(true)
                             }
-                            navigation.homeHidden = true
                             Log.i("CinePerch","Home hidden task=${activity.taskId} minimized=$minimized")
                             true
                         }
@@ -552,30 +596,22 @@ internal class AppWindows {
                             val restored = if (hiddenDecor) {
                                 hiddenDecor = false
                                 activity.window.decorView.visibility = View.VISIBLE
+                                caption.setHidden(false)
                                 true
                             } else navigator.restoreWindowContainer()
-                            if (restored) {
-                                navigation.homeHidden = false
-                                Log.i("CinePerch","Home container restored task=${activity.taskId}")
-                            }
+                            if (restored) Log.i("CinePerch","Home container restored task=${activity.taskId}")
                             restored
                         }
                     }
                 )
-                navigation.restoreHomeContainer = { navigator.restoreWindowContainer() }
-                navigation.homeWindow = home
+                navigation.attachHome(home)
                 onDispose {
+                    caption.dispose()
                     activity?.lifecycle?.removeObserver(resume)
                     if (facing) facingHomeReady = false
-                    if (navigation.homeWindow === home) {
-                        navigation.homeWindow = null
-                        navigation.homeHidden = false
-                    }
+                    navigation.detachHome(home)
                 }
             }
-            // A hidden Android decor can leave the Home caption floating behind the
-            // player on firmware that declines container minimization.
-            WindowCaption(navigation.homeHidden)
             val density = LocalDensity.current
             Box(Modifier.windowConstraints(minWidth = PlayerSize.HOME_MIN_WIDTH.dp, minHeight = PlayerSize.HOME_MIN_HEIGHT.dp).fillMaxSize()
                 .onSizeChanged { size ->
@@ -666,7 +702,7 @@ internal class AppWindows {
                     newest = prefs.getBoolean("newest",false)
                 }
             }
-            WindowCaption(panels.sizedForFocus)
+            PlayerCaption(panels.sizedForFocus)
             LaunchedEffect(panels.descending,panels.newest) {
                 prefs.edit().remove("pictureRatio")
                     .putBoolean("descending",panels.descending).putBoolean("newest",panels.newest).apply()

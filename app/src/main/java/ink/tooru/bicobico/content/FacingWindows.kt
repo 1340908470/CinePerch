@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.foundation.dsl.*
+import com.pico.spatial.ui.platform.resize.CaptionBarType
 import com.pico.spatial.ui.platform.resize.ContainerResizeRestriction
 import com.pico.spatial.ui.platform.resize.ContainerResizeType
 import com.pico.spatial.ui.platform.resize.VolumeBasePanelType
@@ -45,6 +46,7 @@ internal fun SpatialAppScope.registerFacingWindows(windows: AppWindows) {
     // and hit testing in one native coordinate system, including the player Augments.
     WindowContainer(id = FACING_HOME, form = Form.Volumetric,
         targetActivity = FacingHomeActivity::class.java,
+        defaultCaptionBarType = CaptionBarType.Default,
         worldScale = WorldScale.Dynamic, volumeAlignment = VolumeAlignment.Tilted,
         defaultVolumeBasePanelType = VolumeBasePanelType.None,
         resizeType = ContainerResizeType.ContentSize,
