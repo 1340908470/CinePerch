@@ -9,6 +9,7 @@ import ink.tooru.bicobico.content.panoramaPointer
 import ink.tooru.bicobico.content.isDoubleTap
 import ink.tooru.bicobico.content.Replies
 import ink.tooru.bicobico.content.VideoGesture
+import ink.tooru.bicobico.content.VerticalGestures
 import ink.tooru.bicobico.data.likeFields
 import ink.tooru.bicobico.data.ServiceError
 import ink.tooru.bicobico.content.CommentRating
@@ -170,8 +171,36 @@ class InputInteractionTest {
         val next = VideoGesture.PENDING.move(15f,2f,10f)
         assertEquals(VideoGesture.SEEK,next)
         assertEquals(next,next.hold())
-        assertEquals(VideoGesture.LEVEL,VideoGesture.PENDING.move(2f,15f,10f).hold())
+        assertEquals(VideoGesture.LEVEL,VideoGesture.PENDING.move(2f,15f,10f,allowLevel = true).hold())
         assertEquals(VideoGesture.PENDING,VideoGesture.PENDING.move(5f,5f,10f))
+    }
+
+    @Test fun dragAndScrollRespectEachSideIndependently() {
+        for (brightness in listOf(false,true)) for (volume in listOf(false,true)) {
+            val gestures = VerticalGestures(brightness,volume)
+            assertEquals(brightness || volume,gestures.enabled)
+            for (left in listOf(false,true)) {
+                val expected = if (left) brightness else volume
+                val allow = gestures.allows(left)
+                for (dy in listOf(-38f,38f)) {
+                    assertEquals(if (expected) VideoGesture.LEVEL else VideoGesture.IGNORED,
+                        VideoGesture.PENDING.move(3f,dy,10f,allow))
+                    assertEquals(expected,gestures.allowsScroll(left,0f,dy))
+                    assertFalse(gestures.allowsScroll(left,40f,dy))
+                }
+                assertFalse(gestures.allowsScroll(left,0f,0f))
+                assertEquals(VideoGesture.SEEK,VideoGesture.PENDING.move(30f,2f,10f,allow))
+                assertEquals(VideoGesture.ACCELERATE,VideoGesture.PENDING.move(2f,3f,10f,allow).hold())
+            }
+        }
+    }
+
+    @Test fun disabledSwipeCannotBecomeATapHoldOrSeekAfterCrossingTheMiddle() {
+        val disabled = VideoGesture.PENDING.move(2f,55f,10f,allowLevel = false)
+        assertEquals(VideoGesture.IGNORED,disabled)
+        assertEquals(disabled,disabled.hold())
+        assertEquals(disabled,disabled.move(150f,60f,10f,allowLevel = true))
+        assertEquals(disabled,disabled.move(0f,0f,10f,allowLevel = false))
     }
 
     @Test fun resumesOnlyWhenInputActuallyInterruptedPlayback() {

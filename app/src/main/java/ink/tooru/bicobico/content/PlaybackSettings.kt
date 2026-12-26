@@ -584,6 +584,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                     SliderSetting("音量",if (p.muted) 0f else p.volume,0f..1f) { p.adjustVolume(it) }
                 }
                 Separator()
+                VerticalGestureSettings()
+                Separator()
                 DropdownSetting("音频模式",opts.audioMode,AudioMode.entries,{ it.label },changeAudio)
                 if (opts.audioMode != AudioMode.OFF) {
                     SettingHint(when {
@@ -597,6 +599,10 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 if (!live && feed == null) {
                     Separator()
                     Setting("自动播放下一条",opts.autoNext) { opts.autoNext = it }
+                }
+                if (!live) {
+                    Separator()
+                    AutoClosePlayerSetting()
                 }
             }
             if (!live && stream?.audio != null) CdnSettings(stream,cdnPreference,selectLine)
@@ -637,8 +643,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 val options = listOf(1.5f,2f,3f)
                 OptionGrid(listOf("1.5×","2×","3×"),options.indexOf(opts.holdSpeed),3) { opts.holdSpeed = options[it] }
             }
-            SettingHint(if (live) "双击播放或暂停。左侧调亮度，右侧调音量。"
-                else "单击显隐控制栏，双击播放或暂停，横向拖动预览进度。左侧上下滑动或滚动调节亮度，右侧调节音量。",
+            SettingHint(if (live) "双击播放或暂停。"
+                else "单击显隐控制栏，双击播放或暂停，横向拖动预览进度。",
                 Modifier.padding(horizontal = 4.dp))
         }
         3 -> {
@@ -668,6 +674,8 @@ internal fun PlaybackSettings(panels: PlayerPanels,category: Int,framing: VideoF
                 CinemaSettings.selectScreen(ScreenLayout.FLAT)
                 CinemaSettings.selectFacing(false)
                 CinemaSettings.selectPlayer(FocusPlayer.INTERNAL)
+                CinemaSettings.selectVerticalGestures(VerticalGestures())
+                CinemaSettings.selectAutoClosePlayer(true)
                 opts.brightness = 1f
                 opts.autoNext = false; opts.pauseOnInput = true; opts.normalSpeed = 1f; p?.adjustVolume(1f)
                 if (!live) { p?.changeSpeed(1f); selectLine(CDN_AUTO) }

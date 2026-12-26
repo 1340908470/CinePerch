@@ -18,9 +18,27 @@ import ink.tooru.bicobico.player.FocusPlayer
 import ink.tooru.bicobico.player.ScreenLayout
 import ink.tooru.bicobico.player.ScreenGeometry
 import ink.tooru.bicobico.player.spatialScale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import ink.tooru.bicobico.platform.SystemCinema
 import kotlinx.coroutines.delay
+
+internal data class VerticalGestures(val brightness: Boolean = false, val volume: Boolean = false) {
+    val enabled get() = brightness || volume
+    fun allows(left: Boolean) = if (left) brightness else volume
+    fun allowsScroll(left: Boolean, dx: Float, dy: Float) = allows(left) && dy.isFinite() && abs(dy) > abs(dx)
+
+    fun save(prefs: SharedPreferences) {
+        prefs.edit().putBoolean("brightnessGesture",brightness).putBoolean("volumeGesture",volume).apply()
+    }
+
+    companion object {
+        fun read(prefs: SharedPreferences) = VerticalGestures(
+            brightness = prefs.getBoolean("brightnessGesture",false),
+            volume = prefs.getBoolean("volumeGesture",false)
+        )
+    }
+}
 
 // Headset-level options are shared by Home and the currently open player.
 internal object CinemaSettings {
@@ -33,13 +51,31 @@ internal object CinemaSettings {
         private set
     var faceViewer by mutableStateOf(false)
         private set
+    var autoClosePlayer by mutableStateOf(true)
+        private set
+    var verticalGestures by mutableStateOf(VerticalGestures())
+        private set
 
-    fun load(context: Context) {
-        prefs = context.getSharedPreferences("cinema_settings",Context.MODE_PRIVATE)
+    fun load(context: Context) = load(context.getSharedPreferences("cinema_settings",Context.MODE_PRIVATE))
+
+    fun load(storage: SharedPreferences) {
+        prefs = storage
         screen = ScreenLayout.entries.find { it.name == prefs.getString("screen",null) } ?: ScreenLayout.FLAT
         player = FocusPlayer.entries.find { it.name == prefs.getString("focus",null) } ?: FocusPlayer.INTERNAL
         assistant = prefs.getBoolean("assistant",false)
         faceViewer = prefs.getBoolean("face_viewer",false)
+        autoClosePlayer = prefs.getBoolean("autoClosePlayer",true)
+        verticalGestures = VerticalGestures.read(prefs)
+    }
+
+    fun selectAutoClosePlayer(value: Boolean) {
+        autoClosePlayer = value
+        prefs.edit().putBoolean("autoClosePlayer",value).apply()
+    }
+
+    fun selectVerticalGestures(value: VerticalGestures) {
+        verticalGestures = value
+        value.save(prefs)
     }
 
     fun selectScreen(value: ScreenLayout) {
@@ -61,6 +97,25 @@ internal object CinemaSettings {
         faceViewer = value
         prefs.edit().putBoolean("face_viewer",value).apply()
     }
+}
+
+@Composable
+internal fun AutoClosePlayerSetting() {
+    Setting("播完自动关闭播放窗口",CinemaSettings.autoClosePlayer,
+        hint = "开启连播时，播完最后一条再关闭。直播不受影响。",
+        change = CinemaSettings::selectAutoClosePlayer)
+}
+
+@Composable
+internal fun VerticalGestureSettings() {
+    val settings = CinemaSettings
+    Setting("左侧滑动调亮度",settings.verticalGestures.brightness) {
+        settings.selectVerticalGestures(settings.verticalGestures.copy(brightness = it))
+    }
+    Setting("右侧滑动调音量",settings.verticalGestures.volume) {
+        settings.selectVerticalGestures(settings.verticalGestures.copy(volume = it))
+    }
+    SettingHint("仅影响视频画面上的上下滑动和滚动。关闭后仍可使用播放器滑杆。")
 }
 
 // The view can acquire its final physical scale after composition without a new

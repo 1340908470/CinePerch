@@ -52,6 +52,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal enum class PlaybackEnd { STAY, NEXT, CLOSE }
+
+internal fun playbackEndAction(completed: Boolean, live: Boolean, autoNext: Boolean, hasNext: Boolean,
+                               autoClose: Boolean, editing: Boolean = false, refilling: Boolean = false) = when {
+    !completed || live || editing -> PlaybackEnd.STAY
+    autoNext && hasNext -> PlaybackEnd.NEXT
+    autoNext && refilling -> PlaybackEnd.STAY
+    autoClose -> PlaybackEnd.CLOSE
+    else -> PlaybackEnd.STAY
+}
+
 @Composable
 internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panels: PlayerPanels, opts: PlaybackOptions,
     navigation: HomeNavigation, feed: WatchFeed?, singlePreview: VideoPreview?, open: (Clip) -> Unit, record: (Clip) -> Unit) {
@@ -536,16 +547,8 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
     val navigationButtons = episodeNavigation.takeIf { multiLine }
     val queue = playlist?.videos.orEmpty()
     val queueIndex = remember(queue,clip.bvid) { queue.indexOfFirst { it.bvid == clip.bvid } }
-    val nextClip = if (feed != null) feed.queue.upcoming.firstOrNull() else nextPart ?: queue.getOrNull(queueIndex+1)
-    val autoNext = if (feed != null) feed.automatic && !feed.editing else opts.autoNext
-    LaunchedEffect(session,session?.ended,autoNext,nextClip?.key,feed) {
-        if (session?.ended == true && autoNext && nextClip != null && !clip.live) {
-            delay(900)
-            if (!session.ended) return@LaunchedEffect
-            if (feed == null) open(if (nextPart != null) nextClip.copy(explicitPart = true) else nextClip)
-            else if (feed.queue.current == source && !feed.editing && feed.automatic) feed.advance(nextClip)
-        }
-    }
+    val nextClip = if (feed != null) feed.queue.upcoming.firstOrNull()
+        else nextPart ?: if (queueIndex >= 0) queue.getOrNull(queueIndex+1) else null
     val qualityMenu: @Composable () -> Unit = {
         val inset = if (stacked) layout.stackedMenuInset(barWidth).dp else null
         QualityMenu(input,active,source.live,inset) { retry(it) }
@@ -571,6 +574,38 @@ internal fun WindowContainerScope.WatchPage(source: Clip, storage: String, panel
         val restore = restoreStageHome ?: return
         restoreStageHome = null
         if (!restore()) android.util.Log.w("CinePerch","Could not restore home container")
+    }
+    // A single end action owns both autoplay and dismissal. Never close over a new selection.
+    val openingClip = LocalOpening.current
+    fun endAction() = playbackEndAction(
+        completed = active && session?.ended == true && session.error == null && session.previewMs == null &&
+            openingClip.value == null && (feed == null || feed.queue.current == source),
+        live = clip.live, autoNext = feed?.automatic ?: opts.autoNext, hasNext = nextClip != null,
+        autoClose = CinemaSettings.autoClosePlayer, editing = feed?.editing == true, refilling = feed?.loading == true)
+    val action = endAction()
+    LaunchedEffect(session,action,nextClip?.key,feed) {
+        if (session == null || action == PlaybackEnd.STAY) return@LaunchedEffect
+        val selection = navigation.selectionRevision
+        delay(900)
+        if (selection != navigation.selectionRevision || session !== currentSession || action != endAction()) return@LaunchedEffect
+        when (action) {
+            PlaybackEnd.NEXT -> {
+                val next = nextClip ?: return@LaunchedEffect
+                if (feed != null) feed.advance(next)
+                else open(if (nextPart != null) next.copy(explicitPart = true) else next)
+            }
+            PlaybackEnd.CLOSE -> {
+                if (PanoramaStage.owner === session) {
+                    restoreHome()
+                    stageNavigator.closeStage()
+                    PanoramaStage.clear(session)
+                }
+                if (selection == navigation.selectionRevision && session === currentSession && action == endAction()) {
+                    stageNavigator.closeWindowContainer()
+                }
+            }
+            PlaybackEnd.STAY -> Unit
+        }
     }
     fun toggleStage() {
         val current = currentSession ?: return

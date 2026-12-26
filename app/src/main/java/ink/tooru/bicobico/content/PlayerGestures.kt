@@ -197,14 +197,16 @@ internal class PlaybackOptions(private val prefs: android.content.SharedPreferen
 
 // One pointer sequence owns exactly one action through release or cancellation.
 internal enum class VideoGesture {
-    PENDING, ACCELERATE, SEEK, LEVEL;
+    PENDING, ACCELERATE, SEEK, LEVEL, IGNORED;
 
     fun hold() = if (this == PENDING) ACCELERATE else this
-    fun move(dx: Float, dy: Float, slop: Float): VideoGesture = when {
+    fun move(dx: Float, dy: Float, slop: Float, allowLevel: Boolean = false): VideoGesture = when {
         // Allow one slop of pinch drift on both axes before committing to a drag.
         this != PENDING || dx*dx + dy*dy <= 2f*slop*slop -> this
         abs(dx) >= abs(dy) -> SEEK
-        else -> LEVEL
+        allowLevel -> LEVEL
+        // A disabled vertical drag must not turn into a tap, a hold or a seek.
+        else -> IGNORED
     }
 }
 
@@ -361,6 +363,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
         }
     }
     val links = remember(p) { BulletLinks() }
+    val vertical = CinemaSettings.verticalGestures
     // Keep the recognizer above both hit targets. PICO can dispatch directly to SpatialView.
     Box(Modifier.fillMaxSize()
         .onGloballyPositioned { links.canvas = it }
@@ -370,21 +373,22 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
             if (!locked && focusControls != null) onClick("显示播放控制") { focusControls.reveal(); true }
             else if (!locked) onClick("播放或暂停") { p.toggle(); true }
         }
-        .pointerInput(p,locked) {
-            if (locked) return@pointerInput
+        .pointerInput(p,locked,vertical) {
+            if (locked || !vertical.enabled) return@pointerInput
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     if (event.type == PointerEventType.Scroll) event.changes.forEach { change ->
-                        if (change.isConsumed || abs(change.scrollDelta.y) <= abs(change.scrollDelta.x)) return@forEach
                         val left = change.position.x < size.width/2
-                        adjust(left,(if (left) options.brightness else p.volume)-change.scrollDelta.y.coerceIn(-1f,1f)*.05f)
+                        val scroll = change.scrollDelta
+                        if (change.isConsumed || !vertical.allowsScroll(left,scroll.x,scroll.y)) return@forEach
+                        adjust(left,(if (left) options.brightness else p.volume)-scroll.y.coerceIn(-1f,1f)*.05f)
                         change.consume()
                     }
                 }
             }
         }
-        .pointerInput(p,locked,focusControls) {
+        .pointerInput(p,locked,focusControls,vertical) {
             if (locked) return@pointerInput
             var lastTap = -1000L
             var lastPoint = androidx.compose.ui.geometry.Offset.Zero
@@ -398,6 +402,7 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                 val old = p.speed
                 val initial = p.position
                 val left = down.position.x < size.width/2
+                val allowLevel = vertical.allows(left)
                 val base = if (left) options.brightness else p.volume
                 var gesture = VideoGesture.PENDING
                 val press = scope.launch {
@@ -426,6 +431,13 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             break
                         }
                         val delta = step.position - down.position
+                        // A short pinch can report its first significant movement on release.
+                        val moved = gesture.move(delta.x,delta.y,slop,allowLevel)
+                        if (moved != gesture) {
+                            lastTap = -1000L
+                            press.cancel()
+                            gesture = moved
+                        }
                         if (!step.pressed) {
                             if (gesture == VideoGesture.SEEK && target != null) {
                                 p.seek(requireNotNull(target),origin = initial,gestureMs = step.uptimeMillis - down.uptimeMillis)
@@ -451,12 +463,6 @@ internal fun PlaybackGestures(p: Playback,clip: Clip,options: PlaybackOptions,lo
                             }
                             step.consume()
                             break
-                        }
-                        val moved = gesture.move(delta.x,delta.y,slop)
-                        if (moved != gesture) {
-                            lastTap = -1000L
-                            press.cancel()
-                            gesture = moved
                         }
                         if (gesture == VideoGesture.SEEK && p.live) feedback = "直播暂不支持拖动进度"
                         else if (gesture == VideoGesture.SEEK && p.duration > 0) {

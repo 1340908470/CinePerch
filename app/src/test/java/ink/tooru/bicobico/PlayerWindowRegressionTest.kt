@@ -1,6 +1,8 @@
 package ink.tooru.bicobico
 
 import ink.tooru.bicobico.content.PlayerPanels
+import ink.tooru.bicobico.content.PlaybackEnd
+import ink.tooru.bicobico.content.playbackEndAction
 import ink.tooru.bicobico.content.VideoFraming
 import ink.tooru.bicobico.content.bulletDepthsDp
 import ink.tooru.bicobico.content.bulletPlane
@@ -11,6 +13,20 @@ import org.junit.Test
 
 class PlayerWindowRegressionTest {
     private val wide = 16f / 9
+
+    @Test fun onlyFinishedOnDemandPlaybackClosesAndAutoplayWins() {
+        for (close in listOf(true,false)) {
+            val last = if (close) PlaybackEnd.CLOSE else PlaybackEnd.STAY
+            assertEquals(last, playbackEndAction(true,false,false,true,close))
+            assertEquals(last, playbackEndAction(true,false,true,false,close))
+            assertEquals(PlaybackEnd.NEXT, playbackEndAction(true,false,true,true,close))
+            assertEquals(PlaybackEnd.STAY, playbackEndAction(false,false,true,true,close))
+            assertEquals(PlaybackEnd.STAY, playbackEndAction(true,true,true,true,close))
+            assertEquals(PlaybackEnd.STAY, playbackEndAction(true,false,true,true,close,editing = true))
+            assertEquals(PlaybackEnd.STAY, playbackEndAction(true,false,true,false,close,refilling = true))
+            assertEquals(PlaybackEnd.NEXT, playbackEndAction(true,false,true,true,close,refilling = true))
+        }
+    }
 
     @Test fun enteringFocusWithoutAnExplicitScaleNeverZoomsOrWritesPreferences() {
         for (aspect in listOf(.5625f,1f,wide,2.39f)) {

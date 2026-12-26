@@ -8,13 +8,13 @@
 
 CinePerch 是为 PICO 打造的沉浸式哔哩哔哩客户端，基于 [BiCoBiCo](https://github.com/toorux/BiCoBiCo) 开发。注视卡片任意位置，捏合即可播放。想边看边聊，可以让简介和评论环绕在两侧。想躺下看一部电影，打开「正对我（躺看）」，把银幕拖到视线中央，再切换到聚焦模式。
 
-**[下载 1.4.9 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.9/CinePerch-1.4.9-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.9/CinePerch-1.4.9-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
+**[下载 1.4.11 · ARM64 APK](https://github.com/1340908470/CinePerch/releases/download/v1.4.11/CinePerch-1.4.11-release-arm64.apk)**　·　[校验文件](https://github.com/1340908470/CinePerch/releases/download/v1.4.11/CinePerch-1.4.11-release-arm64.apk.sha256)　·　[更新记录](CHANGELOG.md)　·　[所有版本](https://github.com/1340908470/CinePerch/releases)
 
 [界面预览](#界面预览)　·　[安装与登录](#安装与登录)　·　[观看指南](#观看指南)　·　[常见问题](#常见问题)　·　[构建与运行](#构建与运行)　·　[来源与许可](#来源与许可)
 
 ## 界面预览
 
-从推荐、热门、番剧和影视里挑一部片子。后四张用同一帧冰岛瀑布对比普通播放、聚焦模式、自适应曲面屏和三联屏。点击图片可查看大图。
+前四张展示推荐、热门、番剧和影视。图中保留了早期的导航布局，当前版本的「热门」已移到顶部「推荐」右侧。后四张用同一帧冰岛瀑布对比普通播放、聚焦模式、自适应曲面屏和三联屏。点击图片可查看大图。
 
 <p align="center">
   <a href="design/assets/screenshots/home.jpg"><img src="design/assets/screenshots/home.jpg" width="49%" alt="推荐页的整张视频卡片都可以捏合播放"></a>
@@ -60,10 +60,10 @@ CinePerch 使用独立包名 `app.cineperch.player`，可以和 BiCoBiCo 一起�
 <details>
 <summary>在电脑上校验安装包并使用 PICO CLI 安装</summary>
 
-将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.9 为例。
+将 APK 和同一版本的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。以下命令以 1.4.11 为例。
 
 ```powershell
-$apk = 'CinePerch-1.4.9-release-arm64.apk'
+$apk = 'CinePerch-1.4.11-release-arm64.apk'
 $expected = ((Get-Content "$apk.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失败，请重新下载" }
 ```
@@ -73,7 +73,7 @@ if ((Get-FileHash $apk -Algorithm SHA256).Hash -ne $expected) { throw "校验失
 ```powershell
 pico-cli device list
 $serial = Read-Host "请输入目标头显的 ADB 序列号"
-pico-cli app install .\CinePerch-1.4.9-release-arm64.apk --device $serial
+pico-cli app install $apk --device $serial
 pico-cli app launch app.cineperch.player --device $serial
 ```
 
@@ -85,7 +85,9 @@ pico-cli app launch app.cineperch.player --device $serial
 
 ### 选片与互动
 
-在首页切换推荐和热门，或从顶部进入直播、番剧和影视。有明确目标时，可以搜索视频、UP 主或直播间，也可以点击视频标签查找相关内容。
+从顶部导航直接进入「推荐」「热门」「直播」「番剧」「影视」或「动态」。在「推荐」和「热门」之间切换时，两个列表会各自保留浏览位置。再次点按当前频道可回到顶部，已在顶部时则刷新列表。
+
+点按左侧的搜索图标，可以查找视频、UP 主或直播间。点按视频标签也能找到相关内容。
 
 **选片时，注视卡片任意位置并捏合即可播放。** 封面、标题、作者名和留白都指向同一个播放页。搜索结果、动态和个人库里的可播放卡片也一样。
 
@@ -125,7 +127,7 @@ pico-cli app launch app.cineperch.player --device $serial
 
 即使播放窗口仍显示 100%，PICO 也会在推远和拉近窗口时[改变它在空间里的实际大小](https://developer.picoxr.com/document/spatial-design/unit/)。自适应曲面和三屏环抱都会跟着调整。播放器的「画面与声音」会显示当前角度。全景、立体片源和实时 3D 使用各自的渲染方式，切回普通视频后恢复曲面偏好。调整曲率时沿用当前解码器。
 
-**画面亮度**可以在「画面与声音」里调节，也可以在视频左半边上下滑动。亮度按账号保存，设为 100% 即可移除调光层。普通视频调暗时，调光范围跟随画面边缘和曲率，弹幕、字幕和控件保持原来的亮度。
+**画面亮度**可以在「画面与声音」里调节。亮度按账号保存，设为 100% 即可移除调光层。普通视频调暗时，调光范围跟随画面边缘和曲率，弹幕、字幕和控件保持原来的亮度。
 
 ### 半躺或平躺观看
 
@@ -163,12 +165,21 @@ CinePerch 通过 [Android AppFunctions](https://developer.android.com/ai/appfunc
 
 ### 播放与手势
 
+在「我的 → 设置」或点播播放器的「画面与声音」里可以调整以下三个开关。它们在这台头显的各个账号间共用。
+
+| 设置 | 默认 | 使用效果 |
+| --- | --- | --- |
+| 播完自动关闭播放窗口 | 开启 | 点播结束后关闭播放窗口。连播时会继续播放下一条，最后一条播完才关闭。想留在片尾看评论或重播时可关闭此项。直播不受影响。 |
+| 左侧滑动调亮度 | 关闭 | 开启后，在画面左半边上下滑动或滚动即可调节亮度。 |
+| 右侧滑动调音量 | 关闭 | 开启后，在画面右半边上下滑动或滚动即可调节音量。 |
+
+切换手势开关会保留当前亮度和音量。手势关闭时，仍可使用播放器滑杆或 PICO 系统设置。
+
 | 操作 | 效果 |
 | --- | --- |
 | 双击画面 | 暂停或继续播放 |
 | 横向拖动画面或进度条 | 调整点播进度，有预览图的片源会显示对应画面 |
 | 长按画面 | 临时加速，松开后恢复原倍速 |
-| 在左半边或右半边上下滑动 | 左侧调亮度，右侧调音量 |
 | 点击底栏音量图标 | 展开或收起竖向音量滑杆 |
 
 直播不支持拖动进度或长按快进。需要避免误触时，在「播放与弹幕设置 → 其他设置」开启「锁定播放控制」。这里也能调整长按倍速。
@@ -240,7 +251,7 @@ macOS 和 Linux 将最后一行的 `.\gradlew.bat` 换成 `./gradlew`。默认�
 - 使用 Gradle Wrapper 8.13，默认以 PICO Spatial SDK BOM 6.3.4 编译。应用没有设置 PICO 系统版本上限。升级 SDK 时可用 `"-PpicoSpatialVersion=<版本号>"` 试编译，再在真机复测曲面、窗口缩放、系统播放器与语音控制。版本及依赖见[版本目录](gradle/libs.versions.toml)和[构建脚本](app/build.gradle.kts)。
 - 在模拟器上运行时，先启动模拟器，再执行 `.\gradlew.bat assembleDebug -PpicoEmulator=true`，安装时选择模拟器的序列号。[dev.ps1](dev.ps1) 依赖特定开发机的 `.local` 布局和模拟器配置。
 - `.\gradlew.bat assembleRelease` 会生成启用 R8 和资源裁剪的未签名 APK，需自行签名。Debug 和 Release 都压缩 DEX。真机包仅包含 B3110 所用的 QNN HTP V81 库，其他 HTP 版本可能回退到 CPU。
-- 1.4.9 通过 389 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
+- 1.4.11 通过 395 项单元测试和 7 项时间轴测试。后者可用 `node --test design/timeline-demo/model.test.cjs` 运行。Android 设备测试可用 `./gradlew :app:connectedDebugAndroidTest` 单独执行。
 - 1.4 系列在 PICO B3110 上分阶段验证了窗口缩放与推拉、曲面和三屏布局、躺看时的主页与系统图标位置、播放键加载状态和系统播放器首帧。已通过系统接口测试选片和播放控制，登录后的关注动态选片及豆包口语唤起仍需实测。
 
 </details>

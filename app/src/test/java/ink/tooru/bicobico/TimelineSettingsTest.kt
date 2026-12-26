@@ -1,7 +1,9 @@
 package ink.tooru.bicobico.data
 
 import android.content.SharedPreferences
+import ink.tooru.bicobico.content.CinemaSettings
 import ink.tooru.bicobico.content.PlaybackOptions
+import ink.tooru.bicobico.content.VerticalGestures
 import ink.tooru.bicobico.player.*
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -29,6 +31,34 @@ class TimelineSettingsTest {
                 else -> error(method.name)
             }
         } as SharedPreferences
+    }
+
+    @Test fun closingThePlayerAfterPlaybackIsOptOutAndSurvivesReload() {
+        val prefs = preferences()
+        CinemaSettings.load(prefs)
+        assertTrue(CinemaSettings.autoClosePlayer)
+        CinemaSettings.selectAutoClosePlayer(false)
+        CinemaSettings.load(preferences())
+        assertTrue(CinemaSettings.autoClosePlayer)
+        CinemaSettings.load(prefs)
+        assertFalse(CinemaSettings.autoClosePlayer)
+        CinemaSettings.selectAutoClosePlayer(true)
+        CinemaSettings.load(prefs)
+        assertTrue(CinemaSettings.autoClosePlayer)
+    }
+
+    @Test fun verticalGesturesAreOptInAndPersistWithoutChangingPlaybackLevels() {
+        val prefs = preferences()
+        prefs.edit().putFloat("brightness",.72f).putFloat("volume",.36f).putBoolean("muted",true).apply()
+        assertFalse(VerticalGestures.read(prefs).enabled)
+        for (value in listOf(VerticalGestures(brightness = true),VerticalGestures(true,true),
+            VerticalGestures(volume = true),VerticalGestures())) {
+            value.save(prefs)
+            assertEquals(value,VerticalGestures.read(prefs))
+            assertEquals(.72f,prefs.getFloat("brightness",1f),0f)
+            assertEquals(.36f,prefs.getFloat("volume",1f),0f)
+            assertTrue(prefs.getBoolean("muted",false))
+        }
     }
 
     @Test fun multiLineControlsAreEnabledByDefaultAndRemainUserSelectable() {

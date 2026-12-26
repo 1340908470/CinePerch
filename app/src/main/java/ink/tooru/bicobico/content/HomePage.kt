@@ -162,6 +162,9 @@ internal fun Notice(text: String, retry: (() -> Unit)? = null) {
     }
 }
 
+// Search occupies the first TabBar slot. The profile has its own button.
+internal val homeTabs = listOf(Channel.HOME, Channel.HOT, Channel.LIVE, Channel.SERIES, Channel.CINEMA, Channel.FEED)
+
 private class Feed {
     var cinema by mutableStateOf(CinemaCategory.ALL)
     var filters by mutableStateOf<Map<String,String>>(emptyMap())
@@ -205,14 +208,12 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
         if (account.user != null) try { account.enrich() } catch (e: Exception) { e.readable() }
     }
     val feeds = remember(account.revision) { Channel.entries.associateWith { Feed() } }
-    var recommendationTab by remember { mutableStateOf(Channel.HOME) }
-    val section = if (channel == Channel.HOME) recommendationTab else channel
-    val feed = feeds.getValue(section)
-    val control = key(section,feed) { rememberRefreshControl() }
+    val feed = feeds.getValue(channel)
+    val control = key(feed) { rememberRefreshControl() }
     val search = navigation.search
     val searching = search != null
     // PICO anchors the whole navigation strip outside the content window.
-    val tabs = remember { Channel.entries.filterNot { it == Channel.MINE || it == Channel.HOT } }
+    val tabs = homeTabs
     val mine = !searching && channel == Channel.MINE
     val destination = when {
         searching -> 0
@@ -293,12 +294,12 @@ internal fun HomePage(account: Account, historyVersion: Int, navigation: HomeNav
             Box(Modifier.fillMaxSize().then(backdrop)) {
                 if (search != null) key(account.revision,search) {
                     SearchPage(account,prefs,open,search.term) { navigation.search = null }
-                } else HomeSection(section,feed,control,account,recent,open,navigation,showPlayer,
+                } else HomeSection(channel,feed,control,account,recent,open,navigation,showPlayer,
                     browse = { cards ->
                         val first = feed.state.firstVisibleItemIndex.coerceIn(0,cards.lastIndex)
-                        val cursor = if (section == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
-                        browse(WatchFeed(section,account.revision,cursor,cards.drop(first),prefs))
-                    }) { recommendationTab = it }
+                        val cursor = if (channel == Channel.HOME) feed.recommendationIndex else feed.loaded + 1
+                        browse(WatchFeed(channel,account.revision,cursor,cards.drop(first),prefs))
+                    })
             }
             if (maskClip != null) PlaybackMask(maskClip,showPlayer) { navigation.homeMaskDismissed = true }
         }
@@ -372,7 +373,7 @@ private fun NowPlaying(title: String,showPlayer: () -> Unit) {
 @Composable
 private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,account: Account,
                         recent: List<Clip>,open: (Clip) -> Unit,navigation: HomeNavigation,showPlayer: () -> Unit,
-                        browse: (List<Clip>) -> Unit, selectRecommendation: (Channel) -> Unit) {
+                        browse: (List<Clip>) -> Unit) {
     if (channel == Channel.MINE || channel == Channel.FEED) {
         CompositionLocalProvider(LocalRefresh provides control) {
             key(channel,account.revision) { MyPage(account, recent, channel == Channel.FEED, navigation, open) }
@@ -467,19 +468,9 @@ private fun HomeSection(channel: Channel,feed: Feed,control: RefreshControl,acco
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
         Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (channel == Channel.HOME || channel == Channel.HOT) {
-                val title = when {
-                    channel == Channel.HOT -> "全站热门"
-                    account.user != null -> "为你推荐"
-                    else -> "游客推荐"
-                }
-                Text(title,color = primary,fontWeight = FontWeight.Bold,fontSize = 26.sp)
-                listOf(Channel.HOME,Channel.HOT).forEach { tab ->
-                    PanelTab(tab.label,channel == tab,Modifier.width(92.dp)) {
-                        if (channel == tab) control.reselect() else selectRecommendation(tab)
-                    }
-                }
-            } else Text(when (channel) {
+            Text(when (channel) {
+                Channel.HOME -> if (account.user != null) "为你推荐" else "游客推荐"
+                Channel.HOT -> "全站热门"
                 Channel.LIVE -> "正在直播"
                 Channel.SERIES -> "番剧"
                 Channel.CINEMA -> "影视"
